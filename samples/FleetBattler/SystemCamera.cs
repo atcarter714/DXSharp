@@ -1,0 +1,181 @@
+using System.Numerics;
+
+namespace FleetBattler;
+
+// The matrices and extents one frame draws with.
+internal readonly record struct CameraFrame( float HalfHeight, float EyeDistance, Matrix4x4 View, Matrix4x4 Projection,
+    Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection );
+
+// The system view's camera: what it looks at and follows, the targets input sets, and the smoothed values each frame
+// draws. It reads the simulation and never changes it, and it knows nothing of windows or input devices, so the
+// presentation layer turns keys and mouse moves into these calls and tests can drive it directly.
+//
+// Targets (Focus, Zoom, Tilt, Yaw) move at once; the View values glide toward them in Update.
+internal sealed class SystemCamera {
+    internal Vector2 Focus { get; private set; }
+    internal float Zoom { get; set; }
+    internal float Tilt { get; private set; }
+    internal float Yaw { get; private set; }
+
+    internal Vector2 ViewFocus { get; private set; }
+    internal float ViewZoom { get; private set; }
+    internal float ViewTilt { get; private set; }
+    internal float ViewYaw { get; private set; }
+    internal float ViewLift { get; private set; }
+
+    // Body the camera follows, or -1.
+    internal int TrackedBody { get; private set; } = -1;
+    internal FleetSelection? TrackedUnit { get; private set; }
+    internal bool Tracking => TrackedBody >= 0 || TrackedUnit is not null;
+
+    // The body a followed unit's view is held on while its orbit fits on screen, or -1 while the view follows the unit.
+    internal int FollowAnchor { get; private set; } = -1;
+
+    internal SystemCamera( FleetSimulation fleet ) => Reset( fleet );
+
+    internal static float ClosestZoom( FleetSimulation fleet ) => fleet.Solar ? SolarCatalog.Scale.ClosestZoom : 0.045f;
+
+    internal static float OverviewZoom( FleetSimulation fleet ) =>
+        fleet.Solar ? fleet.NavigationRadius / fleet.BoardRadius * .88f : fleet.Frontier ? 2.8f : 2.5f;
+
+    internal static float DefaultZoom( FleetSimulation fleet ) => fleet.Solar ? 0.38f : 0.85f;
+
+    // Home view: the homeworld in the solar system, the board's center elsewhere, with nothing gliding.
+    internal void Reset( FleetSimulation fleet ) {
+        Zoom = DefaultZoom( fleet );
+        Yaw = 0;
+        Tilt = CameraLimits.Current.TiltDefault;
+        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
+        ViewFocus = Focus;
+        ViewZoom = Zoom;
+        ViewTilt = Tilt;
+        ViewYaw = Yaw;
+        TrackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
+        TrackedUnit = null;
+        ViewLift = 0;
+    }
+
+    internal void TrackBody( FleetSimulation fleet, int body, float interpolation ) {
+        TrackedBody = body;
+        TrackedUnit = null;
+        Focus = fleet.VisualBody( body, interpolation ).Center;
+    }
+
+    // Follow a body and frame it with its moons.
+    internal void FocusBody( FleetSimulation fleet, int body, float interpolation ) {
+        TrackBody( fleet, body, interpolation );
+        Zoom = Math.Clamp( SystemNavigator.FrameZoom( fleet, body ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
+    }
+
+    // Follow a ship or a fleet, closing in if the view is wide. A unit parked in orbit is framed with the body it
+    // circles, wide enough that its whole orbit is in view, so the camera can hold the body steady.
+    internal void TrackUnit( FleetSimulation fleet, FleetSelection unit, float interpolation ) {
+        TrackedBody = -1;
+        TrackedUnit = unit;
+        FollowAnchor = -1;
+        Focus = UnitPosition( fleet, unit, interpolation );
+        int parked = ParkedBody( fleet, unit );
+        float framed = parked >= 0
+            ? Vector2.Distance( Focus, fleet.VisualBody( parked, interpolation ).Center ) * 1.7f / fleet.BoardRadius
+            : MathF.Min( Zoom, .15f );
+        Zoom = Math.Clamp( framed, ClosestZoom( fleet ), OverviewZoom( fleet ) );
+    }
+
+    // Stop following and look at a point, kept inside the navigable area.
+    internal void LookAt( FleetSimulation fleet, Vector2 position ) {
+        TrackedBody = -1;
+        TrackedUnit = null;
+        Focus = float.IsFinite( position.X ) && float.IsFinite( position.Y )
+            ? Vector2.Clamp( position, new( -fleet.NavigationRadius ), new( fleet.NavigationRadius ) )
+            : fleet.Bodies[FleetSimulation.Homeworld].Center;
+    }
+
+    // Move the focus one step in a screen direction (x right, y down, as the arrow keys give it), scaled to the view.
+    internal void Pan( FleetSimulation fleet, Vector2 motion ) {
+        var (sine, cosine) = MathF.SinCos( Yaw );
+        LookAt( fleet, Focus + new Vector2( cosine * motion.X + sine * motion.Y,
+            -sine * motion.X + cosine * motion.Y ) * (0.07f * Zoom * fleet.BoardRadius) );
+    }
+
+    // Turn and tilt the view by a mouse drag, within the limits in Content/camera.json.
+    internal void Orbit( float dx, float dy ) {
+        Yaw = MathF.IEEERemainder( Yaw - dx * 0.006f, MathF.Tau );
+        var limits = CameraLimits.Current;
+        Tilt = Math.Clamp( Tilt + dy * limits.TiltPerPixel, limits.TiltMin, limits.TiltMax );
+    }
+
+    // Zoom by wheel notches. When nothing is followed, the point under the cursor (anchor) stays put on screen.
+    internal void ZoomBy( FleetSimulation fleet, float notches, Vector2? anchor ) {
+        float next = Math.Clamp( Zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, notches ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
+        if ( !Tracking && anchor is { } point ) LookAt( fleet, Focus + (point - Focus) * (1 - next / Zoom) );
+        Zoom = next;
+    }
+
+    // Follow the tracked body or unit and glide the view toward the targets. seconds is the frame's elapsed time.
+    internal void Update( FleetSimulation fleet, float interpolation, float seconds ) {
+        float radius = fleet.BoardRadius;
+        float blend = 1 - MathF.Exp( -12 * seconds );
+        if ( TrackedUnit is { } followed ) {
+            bool present = followed.IsShip ? fleet.Alive( followed.Ship ) : followed.Squad < fleet.SquadCount && fleet.ShipCount( followed.Squad ) > 0;
+            if ( present ) {
+                // A unit parked in orbit can lap a small moon many times a second at high game speed, so while its
+                // whole orbit fits in the view the camera holds the body it circles and lets the unit move around it.
+                // Zoomed in past that, or in flight, it follows the unit. The margin keeps it from flickering between.
+                var position = UnitPosition( fleet, followed, interpolation );
+                int parked = ParkedBody( fleet, followed );
+                float orbit = parked >= 0 ? Vector2.Distance( position, fleet.VisualBody( parked, interpolation ).Center ) : 0;
+                // Zoom * radius is the half extent of the view's shorter side.
+                float fits = radius * Zoom * (FollowAnchor == parked ? .92f : .72f);
+                int anchor = parked >= 0 && orbit < fits ? parked : -1;
+                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : position;
+                // Carry the view with the target, but glide when the anchor switches between the unit and its body.
+                if ( anchor == FollowAnchor ) ViewFocus += center - Focus;
+                FollowAnchor = anchor;
+                Focus = center;
+            }
+            else TrackedUnit = null;
+        }
+        if ( TrackedBody >= 0 ) {
+            var center = fleet.VisualBody( TrackedBody, interpolation ).Center;
+            ViewFocus += center - Focus;
+            Focus = center;
+        }
+        // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
+        // start and the destination stay in view, then settle back down as the camera arrives.
+        ViewFocus = Vector2.Lerp( ViewFocus, Focus, 1 - MathF.Exp( -6 * seconds ) );
+        ViewLift = float.Lerp( ViewLift, Vector2.Distance( ViewFocus, Focus ) / radius * .7f, blend );
+        // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
+        ViewZoom = MathF.Exp( float.Lerp( MathF.Log( ViewZoom ), MathF.Log( Zoom ), blend ) );
+        ViewTilt = float.Lerp( ViewTilt, Tilt, blend );
+        ViewYaw += MathF.IEEERemainder( Yaw - ViewYaw, MathF.Tau ) * blend;
+    }
+
+    // The orthographic view of the board plane for a viewport aspect ratio (width over height).
+    internal CameraFrame Frame( float boardRadius, float aspect ) {
+        float radius = boardRadius;
+        float halfHeight = radius * MathF.Max( ViewZoom, ViewLift ) / MathF.Min( aspect, 1 );
+        var cameraTarget = new Vector3( ViewFocus.X, 0, ViewFocus.Y );
+        var (elevation, horizontal) = MathF.SinCos( ViewTilt );
+        var (side, forward) = MathF.SinCos( ViewYaw );
+        // Back the eye off as the view widens or flattens, so the plane's near edge stays in front of the eye and a
+        // nearly edge-on view of the whole solar system stays inside the depth range.
+        float eyeDistance = MathF.Max( 1.83f * radius, 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( elevation, .04f ) );
+        var view = Matrix4x4.CreateLookAt( cameraTarget + eyeDistance * new Vector3( side * horizontal, elevation, forward * horizontal ),
+            cameraTarget, Vector3.UnitY );
+        var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 2 * eyeDistance + 3.17f * radius );
+        var viewProjection = view * projection;
+        Matrix4x4.Invert( viewProjection, out var inverse );
+        return new( halfHeight, eyeDistance, view, projection, viewProjection, inverse );
+    }
+
+    internal static Vector2 UnitPosition( FleetSimulation fleet, FleetSelection unit, float interpolation ) =>
+        unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
+
+    // The body a unit sits parked around, or -1 while it flies or outside the campaign.
+    internal static int ParkedBody( FleetSimulation fleet, FleetSelection unit ) {
+        if ( !fleet.Frontier ) return -1;
+        var plan = fleet.Plan( unit );
+        return plan.Body >= 0 && plan.Order is FlightOrder.Orbit or FlightOrder.Survey && fleet.RoutePhase( unit ) == NavigationPhase.Parked
+            ? plan.Body : -1;
+    }
+}

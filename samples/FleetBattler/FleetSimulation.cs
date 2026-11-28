@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using FleetBattler.Engine;
 
 namespace FleetBattler;
 
@@ -156,8 +157,25 @@ internal sealed partial class FleetSimulation {
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.
     private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) =>
-        CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier,
-            FrontierProgression ? Pacing.Table.MoonPeriodOffsetDays : 0 );
+        CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonOffsetDays );
+
+    private double MoonOffsetDays => FrontierProgression ? Pacing.Table.MoonPeriodOffsetDays : 0;
+
+    // CPU batch work for this system. Inline unless the host hands in a threaded scheduler; results match either way.
+    internal IWorkScheduler Scheduler { get; init; } = InlineWorkScheduler.Instance;
+
+    // A job that fills one row of body poses per calendar tick (see CalendarTick), rows laid end to end in poses. The
+    // ephemeris is pure, so rows run on any thread and give the same poses as EvaluateBodies.
+    private EphemerisRowsJob EphemerisRows( int[] calendarTicks, BodyPose[] poses ) =>
+        new( SystemIndex, BoardRadius, Frontier, MoonOffsetDays, calendarTicks, poses, _bodies.Length );
+
+    private readonly record struct EphemerisRowsJob( int System, float Radius, bool Campaign, double MoonOffset,
+        int[] CalendarTicks, BodyPose[] Poses, int Bodies ) : IBatchJob {
+        public void Execute( WorkRange range ) {
+            for ( int row = range.Start; row < range.End; ++row )
+                CelestialSystem.Evaluate( System, CalendarTicks[row], Radius, Poses.AsSpan( row * Bodies, Bodies ), Campaign, MoonOffset );
+        }
+    }
 
     internal int SystemIndex { get; }
     internal bool CanChartSystem( int system ) => (uint)system < CelestialSystem.Systems.Length &&

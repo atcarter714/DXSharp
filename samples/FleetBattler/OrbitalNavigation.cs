@@ -1,4 +1,5 @@
 using System.Numerics;
+using FleetBattler.Engine;
 
 namespace FleetBattler;
 
@@ -248,7 +249,8 @@ internal sealed partial class FleetSimulation {
         return sum / Math.Max( 1, squad.Alive );
     }
 
-    private BodyPose[,]? _avoidPoses;
+    private BodyPose[]? _avoidPoses;
+    private int[]? _avoidTicks;
 
     // Steer a transfer's coast around every body it would cross. The coast is walked in short pieces against the
     // bodies' positions at the same moments, so a planet that moves into the path while the ship is on its way counts
@@ -261,17 +263,18 @@ internal sealed partial class FleetSimulation {
         Vector2 normal = new( -chord.Y / length, chord.X / length );
         const int Pieces = 28;
         int span = leg.End - leg.Start;
-        var poses = _avoidPoses ??= new BodyPose[Pieces + 1, _bodies.Length];
+        int count = _bodies.Length;
+        var poses = _avoidPoses ??= new BodyPose[(Pieces + 1) * count];
+        var ticks = _avoidTicks ??= new int[Pieces + 1];
         Span<BodyPose> bodies = stackalloc BodyPose[_bodies.Length];
         Span<bool> endpoint = stackalloc bool[_bodies.Length];
         EvaluateBodies( _ephemerisEpoch + leg.Start, bodies );
         for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = Vector2.Distance( bodies[i].Center, leg.From ) < KeepOut( bodies[i].Radius ) * 2.5f;
         EvaluateBodies( _ephemerisEpoch + leg.End, bodies );
         for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] |= Vector2.Distance( bodies[i].Center, leg.To ) < KeepOut( bodies[i].Radius ) * 2.5f;
-        for ( int k = 0; k <= Pieces; ++k ) {
-            EvaluateBodies( _ephemerisEpoch + leg.Start + (int)(Moment( k ) * span), bodies );
-            for ( int i = 0; i < bodies.Length; ++i ) poses[k, i] = bodies[i];
-        }
+        // Each row of poses is independent, so the rows go to the work scheduler as one batch job.
+        for ( int k = 0; k <= Pieces; ++k ) ticks[k] = CalendarTick( _ephemerisEpoch + leg.Start + (int)(Moment( k ) * span) );
+        Scheduler.Run( EphemerisRows( ticks, poses ), Pieces + 1, 8 );
         Vector2 bend = default;
         for ( int pass = 0; pass < 3; ++pass ) {
             var trial = leg with { Bend = bend };
@@ -284,11 +287,11 @@ internal sealed partial class FleetSimulation {
                 for ( int i = 0; i < bodies.Length; ++i ) {
                     if ( endpoint[i] ) continue;
                     // Closest approach over the piece, with the ship and the body both moving.
-                    var start = poses[k - 1, i].Center - previous;
-                    var motion = poses[k, i].Center - position - start;
+                    var start = poses[(k - 1) * count + i].Center - previous;
+                    var motion = poses[k * count + i].Center - position - start;
                     float s = motion.LengthSquared( ) > 1e-6f ? Math.Clamp( -Vector2.Dot( start, motion ) / motion.LengthSquared( ), 0, 1 ) : 0;
                     var offset = start + motion * s;
-                    float keep = KeepOut( poses[k, i].Radius );
+                    float keep = KeepOut( poses[k * count + i].Radius );
                     if ( offset.LengthSquared( ) >= keep * keep ) continue;
                     float side = Vector2.Dot( offset, normal );
                     float need = (keep - MathF.Abs( side )) / MathF.Max( shape, 0.2f );
