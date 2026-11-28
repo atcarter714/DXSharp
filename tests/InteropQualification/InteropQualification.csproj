@@ -53,6 +53,7 @@
     <Compile Include="../../samples/FleetBattler/Industry.cs" Link="Industry.cs" />
     <Compile Include="../../samples/FleetBattler/Frontier.cs" Link="Frontier.cs" />
     <Compile Include="../../samples/FleetBattler/FleetSimulation.cs" Link="FleetSimulation.cs" />
+    <Compile Include="../../samples/FleetBattler/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/FleetDraw.cs" Link="FleetDraw.cs" />
     <Compile Include="../../samples/FleetBattler/SpaceDraw.cs" Link="SpaceDraw.cs" />
     <Compile Include="../../samples/FleetBattler/SystemNavigator.cs" Link="Fleet/SystemNavigator.cs" />

@@ -32,7 +32,7 @@ internal sealed partial class FleetSimulation {
     internal int YardBody {
         get {
             int pending = -1;
-            for ( int body = 1; body < _bodies.Length; ++body ) {
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 int remaining = YardAt( body );
                 if ( remaining == 0 ) return body;
                 if ( remaining > 0 && pending < 0 ) pending = body;
@@ -68,7 +68,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private Vector2 YardPosition( int body, int tick ) =>
-        SitePositionAt( body, PlanetFacility.Yard, tick, _bodies[body].Center );
+        SitePositionAt( body, PlanetFacility.Yard, tick, _bodyStore.Poses[body].Center );
     internal int QueuedWings { get; private set; }
     internal int WingRemaining => Remaining( _wingFinishTick );
     internal int CurrentWingCost => IndustryUpgrade ? ImprovedWingCost : WingCost;
@@ -94,7 +94,7 @@ internal sealed partial class FleetSimulation {
     internal bool SurveyWorking( int body ) => _surveyUnits[body] is { } unit && InSurveyRange( unit, body );
 
     internal bool CanSurvey( FleetSelection unit, int body ) =>
-        body > 0 && body < _bodies.Length && _survey[body] < SurveyRequired && _surveyUnits[body] is null &&
+        body > 0 && body < _bodyStore.Poses.Length && _survey[body] < SurveyRequired && _surveyUnits[body] is null &&
         (uint)unit.Squad < (uint)SquadCount && IsPlayerSquad( unit.Squad ) && (!Frontier || IsScoutSquad( unit.Squad )) &&
         (unit.IsShip ? Alive( unit.Ship ) && SquadronOf( unit.Ship ) == unit.Squad : ShipCount( unit.Squad ) > 0) && (!Frontier || CanReach( unit, body ));
 
@@ -110,8 +110,8 @@ internal sealed partial class FleetSimulation {
     }
 
     internal bool CancelSurvey( int body ) {
-        if ( body <= 0 || body >= _bodies.Length || _surveyUnits[body] is not { } unit ) return false;
-        ref var order = ref (unit.IsShip ? ref _shipOrders[unit.Ship] : ref _squads[unit.Squad].Order);
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || _surveyUnits[body] is not { } unit ) return false;
+        ref var order = ref (unit.IsShip ? ref _ships.Orders[unit.Ship] : ref _squads[unit.Squad].Order);
         order.Survey = false;
         _surveyUnits[body] = null;
         return true;
@@ -120,7 +120,7 @@ internal sealed partial class FleetSimulation {
     private void RefreshSurveys( ) {
         for ( int body = 1; body < _surveyUnits.Length; ++body ) {
             if ( _surveyUnits[body] is not { } unit ) continue;
-            var order = unit.IsShip ? _shipOrders[unit.Ship] : _squads[unit.Squad].Order;
+            var order = unit.IsShip ? _ships.Orders[unit.Ship] : _squads[unit.Squad].Order;
             if ( !order.Survey || order.Body != body + 1 ) _surveyUnits[body] = null;
             else if ( unit.IsShip ? !Alive( unit.Ship ) : !SquadCanSurvey( unit.Squad ) ) CancelSurvey( body );
         }
@@ -129,13 +129,13 @@ internal sealed partial class FleetSimulation {
     private bool SquadCanSurvey( int squad ) {
         ref readonly var group = ref _squads[squad];
         for ( int ship = group.First; ship < group.First + group.Count; ++ship )
-            if ( Alive( ship ) && !_shipOrders[ship].Detached ) return true;
+            if ( Alive( ship ) && !_ships.Orders[ship].Detached ) return true;
         return false;
     }
 
     internal bool BuildYard( int body, FleetSelection? worker = null ) {
         if ( Frontier ) return StartConstruction( body, PlanetFacility.Yard, worker );
-        if ( body <= 0 || body >= _bodies.Length || _yards[body] != 0 || YardBody >= 0 || !Planet( body ).Surveyed || Lost || Ore < YardCost ) return false;
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || _yards[body] != 0 || YardBody >= 0 || !Planet( body ).Surveyed || Lost || Ore < YardCost ) return false;
         Ore -= YardCost;
         _yards[body] = Tick + YardDuration;
         return true;
@@ -178,7 +178,7 @@ internal sealed partial class FleetSimulation {
     internal bool BuildFacility( int body, PlanetFacility facility, FleetSelection? worker = null ) {
         if ( Frontier ) return StartConstruction( body, facility, worker );
         if ( facility == PlanetFacility.Yard ) return BuildYard( body );
-        if ( body <= 0 || body >= _bodies.Length || !Planet( body ).Surveyed || Lost ||
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed || Lost ||
              facility is not (PlanetFacility.Mine or PlanetFacility.Lab) ) return false;
         var projects = SiteDeadlines( facility );
         int cost = Facility( facility ).Cost.Ore;
@@ -191,7 +191,7 @@ internal sealed partial class FleetSimulation {
     internal int SiteRemaining( int body, PlanetFacility facility ) => Remaining( SiteDeadlines( facility )[body] );
 
     internal bool CancelSite( int body, PlanetFacility facility ) {
-        if ( !Frontier || body <= 0 || body >= _bodies.Length ) return false;
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return false;
         var projects = SiteDeadlines( facility );
         if ( projects[body] <= Tick ) return false;
         projects[body] = 0;
@@ -222,7 +222,7 @@ internal sealed partial class FleetSimulation {
         RefreshSurveys( );
         int extraction = 0;
         bool production = (Tick + 1) % EconomyInterval == 0;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _surveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
                 int rate = IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
                 if ( _survey[body] == 0 ) ++StartedScans;
@@ -267,10 +267,10 @@ internal sealed partial class FleetSimulation {
         if ( Frontier && (EffectiveOrder( unit ) is not { Body: var host, Transfer.End: 0 } || host != body + 1) )
             return false;
         float radius = OrbitRadius( body, unit.IsShip ? 1 : Math.Max( 1, group.Alive ) ) + 8;
-        var center = _bodies[body].Center;
+        var center = _bodyStore.Poses[body].Center;
         for ( int ship = first; ship < end; ++ship )
-            if ( Alive( ship ) && (unit.IsShip || (!_shipOrders[ship].Detached && !_shipOrders[ship].Rejoining)) &&
-                 Vector2.DistanceSquared( _positions[ship], center ) <= radius * radius ) return true;
+            if ( Alive( ship ) && (unit.IsShip || (!_ships.Orders[ship].Detached && !_ships.Orders[ship].Rejoining)) &&
+                 Vector2.DistanceSquared( _ships.Positions[ship], center ) <= radius * radius ) return true;
         return false;
     }
 }

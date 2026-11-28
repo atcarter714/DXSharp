@@ -24,7 +24,7 @@ internal sealed partial class FleetSimulation {
         MerchantAgreement = decision;
         if ( decision == MerchantDecision.Trade ) {
             Refund( new( 25, 0 ) );
-            var arrival = _bodies[Homeworld].Center + new Vector2( 19, 6 );
+            var arrival = _bodyStore.Poses[Homeworld].Center + new Vector2( 19, 6 );
             Park( AddSquad( 1, (int)FactionId.Merchants, arrival, HullRole.Freighter ), Homeworld );
         } else Refund( new( 0, 0, 18 ) );
         return true;

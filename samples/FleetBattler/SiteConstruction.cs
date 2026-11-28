@@ -36,7 +36,7 @@ internal sealed partial class FleetSimulation {
         SiteUpgradeRemaining( body, facility ) == 0 ? Facility( facility ).UpgradeBonus : 0;
     internal int StructureOutput( PlanetFacility facility ) {
         int output = 0;
-        for ( int body = 1; body < _bodies.Length; ++body )
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             if ( SiteRemaining( body, facility ) == 0 ) output += SiteOutput( body, facility );
         return output;
     }
@@ -51,7 +51,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private void RestoreSites() {
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( IsPirateControlled( body ) ) continue;
             foreach ( var facility in Facilities ) {
                 ref byte damage = ref _siteDamage[body * FacilityCount + (int)facility];
@@ -63,7 +63,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal string? UpgradeBlock( int body, PlanetFacility facility ) {
-        if ( !Frontier || body <= 0 || body >= _bodies.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
         var plan = Facility( facility );
         if ( plan.UpgradeBonus == 0 ) return "NO UPGRADE PACKAGE";
         if ( SiteUpgradeRemaining( body, facility ) >= 0 ) return "UPGRADE ALREADY ORDERED";
@@ -83,9 +83,9 @@ internal sealed partial class FleetSimulation {
         ref _siteConstruction[body * FacilityCount + (int)facility];
 
     internal SiteSlots Slots( int body ) {
-        if ( body <= 0 || body >= _bodies.Length ) return default;
+        if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         // Slots follow the catalog radius, so the scale.json body-size factor stays visual.
-        float radius = _bodies[body].Radius / BoardRadius / (Solar ? SolarCatalog.Scale.BodySize : 1);
+        float radius = _bodyStore.Poses[body].Radius / BoardRadius / (Solar ? SolarCatalog.Scale.BodySize : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
         return new( surface, orbit );
@@ -106,7 +106,7 @@ internal sealed partial class FleetSimulation {
     internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _mines[body] ), Remaining( _skimmers[body] ) );
 
     internal string? ConstructionBlock( int body, PlanetFacility facility, FleetSelection? unit ) {
-        if ( body <= 0 || body >= _bodies.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
         if ( SiteRemaining( body, facility ) >= 0 ) return "SITE ALREADY ASSIGNED";
         var plan = Facility( facility );
@@ -199,7 +199,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private void ReleaseConstructor( int body, PlanetFacility facility, FleetSelection worker ) {
-        ref var order = ref (worker.IsShip ? ref _shipOrders[worker.Ship] : ref _squads[worker.Squad].Order);
+        ref var order = ref (worker.IsShip ? ref _ships.Orders[worker.Ship] : ref _squads[worker.Squad].Order);
         if ( order.Body == body + 1 && order.Construction == (int)facility + 1 ) order.Construction = 0;
     }
 
@@ -220,7 +220,7 @@ internal sealed partial class FleetSimulation {
         if ( Frontier && Facility( facility ).Layer == SiteLayer.Surface ) {
             float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
             var (surfaceY, surfaceX) = MathF.SinCos( offset + 0.003f * tick );
-            return center + new Vector2( surfaceX, surfaceY ) * (_bodies[body].Radius * 0.84f);
+            return center + new Vector2( surfaceX, surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
         }
         var orbit = FacilityOrbit( body, facility );
         var (sin, cos) = MathF.SinCos( orbit.Y + tick * OrbitRate( body, orbit.X ) );

@@ -25,13 +25,13 @@ internal sealed partial class FleetSimulation {
         _pirateControl = 0;
         BlockadeOrePerCycle = BlockadeEnergyPerCycle = 0;
         if ( FactionCount( FactionId.Raiders ) == 0 ) return;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( RaidTarget( body ) is not { } facility ) continue;
             int income = ExtractionIncome( body, Tick );
-            var position = SitePositionAt( body, facility, Tick, _bodies[body].Center );
+            var position = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
             int pirates = 0, escorts = 0, attacker = -1;
             for ( int ship = 0; ship < Count; ++ship ) {
-                if ( !Alive( ship ) || Vector2.DistanceSquared( _positions[ship], position ) > PirateControlRadius * PirateControlRadius ) continue;
+                if ( !Alive( ship ) || Vector2.DistanceSquared( _ships.Positions[ship], position ) > PirateControlRadius * PirateControlRadius ) continue;
                 if ( FactionOf( ship ) == FactionId.Raiders ) { ++pirates; attacker = ship; }
                 else if ( FactionOf( ship ) == FactionId.Sol && IsWarship( Role( SquadronOf( ship ) ) ) ) escorts += NavalWeight( Role( SquadronOf( ship ) ) );
             }
@@ -40,7 +40,7 @@ internal sealed partial class FleetSimulation {
             _pirateControl |= 1ul << body;
             if ( FrontierProgression ) {
                 DamageSite( body, facility, 8 + 3 * pirates );
-                Emit( _positions[attacker], position, (int)FactionId.Raiders, burst: false, EffectStyle.Thermal );
+                Emit( _ships.Positions[attacker], position, (int)FactionId.Raiders, burst: false, EffectStyle.Thermal );
                 LastEngagementTick = Tick;
             }
             int levy = Math.Max( 1, income / 2 );
@@ -80,10 +80,10 @@ internal sealed partial class FleetSimulation {
         PlanetFacility targetFacility = default;
         float score = float.NegativeInfinity;
         if ( escorts < strength ) {
-            for ( int body = 1; body < _bodies.Length; ++body ) {
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 if ( RaidTarget( body ) is not { } facility ) continue;
                 int income = ExtractionIncome( body, Tick );
-                var site = SitePositionAt( body, facility, Tick, _bodies[body].Center );
+                var site = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
                 int guard = LocalEscortStrength( site, 36, out _ );
                 if ( guard >= strength ) continue;
                 float value = income * 4 - guard * 12 - Vector2.Distance( center, site ) * 0.08f;
@@ -104,14 +104,14 @@ internal sealed partial class FleetSimulation {
         }
 
         raider.Stance = FleetStance.Passive;
-        var away = center - (escorts > 0 ? threat : _bodies[0].Center);
+        var away = center - (escorts > 0 ? threat : _bodyStore.Poses[0].Center);
         var direction = away.LengthSquared( ) < 0.01f ? Vector2.UnitX : Vector2.Normalize( away );
         // An undefended escape vector stays on the chart and avoids diving through the patrol.
         var target = Vector2.Clamp( center + direction * 95, new( -NavigationRadius + 4 ), new( NavigationRadius - 4 ) );
         if ( Vector2.DistanceSquared( center, target ) < 144 && escorts == 0 ) {
             for ( int ship = raider.First; ship < raider.First + raider.Count; ++ship ) {
                 if ( !Alive( ship ) ) continue;
-                _hull[ship] = 0;
+                _ships.Hull[ship] = 0;
                 --raider.Alive;
                 --_factionCount[(int)FactionId.Raiders];
             }
@@ -127,10 +127,10 @@ internal sealed partial class FleetSimulation {
             if ( !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) continue;
             int strength = NavalWeight( Role( SquadronOf( ship ) ) );
             if ( strength == 0 ) continue;
-            float distance = Vector2.DistanceSquared( position, _positions[ship] );
+            float distance = Vector2.DistanceSquared( position, _ships.Positions[ship] );
             if ( distance > radius * radius ) continue;
             weight += strength;
-            if ( distance < closest ) { closest = distance; nearest = _positions[ship]; }
+            if ( distance < closest ) { closest = distance; nearest = _ships.Positions[ship]; }
         }
         return weight;
     }

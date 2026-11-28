@@ -20,7 +20,7 @@ internal sealed partial class FleetSimulation {
     internal int ColoniesFounded { get; private set; }
     internal int LastFoundedBody { get; private set; }
 
-    internal bool Colonizable( int body ) => body > 0 && body < _bodies.Length && body != 2 && body != CelestialSystem.OuterBelt &&
+    internal bool Colonizable( int body ) => body > 0 && body < _bodyStore.Poses.Length && body != 2 && body != CelestialSystem.OuterBelt &&
         (!Solar || body is not (8 or 9 or 10 or SolarCatalog.Halley));
 
     internal int NaturalHabitability( int body ) => Solar ? SolarCatalog.Get( body ).Habitability : body switch {
@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
             var order = EffectiveOrder( unit );
             if ( order.Settlement || order.Service != ServiceOrder.None || order.Enemy != 0 ) continue;
             if ( ship < selected.Length && selected[ship] ) return unit;
-            float distance = Vector2.DistanceSquared( _positions[ship], _bodies[body].Center );
+            float distance = Vector2.DistanceSquared( _ships.Positions[ship], _bodyStore.Poses[body].Center );
             if ( order.Body != body + 1 && distance > range * range || distance >= closest ) continue;
             closest = distance;
             nearby = unit;
@@ -112,7 +112,7 @@ internal sealed partial class FleetSimulation {
     internal bool CancelColony( int body ) {
         if ( (uint)body >= (uint)_colonyShips.Length || _colonyShips[body] is not { } unit ) return false;
         if ( ValidColonyShip( unit ) ) {
-            ref var order = ref (unit.IsShip ? ref _shipOrders[unit.Ship] : ref _squads[unit.Squad].Order);
+            ref var order = ref (unit.IsShip ? ref _ships.Orders[unit.Ship] : ref _squads[unit.Squad].Order);
             if ( order.Body == body + 1 ) order.Settlement = false;
         }
         _colonyShips[body] = null;
@@ -136,7 +136,7 @@ internal sealed partial class FleetSimulation {
             } else if ( InSurveyRange( unit, body ) && --_colonyWork[body] == 0 ) {
                 _colonyShips[body] = null;
                 int ship = unit.IsShip ? unit.Ship : _squads[unit.Squad].First;
-                _hull[ship] = 0;
+                _ships.Hull[ship] = 0;
                 --_squads[unit.Squad].Alive;
                 --_factionCount[(int)FactionId.Sol];
                 ReleaseFleetName( unit.Squad );

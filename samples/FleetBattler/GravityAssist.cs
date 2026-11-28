@@ -23,7 +23,7 @@ internal readonly record struct HyperbolicPass( double Mu, double Periapsis, dou
 }
 
 internal sealed partial class FleetSimulation {
-    private sealed record Encounter( FleetSimulation Fleet, int Body, int Middle, HyperbolicPass Orbit,
+    internal sealed record Encounter( FleetSimulation Fleet, int Body, int Middle, HyperbolicPass Orbit,
         Vector2 Radial, Vector2 Tangent ) {
         internal (Vector2 Position, Vector2 Velocity) State( float tick ) {
             int whole = (int)MathF.Floor( tick );
@@ -35,7 +35,7 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    private sealed record FlybyRoute( Transfer Approach, Encounter Pass, Transfer Capture ) {
+    internal sealed record FlybyRoute( Transfer Approach, Encounter Pass, Transfer Capture ) {
         private Transfer PoweredLeg( float tick ) => tick < Approach.End ? Approach : Capture;
         private bool Ballistic( float tick ) => tick >= Approach.End && tick < Capture.Start;
         private static float Fraction( Transfer leg, float tick ) =>
@@ -74,16 +74,16 @@ internal sealed partial class FleetSimulation {
     }
 
     internal bool FlyPast( FleetSelection unit, int body ) {
-        if ( !Frontier || body <= 0 || body >= _bodies.Length || !CanReach( unit, body ) ) return false;
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || !CanReach( unit, body ) ) return false;
         int target = FlybyDestination( body );
         if ( !CanReach( unit, target ) ) return false;
         var from = Center( unit );
-        var velocity = unit.IsShip ? _velocities[unit.Ship] : SquadVelocity( unit.Squad );
+        var velocity = unit.IsShip ? _ships.Velocities[unit.Ship] : SquadVelocity( unit.Squad );
         var flight = Flight( unit.Squad );
         float periapsis = OrbitRadius( body, unit.IsShip ? 1 : ShipCount( unit.Squad ) );
         var pass = new HyperbolicPass( GravityParameter( body ), periapsis, Math.Clamp( flight.Cruise * .31f, 5, 11 ) );
         int halfPass = (int)Math.Ceiling( 2 * periapsis / pass.ExcessSpeed / StepSeconds );
-        float distance = PacedDistance( from, _bodies[body].Center, Vector2.Distance( from, _bodies[body].Center ) );
+        float distance = PacedDistance( from, _bodyStore.Poses[body].Center, Vector2.Distance( from, _bodyStore.Poses[body].Center ) );
         int initialApproach = (int)Math.Ceiling( (9 + distance / flight.Cruise) / StepSeconds );
         Order best = default;
         float bestCost = float.PositiveInfinity;

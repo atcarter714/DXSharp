@@ -49,7 +49,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal bool RenameBody( int body, string name ) {
-        if ( !Frontier || (uint)body >= (uint)_bodies.Length || NormalizeName( name ) is not { } label ) return false;
+        if ( !Frontier || (uint)body >= (uint)_bodyStore.Poses.Length || NormalizeName( name ) is not { } label ) return false;
         _bodyNames[body] = label;
         return true;
     }
