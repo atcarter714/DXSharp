@@ -3,7 +3,7 @@ using System.Windows.Media;
 
 namespace FleetBattler;
 
-internal sealed class FleetAudio : IDisposable {
+internal sealed class FleetAudio : IDisposable, IAudioCues {
     private readonly string _folder;
     private readonly Jukebox _jukebox;
     private readonly PlaylistRotation[] _rotations;
@@ -115,6 +115,8 @@ internal sealed class FleetAudio : IDisposable {
             PlayNext( );
         }
     }
+
+    void IAudioCues.Cue( string name ) => Cue( name );
 
     internal void Cue( string name ) {
         if ( !_available || _muted ) return;
