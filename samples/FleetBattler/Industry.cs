@@ -38,8 +38,8 @@ internal sealed partial class FleetSimulation {
                 if ( _survey[body] >= survey ) _survey[body] = SurveyRequired;
                 if ( _population[body] > 0 ) _nextGrowth[body] = Tick + ColonyGrowthInterval;
             }
-            EvaluateBodies( WorldTick, _bodies );
-            _bodies.CopyTo( _previousBodies, 0 );
+            EvaluateBodies( WorldTick, _bodyStore.Poses );
+            _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         }
     }
     // The tick the ephemeris and star date read: calendar minutes, 24 per campaign tick.
@@ -86,7 +86,7 @@ internal sealed partial class FleetSimulation {
     internal int OreIncome {
         get {
             int sum = 0;
-            for ( int body = 1; body < _bodies.Length; ++body ) sum += ExtractionIncome( body, Tick );
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) sum += ExtractionIncome( body, Tick );
             return AfterRoyalty( sum );
         }
     }
@@ -174,7 +174,7 @@ internal sealed partial class FleetSimulation {
             LastTechnology = topic;
             ++CompletedResearch;
         }
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _yardQueueSizes[body] == 0 ) continue;
             if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) {
                 ++_yardShipReady[body];
@@ -183,7 +183,7 @@ internal sealed partial class FleetSimulation {
             if ( _yardShipReady[body] > Tick + 1 ) continue;
             var order = YardQueue( body )[0];
             var position = YardPosition( body, Tick + 1 );
-            var radial = Vector2.Normalize( position - _bodies[body].Center );
+            var radial = Vector2.Normalize( position - _bodyStore.Poses[body].Center );
             var arrival = position + radial * (3.5f + ShipsLaunched % 3 * 2.5f);
             int squad = AddSquad( 1, (int)FactionId.Sol, arrival, Hull( order.Hull ).Role, order.Design );
             Park( squad, body, Tick + 1 );
@@ -256,9 +256,9 @@ internal sealed partial class FleetSimulation {
         var unit = new FleetSelection( squad );
         int closest = -1;
         float distance = float.MaxValue;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( !MiningBelt( SystemIndex, body ) || !CanReach( unit, body ) ) continue;
-            float candidate = Vector2.DistanceSquared( Center( unit ), _bodies[body].Center );
+            float candidate = Vector2.DistanceSquared( Center( unit ), _bodyStore.Poses[body].Center );
             if ( candidate < distance ) { distance = candidate; closest = body; }
         }
         if ( closest >= 0 ) Orbit( unit, closest );
@@ -274,7 +274,7 @@ internal sealed partial class FleetSimulation {
         if ( income > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + income );
     }
 
-    internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodies.Length && body > 0 &&
+    internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodyStore.Poses.Length && body > 0 &&
         (YardAt( body ) == 0 || Established && body == Homeworld);
     internal ReadOnlySpan<ShipyardOrder> YardQueue( int body ) =>
         _shipOrdersAtYards.AsSpan( body * YardQueueLimit, _yardQueueSizes[body] );

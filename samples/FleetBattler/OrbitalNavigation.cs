@@ -6,7 +6,7 @@ namespace FleetBattler;
 internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist }
 
 internal sealed partial class FleetSimulation {
-    private readonly record struct Transfer( int Start, int End, Vector2 From, Vector2 To, Vector2 Departure,
+    internal readonly record struct Transfer( int Start, int End, Vector2 From, Vector2 To, Vector2 Departure,
         Vector2 Arrival, Vector2 Bend, FlybyRoute? Flyby = null ) {
         private const float BurnFraction = 0.30f, CorrectionEnd = 0.56f;
         // The sideways correction that steers around a body spans the whole coast, so it can clear a planet or the
@@ -102,7 +102,7 @@ internal sealed partial class FleetSimulation {
 
     internal bool CanReach( FleetSelection unit, Vector2 target ) =>
         !Frontier || !IsPlayerSquad( unit.Squad ) ||
-        Vector2.DistanceSquared( target, _bodies[0].Center ) <= MathF.Pow( BoardRadius * (Solar ? DriveUpgrade ? SolarCatalog.EdgeAxis * .96f * Flight( unit.Squad ).Range
+        Vector2.DistanceSquared( target, _bodyStore.Poses[0].Center ) <= MathF.Pow( BoardRadius * (Solar ? DriveUpgrade ? SolarCatalog.EdgeAxis * .96f * Flight( unit.Squad ).Range
             : UnpoweredReach( Flight( unit.Squad ).Range ) : (DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range), 2 );
 
     internal float RouteProgress( FleetSelection unit ) {
@@ -139,7 +139,7 @@ internal sealed partial class FleetSimulation {
         int target = order.Enemy - 1;
         if ( Alive( target ) ) {
             float standOff = IsPlayerSquad( unit.Squad ) && WeaponUpgrade ? 12 : 10;
-            destination = InterceptPoint( origin, VisualPosition( target, interpolation ), _velocities[target], Flight( unit.Squad ).Cruise, standOff );
+            destination = InterceptPoint( origin, VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff );
             for ( int i = 0; i < points.Length; ++i )
                 points[i] = Vector2.Lerp( origin, destination, (float)i / (points.Length - 1) );
             return true;
@@ -155,16 +155,16 @@ internal sealed partial class FleetSimulation {
     private void Park( int squadIndex, int host, int tick = -1 ) {
         if ( tick < 0 ) tick = Tick;
         ref var squad = ref _squads[squadIndex];
-        var delta = squad.Center - _bodies[host].Center;
+        var delta = squad.Center - _bodyStore.Poses[host].Center;
         squad.Order = new( ) { Body = (byte)(host + 1), Phase = MathF.Atan2( delta.Y, delta.X ), Radius = MathF.Max( delta.Length( ), OrbitRadius( host, squad.Alive ) ) };
         squad.Order.Phase -= tick * OrbitRate( host, squad.Order.Radius );
         Vector2 center = Berth( squad.Order, tick, out var tangent );
         squad.Center = squad.Anchor = center;
         squad.Direction = tangent;
         for ( int i = squad.First; i < squad.First + squad.Count; ++i ) {
-            _positions[i] = _previousPositions[i] = center + RotateSlot( _offsets[i], tangent );
-            _headings[i] = _previousHeadings[i] = tangent;
-            _velocities[i] = (Berth( squad.Order, tick + 1, out _ ) - center) / (float)StepSeconds;
+            _ships.Positions[i] = _ships.PreviousPositions[i] = center + RotateSlot( _ships.Offsets[i], tangent );
+            _ships.Headings[i] = _ships.PreviousHeadings[i] = tangent;
+            _ships.Velocities[i] = (Berth( squad.Order, tick + 1, out _ ) - center) / (float)StepSeconds;
         }
     }
 
@@ -178,17 +178,17 @@ internal sealed partial class FleetSimulation {
             return previous;
         }
         int count = unit.IsShip ? 1 : Math.Max( 1, ShipCount( unit.Squad ) );
-        var local = (waypoint ?? from) - _bodies[host].Center;
+        var local = (waypoint ?? from) - _bodyStore.Poses[host].Center;
         float radius = fixedBerth?.X ?? (waypoint is null ? OrbitRadius( host, count ) : MathF.Max( local.Length( ), OrbitRadius( 0, count ) ));
-        float distance = waypoint is null ? MathF.Abs( Vector2.Distance( from, _bodies[host].Center ) - radius ) : Vector2.Distance( from, waypoint.Value );
-        distance = PacedDistance( from, waypoint ?? _bodies[host].Center, distance );
+        float distance = waypoint is null ? MathF.Abs( Vector2.Distance( from, _bodyStore.Poses[host].Center ) - radius ) : Vector2.Distance( from, waypoint.Value );
+        distance = PacedDistance( from, waypoint ?? _bodyStore.Poses[host].Center, distance );
         var flight = Flight( unit.Squad );
         // On the campaign calendar the cruise leg of an interplanetary transfer takes weeks to months.
         float cruise = TravelDistance( distance ) / (Solar ? flight.Cruise * 0.78f : flight.Cruise) * (FrontierProgression ? Pacing.Table.InSystemTransfer : 1);
         float traverse = (Solar ? 3.4f : 2.1f) + cruise;
         float turn = MathF.PI / (OrbitalTurnStep * flight.TurnRate) * (float)StepSeconds;
         int arrival = start + (int)MathF.Ceiling( MathF.Max( traverse, turn * 5 ) / (float)StepSeconds );
-        var velocity = departureVelocity ?? (unit.IsShip ? _velocities[unit.Ship] : SquadVelocity( unit.Squad ));
+        var velocity = departureVelocity ?? (unit.IsShip ? _ships.Velocities[unit.Ship] : SquadVelocity( unit.Squad ));
         float maxAcceleration = flight.Acceleration;
         var order = new Order {
             Body = (byte)(host + 1), Radius = radius, Survey = survey, Detached = unit.IsShip, Waypoint = waypoint is not null
@@ -231,11 +231,11 @@ internal sealed partial class FleetSimulation {
 
     internal bool LocalTrip( Vector2 from, Vector2 to ) {
         if ( !Solar ) return true;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( SolarCatalog.Get( body ).Parent != 0 ) continue;
             float reach = SolarCatalog.SystemReach( body ) * BoardRadius;
             reach *= reach;
-            var center = _bodies[body].Center;
+            var center = _bodyStore.Poses[body].Center;
             if ( Vector2.DistanceSquared( from, center ) <= reach && Vector2.DistanceSquared( to, center ) <= reach ) return true;
         }
         return false;
@@ -245,7 +245,7 @@ internal sealed partial class FleetSimulation {
         ref readonly var squad = ref _squads[index];
         Vector2 sum = default;
         for ( int ship = squad.First; ship < squad.First + squad.Count; ++ship )
-            if ( Alive( ship ) ) sum += _velocities[ship];
+            if ( Alive( ship ) ) sum += _ships.Velocities[ship];
         return sum / Math.Max( 1, squad.Alive );
     }
 
@@ -263,11 +263,11 @@ internal sealed partial class FleetSimulation {
         Vector2 normal = new( -chord.Y / length, chord.X / length );
         const int Pieces = 28;
         int span = leg.End - leg.Start;
-        int count = _bodies.Length;
+        int count = _bodyStore.Poses.Length;
         var poses = _avoidPoses ??= new BodyPose[(Pieces + 1) * count];
         var ticks = _avoidTicks ??= new int[Pieces + 1];
-        Span<BodyPose> bodies = stackalloc BodyPose[_bodies.Length];
-        Span<bool> endpoint = stackalloc bool[_bodies.Length];
+        Span<BodyPose> bodies = stackalloc BodyPose[_bodyStore.Poses.Length];
+        Span<bool> endpoint = stackalloc bool[_bodyStore.Poses.Length];
         EvaluateBodies( _ephemerisEpoch + leg.Start, bodies );
         for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = Vector2.Distance( bodies[i].Center, leg.From ) < KeepOut( bodies[i].Radius ) * 2.5f;
         EvaluateBodies( _ephemerisEpoch + leg.End, bodies );
@@ -312,7 +312,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private Vector2 BodyCenterAt( int host, int tick ) {
-        Span<BodyPose> bodies = stackalloc BodyPose[_bodies.Length];
+        Span<BodyPose> bodies = stackalloc BodyPose[_bodyStore.Poses.Length];
         EvaluateBodies( _ephemerisEpoch + tick, bodies );
         return bodies[host].Center;
     }
@@ -322,9 +322,9 @@ internal sealed partial class FleetSimulation {
 
     private Vector2 GravityAt( Vector2 position ) {
         var acceleration = Vector2.Zero;
-        for ( int body = 0; body < _bodies.Length; ++body ) {
-            var offset = _bodies[body].Center - position;
-            float interior = MathF.Max( _bodies[body].Radius, 1 );
+        for ( int body = 0; body < _bodyStore.Poses.Length; ++body ) {
+            var offset = _bodyStore.Poses[body].Center - position;
+            float interior = MathF.Max( _bodyStore.Poses[body].Radius, 1 );
             float distanceSquared = MathF.Max( offset.LengthSquared(), interior * interior );
             acceleration += offset * (GravityParameter( body ) / (distanceSquared * MathF.Sqrt( distanceSquared )));
         }
@@ -338,7 +338,7 @@ internal sealed partial class FleetSimulation {
         var (sin, cos) = MathF.SinCos( order.Phase + tick * OrbitRate( order.Body - 1, order.Radius ) );
         tangent = new( -sin, cos );
         var host = order.Body - 1;
-        return (evaluated ? _bodies[host].Center : BodyCenterAt( host, tick )) + new Vector2( cos, sin ) * order.Radius;
+        return (evaluated ? _bodyStore.Poses[host].Center : BodyCenterAt( host, tick )) + new Vector2( cos, sin ) * order.Radius;
     }
 
     private Vector2 Navigate( ref Order order, out Vector2 tangent, out Vector2 aim, out float drive ) {

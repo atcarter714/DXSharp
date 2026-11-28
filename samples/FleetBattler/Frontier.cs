@@ -57,7 +57,7 @@ internal sealed partial class FleetSimulation {
     }
     internal ShipDesign Design { get; private set; } = new( WeaponKind.Pulse, false );
     internal HullRole Role( int squad ) => _squads[squad].Role;
-    internal ShipDesign Loadout( int ship ) => _squads[_squadOfShip[ship]].Design;
+    internal ShipDesign Loadout( int ship ) => _squads[_ships.SquadOf[ship]].Design;
     internal FrontierEvent Dispatch( int index ) => _dispatches[index];
     internal bool HasDeposit( int body ) => Frontier && (_deposits & (1ul << body)) != 0;
     internal int DepositYield( int body ) => HasDeposit( body ) ? ProspectYield( body ) : 0;
@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
         _nextGrowth[Homeworld] = ColonyGrowthInterval;
         Ore = 50;
         Energy = 25;
-        Vector2 home = _bodies[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
+        Vector2 home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
         Park( AddSquad( 1, 0, home, HullRole.Scout ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, 5 ), HullRole.Miner ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, -5 ), HullRole.Miner ), Homeworld );
@@ -120,7 +120,7 @@ internal sealed partial class FleetSimulation {
             float distance = 24 * 24;
             for ( int ship = 0; ship < Count; ++ship ) {
                 if ( !Alive( ship ) || SideOf( ship ) != 0 ) continue;
-                float d = Vector2.DistanceSquared( _positions[ship], Center( i ) );
+                float d = Vector2.DistanceSquared( _ships.Positions[ship], Center( i ) );
                 if ( d >= distance ) continue;
                 distance = d;
                 target = ship;
@@ -139,16 +139,16 @@ internal sealed partial class FleetSimulation {
     }
 
     private int FirstMineBody( bool beyondHome = false ) {
-        for ( int body = 1; body < _bodies.Length; ++body )
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             if ( (!beyondHome || PirateRaidBody( body )) && ExtractionIncome( body, Tick ) > 0 ) return body;
         return 0;
     }
 
     private Vector2 FirstMinePosition( ) {
         int body = FirstMineBody( beyondHome: FrontierProgression );
-        if ( body == 0 ) return _bodies[Homeworld].Center;
+        if ( body == 0 ) return _bodyStore.Poses[Homeworld].Center;
         var facility = Remaining( _mines[body] ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
-        return SitePositionAt( body, facility, Tick, _bodies[body].Center );
+        return SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
     }
 
     private void LaunchRaid( int count, FrontierEvent incident ) {

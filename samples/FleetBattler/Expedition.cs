@@ -117,9 +117,9 @@ internal sealed partial class FleetSimulation {
             if ( !selected[ship] || !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) continue;
             int squad = SquadronOf( ship );
             ref var state = ref _squads[squad];
-            hulls.Add( new( state.Role, state.Design, _hull[ship], _shield[ship], _armor[ship], state.Stance,
+            hulls.Add( new( state.Role, state.Design, _ships.Hull[ship], _ships.Shield[ship], _ships.Armor[ship], state.Stance,
                 ShipName( ship ), state.FleetId, FleetName( squad ) ) );
-            _hull[ship] = 0;
+            _ships.Hull[ship] = 0;
             --state.Alive;
             --_factionCount[(int)FactionId.Sol];
             ReleaseFleetName( squad );
@@ -143,12 +143,12 @@ internal sealed partial class FleetSimulation {
             var hull = hulls[i];
             float angle = MathF.Tau * i / hulls.Length;
             var offset = new System.Numerics.Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * OrbitRadius( Homeworld, 1 );
-            int squad = AddSquad( 1, (int)FactionId.Sol, _bodies[Homeworld].Center + offset, hull.Role, hull.Design );
+            int squad = AddSquad( 1, (int)FactionId.Sol, _bodyStore.Poses[Homeworld].Center + offset, hull.Role, hull.Design );
             Park( squad, Homeworld, Tick );
             int ship = _squads[squad].First;
-            _hull[ship] = hull.Hull;
-            _shield[ship] = hull.Shield;
-            _armor[ship] = hull.Armor;
+            _ships.Hull[ship] = hull.Hull;
+            _ships.Shield[ship] = hull.Shield;
+            _ships.Armor[ship] = hull.Armor;
             _squads[squad].Stance = hull.Stance;
             _shipNames[ship] = hull.Name;
             if ( hull.Group != 0 ) {
@@ -161,12 +161,12 @@ internal sealed partial class FleetSimulation {
                 if ( hull.FleetName is { } name ) _fleetNames[groups[i]] = name;
             }
             if ( !survey || hull.Role != HullRole.Scout ) continue;
-            for ( int body = 1; body < _bodies.Length; ++body )
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
                 if ( BeginSurvey( new( squad, ship ), body ) ) break;
         }
         if ( firstArrival && SystemIndex >= CelestialSystem.AuthoredCount && SystemIndex % 3 == 0 && TravelBerths >= 2 ) {
             var faction = SystemIndex % 2 == 0 ? FactionId.Asteri : FactionId.Veyran;
-            int patrol = AddSquad( 2, (int)faction, _bodies[2].Center, HullRole.Frigate );
+            int patrol = AddSquad( 2, (int)faction, _bodyStore.Poses[2].Center, HullRole.Frigate );
             Park( patrol, 2, Tick );
         }
     }
@@ -185,7 +185,7 @@ internal sealed partial class FleetSimulation {
         if ( charter == ReceiverCharter.Shared ) {
             Refund( new( 0, 0, 30 ) );
         } else {
-            var point = _bodies[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
+            var point = _bodyStore.Poses[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
             int rival = AddSquad( 2, (int)FactionId.Rival, point, design: new( WeaponKind.Rail, false ) );
             Orbit( new( rival ), Homeworld );
         }
