@@ -1,30 +1,49 @@
+using DXSharp.Framework.Desktop;
+
 namespace FleetBattler;
 
-// The title, pause and loading menus: the label each action shows, what choosing one does, and the quote under the title.
-// Navigation between screens belongs to GameFlow; this class only reads it and asks it to move.
-internal sealed class MenuScreen {
+// The title, pause and loading menus: drawing them, the label each action shows, what choosing one does, and the quote
+// under the title. Navigation between screens belongs to GameFlow; this class only reads it and asks it to move.
+internal sealed class MenuScreen : IAppScreen {
     private readonly GameFlow _flow;
     private readonly FleetAudio _audio;
     private readonly FullscreenToggle _display;
     private readonly PlayerState _player;
     private readonly RenameDialogs _names;
+    private readonly FleetHud _hud;
+    private readonly SceneAssets _assets;
+    private readonly FrameView _view;
     private readonly string[] _sayings;
     private readonly string[] _labels = new string[8];
     private int _quoteIndex;
 
     internal string Quote { get; private set; }
 
-    internal MenuScreen( GameFlow flow, FleetAudio audio, FullscreenToggle display, PlayerState player, RenameDialogs names ) {
+    internal MenuScreen( GameFlow flow, FleetAudio audio, FullscreenToggle display, PlayerState player, RenameDialogs names,
+        FleetHud hud, SceneAssets assets, FrameView view ) {
         _flow = flow;
         _audio = audio;
         _display = display;
         _player = player;
         _names = names;
+        _hud = hud;
+        _assets = assets;
+        _view = view;
         using var quotes = FleetContent.Read( "quotes", "quotes" );
         _sayings = quotes.RootElement.GetProperty( "quotes" ).EnumerateArray().Select( row =>
         $"{row.GetProperty( "text" ).GetString()}  /  {row.GetProperty( "credit" ).GetString()}".ToUpperInvariant() ).ToArray();
         _quoteIndex = _sayings.Length > 0 ? Random.Shared.Next( _sayings.Length ) : 0;
         Quote = _sayings.Length > 0 ? _sayings[_quoteIndex] : "";
+    }
+
+    // Draws the title, loading or pause menu over the menu artwork.
+    public void Draw( DesktopFrame frame ) {
+        var viewport = _view.Viewport;
+        bool pause = _flow.Screen == GameScreen.PauseMenu;
+        _hud.DrawMenu( frame.Commands, _assets.Hud, _assets.HudUploads[frame.FrameSlotIndex], _assets.MenuArt, viewport.Width, viewport.Height, _flow.Screen,
+            pause ? _player.Scenario?.Name ?? "SKIRMISH" : _flow.Scenario.Name,
+            pause ? "RETURN TO FLIGHT OR ADJUST DISPLAY AND SOUND." : _flow.Scenario.Description,
+            Labels( ), _flow.Focus, Quote );
     }
 
     // The labels for the current screen's actions, in order.
