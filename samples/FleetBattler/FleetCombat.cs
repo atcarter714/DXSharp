@@ -8,13 +8,9 @@ internal readonly record struct BattleEffect( Vector4 Segment, Vector4 Style );
 
 internal sealed partial class FleetSimulation {
     internal const int HullCapacity = 72, EffectCapacity = 512;
-    private const int ShotDuration = 9, BurstDuration = 23;
     private readonly bool _battle;
     private readonly int[] _factionCount = new int[(int)FactionId.Count];
-    private readonly CombatEvent[] _events = new CombatEvent[EffectCapacity];
-    private int _eventCursor, _eventCount;
-
-    private readonly record struct CombatEvent( Vector2 From, Vector2 To, int Tick, int Faction, bool Burst, EffectStyle Effect );
+    private readonly EffectLog _effects = new( EffectCapacity );
 
     internal int ActiveCount => CyanCount + AmberCount + MerchantCount;
     internal int CyanCount => _factionCount[0];
@@ -241,14 +237,14 @@ internal sealed partial class FleetSimulation {
 
     private int ClosestHostile( int ship, int side, float range, bool combatOnly = false ) {
         var origin = _ships.Positions[ship];
-        var cell = Cell( origin );
+        var cell = _grid.Cell( origin );
         int reach = (int)MathF.Ceiling( range / AvoidRadius ) + 1;
         float best = range * range;
         int target = -1;
-        for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( _gridSide - 2, cell.Y + reach ); ++y ) {
-            for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( _gridSide - 2, cell.X + reach ); ++x ) {
-                int other = _grid.GetValueOrDefault( (long)y * _gridSide + x, -1 );
-                for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = _ships.NextInCell[other] ) {
+        for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( _grid.Side - 2, cell.Y + reach ); ++y ) {
+            for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( _grid.Side - 2, cell.X + reach ); ++x ) {
+                int other = _grid.First( x, y );
+                for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = _grid.Next( other ) ) {
                     if ( !IsHostile( side, SideOf( other ) ) || combatOnly && !IsWarship( Role( SquadronOf( other ) ) ) ) continue;
                     float d = Vector2.DistanceSquared( origin, _ships.Positions[other] );
                     if ( d >= best ) continue;
@@ -260,22 +256,8 @@ internal sealed partial class FleetSimulation {
         return target;
     }
 
-    private void Emit( Vector2 from, Vector2 to, int faction, bool burst, EffectStyle effect = EffectStyle.Pulse ) {
-        _events[_eventCursor] = new( from, to, Tick, faction, burst, effect );
-        _eventCursor = (_eventCursor + 1) % EffectCapacity;
-        _eventCount = Math.Min( _eventCount + 1, EffectCapacity );
-    }
+    private void Emit( Vector2 from, Vector2 to, int faction, bool burst, EffectStyle effect = EffectStyle.Pulse ) =>
+        _effects.Add( from, to, Tick, faction, burst, effect );
 
-    internal int FillEffects( Span<BattleEffect> output ) {
-        int count = 0;
-        for ( int i = 0; i < _eventCount && count < output.Length; ++i ) {
-            var pulse = _events[i];
-            int lifetime = pulse.Burst ? BurstDuration : ShotDuration;
-            int age = Tick - pulse.Tick;
-            if ( age >= lifetime ) continue;
-            output[count++] = new( new Vector4( pulse.From.X, pulse.From.Y, pulse.To.X, pulse.To.Y ),
-                new Vector4( (float)age / lifetime, pulse.Faction, pulse.Burst ? 1 : 0, (float)pulse.Effect ) );
-        }
-        return count;
-    }
+    internal int FillEffects( Span<BattleEffect> output ) => _effects.Fill( output, Tick );
 }

@@ -16,8 +16,6 @@ internal sealed class ShipStore {
     internal readonly int[] SquadOf;
     // Bumped when a slot is reused, so a stale reference to an old ship can be detected.
     internal readonly int[] Generation;
-    // Next ship in the same spatial-grid cell, rebuilt every tick.
-    internal readonly int[] NextInCell;
 
     // Damage and weapons.
     internal readonly byte[] Hull, Shield, Armor, Incoming;
@@ -37,7 +35,6 @@ internal sealed class ShipStore {
         Orders = new FleetSimulation.Order[capacity];
         SquadOf = new int[capacity];
         Generation = new int[capacity];
-        NextInCell = new int[capacity];
         Hull = new byte[capacity];
         Shield = new byte[capacity];
         Armor = new byte[capacity];

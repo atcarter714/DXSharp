@@ -9,11 +9,7 @@ internal sealed partial class FleetSimulation {
     private void RebuildGrid( ) {
         _grid.Clear();
         for ( int ship = Count - 1; ship >= 0; --ship ) {
-            if ( !Alive( ship ) ) continue;
-            var cell = Cell( _ships.Positions[ship] );
-            long index = (long)cell.Y * _gridSide + cell.X;
-            _ships.NextInCell[ship] = _grid.GetValueOrDefault( index, -1 );
-            _grid[index] = ship;
+            if ( Alive( ship ) ) _grid.Insert( ship, _ships.Positions[ship] );
         }
     }
 

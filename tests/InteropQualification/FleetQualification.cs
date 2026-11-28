@@ -37,6 +37,7 @@ internal static class FleetQualification {
         VerifyWorkScheduler( );
         VerifySystemCamera( );
         VerifyPlayerState( );
+        VerifySimulationStores( );
         VerifySystemNavigator( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
@@ -1412,6 +1413,30 @@ internal static class FleetQualification {
     private sealed class RecordedCues : IAudioCues {
         internal readonly List<string> Names = [];
         public void Cue( string name ) => Names.Add( name );
+    }
+
+    private static void VerifySimulationStores( ) {
+        var grid = new SpatialGrid( 8, navigationRadius: 10, cellSize: 2 );
+        Require( grid.Side == 17 && grid.Cell( Vector2.Zero ) == (7, 7), "the grid centres the origin and keeps a spare ring" );
+        Require( grid.Cell( new Vector2( -500, 500 ) ) == (1, grid.Side - 2), "far positions clamp to the inner cells" );
+        grid.Insert( 5, new Vector2( 0.5f, 0.5f ) );
+        grid.Insert( 3, new Vector2( 0.2f, 0.9f ) );
+        grid.Insert( 1, new Vector2( 9, 9 ) );
+        int first = grid.First( 7, 7 );
+        Require( first == 3 && grid.Next( 3 ) == 5 && grid.Next( 5 ) == -1, "a cell lists the ships inserted into it, newest first" );
+        Require( grid.First( 6, 7 ) == -1 && grid.First( 11, 11 ) == 1, "other cells stay separate" );
+        grid.Clear( );
+        Require( grid.First( 7, 7 ) == -1, "clearing empties every cell" );
+
+        var log = new EffectLog( 2 );
+        log.Add( Vector2.Zero, Vector2.One, 10, 0, burst: false, EffectStyle.Pulse );
+        log.Add( Vector2.One, Vector2.One, 12, 1, burst: true, EffectStyle.Pulse );
+        log.Add( Vector2.UnitX, Vector2.UnitY, 14, 2, burst: false, EffectStyle.Pulse );
+        Span<BattleEffect> effects = stackalloc BattleEffect[4];
+        int shown = log.Fill( effects, 15 );
+        Require( shown == 2 && effects[0].Segment == new Vector4( 1, 0, 0, 1 ) && effects[1].Style.Z == 1,
+            "the effect log keeps the newest entries in ring order" );
+        Require( log.Fill( effects, 12 + EffectLog.BurstDuration ) == 0, "effects fade after their lifetime" );
     }
 
     private static void VerifyPlayerState( ) {

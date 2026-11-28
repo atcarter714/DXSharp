@@ -125,7 +125,8 @@ The sample is moving toward three layers: app and player state written as small 
 - `App/MenuScreen.cs`, `App/RenameDialogs.cs` and `App/FullscreenToggle.cs`: the title and pause menus, the rename editors and the fullscreen switch.
 - `App/WindowQualification.cs` and `App/CampaignQualification.cs`: the scripted `--audio-test`, `--menu-test`, `--resize-test` and `--view-test` runs.
 - `Program.cs`: startup, creating the GPU resources, and wiring the objects above together.
-- `FleetSimulation` and its partial files: the authoritative simulation, already laid out as structure-of-arrays.
+- `FleetSimulation` and its partial files: the authoritative simulation and its public surface. `Step` runs one tick as named phases (rival AI, ephemeris, spatial grid, combat, navigation, economy, campaign).
+- `Simulation/ShipStore.cs` and `Simulation/BodyStore.cs`: per-ship columns and body poses as structure-of-arrays. `Simulation/SpatialGrid.cs` buckets ships by cell for separation and target search, and `Simulation/EffectLog.cs` keeps recent shots and bursts for the renderer. `Simulation/ShipMotion.cs` holds the grid rebuild and squad motion phases.
 
 ## Celestial textures
 
