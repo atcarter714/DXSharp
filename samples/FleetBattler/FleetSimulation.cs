@@ -577,7 +577,7 @@ internal sealed partial class FleetSimulation {
             ref readonly var squad = ref _squads[i];
             var tint = Factions.ShipTint( (FactionId)squad.Faction );
             var hull = Frontier ? GameCatalog.Hull( squad.Role ) : null;
-            float displayScale = hull?.Scale ?? (scout ? 0.75f : 1f);
+            float displayScale = (hull?.Scale ?? (scout ? 0.75f : 1f)) * (Solar ? SolarCatalog.Scale.ShipSize : 1);
             int exhaust = Frontier ? (int)squad.Design.Exhaust( squad.Role ) : 0;
             int hullPoints = hull?.HitPoints ?? HullCapacity;
             int end = squad.First + squad.Count;

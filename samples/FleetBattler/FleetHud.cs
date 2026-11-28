@@ -7,7 +7,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -26,6 +26,9 @@ internal sealed partial class FleetHud {
     private int _count;
     private float _scale = 1;
     private uint _overlay;
+    // Map labels placed this frame; body, dock and construction labels skip any spot already taken.
+    private readonly Vector4[] _labels = new Vector4[96];
+    private int _labelCount;
 
     [StructLayout( LayoutKind.Sequential )]
     private readonly record struct Glyph( Vector4 Rectangle, Vector4 Tint, uint Low, uint High, uint Panel, uint Overlay );
@@ -128,7 +131,7 @@ internal sealed partial class FleetHud {
     internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
         FleetSelection selected, int width, int height, bool oreShort, ReadOnlySpan<Vector4> bodies = default,
         int selectionCount = -1, int planet = -1, string? notice = null, Vector4? drag = null, Vector2? beacon = null,
-        ReadOnlySpan<bool> selectedShips = default, float speed = 1, bool paused = false, FleetSelection? surveyUnit = null, BodyMenu? menu = null, Vector2? yard = null, CommandTab commandTab = CommandTab.Hidden, int dispatch = 0, ReadOnlySpan<MapSite> sites = default, MapHover hover = default, int yardInspector = -1, bool buildCatalog = false, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, string? hostileAlert = null, int fleetScroll = 0, ShipDesigner? designer = null, Briefing? briefing = null, ReadOnlySpan<Vector2> kuiperLabels = default, bool shipDetails = false, int campaignTick = 0, int yardPage = 0, Vector2? pointer = null, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, float interpolation = 1 ) {
+        ReadOnlySpan<bool> selectedShips = default, float speed = 1, bool paused = false, FleetSelection? surveyUnit = null, BodyMenu? menu = null, Vector2? yard = null, CommandTab commandTab = CommandTab.Hidden, int dispatch = 0, ReadOnlySpan<MapSite> sites = default, MapHover hover = default, int yardInspector = -1, bool buildCatalog = false, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, string? hostileAlert = null, int fleetScroll = 0, ShipDesigner? designer = null, Briefing? briefing = null, ReadOnlySpan<Vector2> kuiperLabels = default, bool shipDetails = false, int campaignTick = 0, int yardPage = 0, Vector2? pointer = null, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, float interpolation = 1, NavigatorView? navigatorView = null ) {
         if ( width < 350 || height < 240 ) return;
         _calendar = fleet.FrontierProgression;
         Begin( width, height );
@@ -238,7 +241,15 @@ internal sealed partial class FleetHud {
                     new( world.Color, 1 ), packedSpin | ((uint)i << 1) | (world.Rings ? 1u : 0u), BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), 6, 0 );
             }
         }
-        for ( int i = 0; i < bodies.Length; ++i ) {
+        // Label the most important bodies first and drop any label that would overlap one already placed,
+        // so the crowded inner system at full zoom shows the planets instead of a pile of names.
+        Span<int> order = stackalloc int[bodies.Length];
+        _labelCount = 0;
+        int ordered = 0;
+        for ( int rank = 0; rank <= (fleet.Solar ? 4 : 0); ++rank )
+            for ( int i = 0; i < order.Length; ++i )
+                if ( !fleet.Solar || LabelRank( i, planet ) == rank ) order[ordered++] = i;
+        foreach ( int i in order ) {
             var body = bodies[i] / _scale;
             if ( fleet.Solar && i != planet && SolarCatalog.Get( i ).Parent > 0 ) {
                 var parent = bodies[SolarCatalog.Get( i ).Parent] / _scale;
@@ -249,10 +260,14 @@ internal sealed partial class FleetHud {
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             if ( x < 0 || x + textWidth > layout.Width || y < 3 || y > layout.Bottom - 12 ||
                 layout.Blocks( new( body.X, y ), fleet, planet ) ) continue;
-            Rect( x - 4, y - 3, textWidth + 8, 7 * GlyphPitch( 1 ) / _scale + 6, Panel, 1 );
-            Text( name, x, y, 1, i == planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
+            var labelBox = new Vector4( x - 4, y - 3, textWidth + 8, 7 * GlyphPitch( 1 ) / _scale + 6 );
+            bool crowded = !PlaceLabel( labelBox );
+            if ( !crowded ) {
+                Rect( labelBox.X, labelBox.Y, labelBox.Z, labelBox.W, Panel, 1 );
+                Text( name, x, y, 1, i == planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
+            }
             if ( i > 0 ) {
-                if ( fleet.IsPirateControlled( i ) ) FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
+                if ( !crowded && fleet.IsPirateControlled( i ) ) FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
                 var status = fleet.Planet( i );
                 if ( status.MineRemaining >= 0 ) FacilityMarker( body.X - body.Z - 6, body.Y - 4, status.MineRemaining, SpaceDraw.Amber );
                 if ( status.LabRemaining >= 0 ) FacilityMarker( body.X + body.Z + 1, body.Y - 4, status.LabRemaining, SpaceDraw.Cyan );
@@ -339,13 +354,17 @@ internal sealed partial class FleetHud {
             : oreShort && fleet.Ore < fleet.CurrentWingCost ? "NEED ORE TO QUEUE A WING"
             : fleet.Owner == 0 ? "HOLD THE RELAY TO MINE ORE" : "CAPTURE THE RELAY OR DEFEAT AMBER"));
         float instructionScale = layout.Width < 530 ? 1 : 1.16f;
-        int instructionCapacity = (int)((layout.Width - 159) / TextWidth( 1, instructionScale ));
+        bool navigating = navigatorView is not null && Navigator( layout ) is not null;
+        float instructionRight = navigating ? Navigator( layout )!.Value.X - 8 : layout.Width - 136;
+        int instructionCapacity = (int)((instructionRight - 23) / TextWidth( 1, instructionScale ));
         Text( instruction.AsSpan( 0, Math.Min( instruction.Length, instructionCapacity ) ), 23, layout.Bottom + 9, instructionScale,
             fleet.Won ? SpaceDraw.Cyan : fleet.Lost ? SpaceDraw.Amber : White );
-        Text( fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
+        FitText( navigating ? "F FOLLOW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
+            : fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
-            : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, 1, Label );
+            : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
         Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.Solar ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
+        if ( navigating ) DrawNavigator( layout, fleet, navigatorView!.Value );
         if ( fleet.Frontier ) CommandPanel( layout, fleet, commandTab, dispatch, speed, researchBranch );
         if ( fleet.Frontier ) OperationsFeedback( layout, fleet, bodies, sites, hover, speed, planet );
         if ( yardInspector >= 0 && fleet.CanOpenYard( yardInspector ) ) DrawShipyard( layout, fleet, yardInspector, speed, yardPage );
@@ -422,10 +441,67 @@ internal sealed partial class FleetHud {
         int Seconds( int ticks ) => (int)Math.Ceiling( ticks * FleetSimulation.StepSeconds / (speed) );
     }
 
+    // Bottom-center body navigator: previous, current body, next. Hidden when the bar is too narrow to keep the status text.
+    private static Vector4? Navigator( Layout layout ) {
+        const float width = 236;
+        float x = (layout.Width - width) / 2;
+        return x < 230 ? null : new( x, layout.Bottom + 8, width, 34 );
+    }
+
+    private static readonly uint[] LeftArrow = [16, 24, 28, 30, 28, 24, 16];
+
+    private void DrawNavigator( Layout layout, FleetSimulation fleet, NavigatorView view ) {
+        if ( Navigator( layout ) is not { } bar ) return;
+        float x = bar.X, y = bar.Y;
+        Rect( x, y, bar.Z, bar.W, Well, 1 );
+        Rect( x, y, bar.Z, 1, view.Focused ? SpaceDraw.Cyan : Label, 2 );
+        Rect( x + 2, y + 6, 22, 22, view.Previous >= 0 ? Active : Panel );
+        Rect( x + bar.Z - 24, y + 6, 22, 22, view.Next >= 0 ? Active : Panel );
+        BitmapGlyph( LeftArrow, x + 10, y + 13, 1.15f, view.Previous >= 0 ? White : Disabled );
+        Text( ">", x + bar.Z - 16, y + 13, 1.15f, view.Next >= 0 ? White : Disabled );
+        if ( view.Current < 0 ) return;
+        // A shaded disc in the body's own color stands in for its icon; clicking it focuses the body.
+        var color = fleet.Solar ? new Vector4( SolarCatalog.Get( view.Current ).Color, 1 ) : view.Current == 0 ? SpaceDraw.Amber : Label;
+        _glyphs[_count++] = new( new Vector4( x + 31, y + 4, 26, 26 ) * _scale, color * 1.6f, 0, 0, 9, _overlay );
+        FitText( fleet.BodyName( view.Current ), x + 63, y + 7, bar.Z - 92, 1.2f, view.Focused ? SpaceDraw.Cyan : White );
+        Span<char> line = stackalloc char[28];
+        int length;
+        string state = view.Focused ? "FOCUSED" : "NEAREST";
+        if ( view.DistanceAu >= 0 ) line.TryWrite( $"{view.DistanceAu:0.00} AU  /  {state}", out length );
+        else line.TryWrite( $"{state}", out length );
+        FitText( line[..length], x + 63, y + 22, bar.Z - 92, .9f, Label );
+    }
+
+    private void BitmapGlyph( uint[] rows, float x, float y, float size, Vector4 tint ) {
+        float pitch = GlyphPitch( size );
+        ulong bits = 0;
+        for ( int row = 0; row < 7; ++row ) bits |= (ulong)rows[row] << (row * 5);
+        _glyphs[_count++] = new( new Vector4( MathF.Round( x * _scale ), MathF.Round( y * _scale ), 5 * pitch, 7 * pitch ), tint, (uint)bits, (uint)(bits >> 32), 0, _overlay );
+    }
+
+    // Lower ranks are labelled first: the selected body, the Sun, planets, then small bodies and moons.
+    private static int LabelRank( int body, int planet ) {
+        if ( body == planet ) return 0;
+        if ( body == 0 ) return 1;
+        ref readonly var data = ref SolarCatalog.Get( body );
+        return data.Parent > 0 ? 4 : data.Class is BodyClass.SmallBody or BodyClass.Moon ? 3 : 2;
+    }
+
+    // Claims a label's box for this frame, or reports that an earlier label already covers part of it.
+    private bool PlaceLabel( Vector4 box ) {
+        for ( int i = 0; i < _labelCount; ++i ) {
+            var other = _labels[i];
+            if ( box.X < other.X + other.Z && other.X < box.X + box.Z && box.Y < other.Y + other.W && other.Y < box.Y + box.W ) return false;
+        }
+        if ( _labelCount < _labels.Length ) _labels[_labelCount++] = box;
+        return true;
+    }
+
     private void MapLabel( Vector2 pixel, string label, Layout layout, FleetSimulation fleet, int planet ) {
         var p = pixel / _scale;
         float width = TextWidth( label.Length, 1 );
-        if ( p.X - width < 0 || p.X + width > layout.Width || p.Y < 12 || p.Y >= layout.Bottom - 20 || layout.Blocks( p, fleet, planet ) ) return;
+        if ( p.X - width < 0 || p.X + width > layout.Width || p.Y < 12 || p.Y >= layout.Bottom - 20 || layout.Blocks( p, fleet, planet ) ||
+             !PlaceLabel( new( p.X - width / 2 - 4, p.Y + 6, width + 8, 15 ) ) ) return;
         Rect( p.X - width / 2 - 4, p.Y + 6, width + 8, 15, Panel, 1 );
         Text( label, p.X - width / 2, p.Y + 9, 1, SpaceDraw.Neutral );
     }
@@ -469,7 +545,7 @@ internal sealed partial class FleetHud {
     }
 
     internal static HudHit Hit( Vector2 pixel, int width, int height, FleetSimulation fleet, int planet, BodyMenu? menu = null, CommandTab commandTab = CommandTab.Hidden, int yardInspector = -1,
-        bool buildCatalog = false, bool hasSelection = false, int dispatch = 0, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, int fleetScroll = 0, Briefing? briefing = null, bool shipDetails = false, int yardPage = 0 ) {
+        bool buildCatalog = false, bool hasSelection = false, int dispatch = 0, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, int fleetScroll = 0, Briefing? briefing = null, bool shipDetails = false, int yardPage = 0, bool navigator = false ) {
         if ( width < 350 || height < 240 ) return default;
         float scale = HudScale( width, height );
         var layout = new Layout( width / scale, height / scale );
@@ -528,6 +604,11 @@ internal sealed partial class FleetHud {
             return new( HudAction.ScrollFleet, Math.Clamp( (int)MathF.Round( limit * (p.Y - track.Y) / track.W ), 0, limit ) );
         var clock = HitClock( layout, p );
         if ( clock.Action != HudAction.None ) return clock;
+        if ( navigator && Navigator( layout ) is { } bar ) {
+            if ( Contains( p, bar.X, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, -1 );
+            if ( Contains( p, bar.X + bar.Z - 26, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, 1 );
+            if ( Contains( p, bar.X + 30, bar.Y, bar.Z - 60, bar.W ) ) return new( HudAction.Navigate, 0 );
+        }
         if ( Contains( p, layout.Width - 127, layout.Bottom + 14, 104, 21 ) ) return fleet.Solar ? new( HudAction.ExpeditionRoute ) : fleet.Frontier ? new( HudAction.Command, (int)CommandAction.Orders ) : new( HudAction.Wing );
         if ( p.X >= 23 && p.X < 162 && p.Y >= 106 ) {
             float rowY = p.Y - 106;

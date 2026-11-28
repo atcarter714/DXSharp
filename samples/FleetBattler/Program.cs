@@ -92,6 +92,8 @@ internal static class Program {
         } );
         string models = Path.Combine( AppContext.BaseDirectory, "Models" );
         Console.WriteLine( device.AdapterName );
+        // Reported now so the planned fp64 compute path can be checked on each machine; every shader still runs in float.
+        Console.WriteLine( $"Shader Model {device.GetHighestShaderModel( )}; fp64 shaders {(device.SupportsDoublePrecisionShaders ? "supported" : "unsupported")}; int64 shaders {(device.SupportsInt64Shaders ? "supported" : "unsupported")}." );
         Console.WriteLine( $"{fleet.Count:N0} ships, {fleet.Count * FleetDraw.InstanceStride:N0} tactical instance bytes per frame." );
         Console.WriteLine( $"{trafficCount:N0} compute-steered traffic ships and {debrisCount:N0} compute-orbiting debris bodies." );
         Console.WriteLine( "Click or drag to select. Shift adds, Ctrl toggles. Right-click a body for survey and orbit orders. Left-click a body to inspect it." );
@@ -278,6 +280,9 @@ internal static class Program {
         float viewZoom = zoom, viewTilt = tilt, viewYaw = yaw;
         Vector2 viewFocus = cameraFocus;
         int trackedBody = initial.Solar ? FleetSimulation.Homeworld : -1;
+        FleetSelection? trackedUnit = null;
+        float viewLift = 0;
+        NavigatorView? navigatorView = null;
         bool tilting = false;
         Point? panStart = null, dragStart = null;
         Point dragEnd = default, lastClickPoint = default;
@@ -493,18 +498,33 @@ internal static class Program {
             var selected = unit ?? selection.Focus( fleet );
             float radius = fleet.BoardRadius;
             float aspect = (float)viewport.Width / viewport.Height;
-            float blend = 1 - MathF.Exp( -12 * (float)Math.Clamp( frame.Elapsed.TotalSeconds, 0, .1 ) );
+            float seconds = (float)Math.Clamp( frame.Elapsed.TotalSeconds, 0, .1 );
+            float blend = 1 - MathF.Exp( -12 * seconds );
+            if ( trackedUnit is { } followed ) {
+                bool present = followed.IsShip ? fleet.Alive( followed.Ship ) : followed.Squad < fleet.SquadCount && fleet.ShipCount( followed.Squad ) > 0;
+                if ( present ) {
+                    var center = followed.IsShip ? fleet.VisualPosition( followed.Ship, interpolation ) : fleet.VisualCenter( followed, interpolation );
+                    viewFocus += center - cameraFocus;
+                    cameraFocus = center;
+                }
+                else trackedUnit = null;
+            }
             if ( trackedBody >= 0 ) {
                 var center = fleet.VisualBody( trackedBody, interpolation ).Center;
                 viewFocus += center - cameraFocus;
                 cameraFocus = center;
             }
-            viewFocus = Vector2.Lerp( viewFocus, cameraFocus, blend );
+            // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
+            // start and the destination stay in view, then settle back down as the camera arrives.
+            viewFocus = Vector2.Lerp( viewFocus, cameraFocus, 1 - MathF.Exp( -6 * seconds ) );
+            viewLift = float.Lerp( viewLift, Vector2.Distance( viewFocus, cameraFocus ) / radius * .7f, blend );
             // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
             viewZoom = MathF.Exp( float.Lerp( MathF.Log( viewZoom ), MathF.Log( zoom ), blend ) );
             viewTilt = float.Lerp( viewTilt, tilt, blend );
             viewYaw += MathF.IEEERemainder( yaw - viewYaw, MathF.Tau ) * blend;
-            float halfHeight = radius * viewZoom / MathF.Min( aspect, 1 );
+            float halfHeight = radius * MathF.Max( viewZoom, viewLift ) / MathF.Min( aspect, 1 );
+            navigatorView = fleet.Frontier && !fleet.ChartOnly && fleet.Bodies.Length > 1
+                ? SystemNavigator.Resolve( fleet, trackedBody, viewFocus, interpolation ) : null;
             var cameraTarget = new Vector3( viewFocus.X, 0, viewFocus.Y );
             var (elevation, horizontal) = MathF.SinCos( viewTilt );
             var (side, forward) = MathF.SinCos( viewYaw );
@@ -695,7 +715,7 @@ internal static class Program {
                 fleet.Frontier ? null : CommandSelection.Project( fleet.Site, viewProjection, new( viewport.Width, viewport.Height ) ),
                 selection.Ships, speed, paused, unit, menu, yardPixel, commandTab, dispatch, screenSites.AsSpan( 0, siteCount ), hover, yardInspector, buildCatalog, researchBranch, catalogLayer,
                 Environment.TickCount64 < hostileAlertUntil ? hostileAlert : null, fleetScroll, designer, CurrentBriefing( ), fleet.Solar ? kuiperLabels : default, shipDetails, initial.Frontier ? initial.Tick : fleet.Tick, yardPage,
-                mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, notices, Environment.TickCount64, interpolation: interpolation );
+                mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, notices, Environment.TickCount64, interpolation: interpolation, navigatorView: navigatorView );
             if ( commandTab == CommandTab.Fleet && CurrentBriefing() is null && menu is null && !designer.Dragging ) {
                 var box = FleetHud.DesignerPreview( viewport.Width, viewport.Height );
                 if ( box.W > 0 ) {
@@ -756,8 +776,8 @@ internal static class Program {
                         case Keys.F2 when e.Control && e.Shift: RenameFaction( window ); break;
                         case Keys.F2 when !galaxy && fleet.Frontier && !fleet.ChartOnly: Rename( window, e.Control ); break;
                         case Keys.F when !galaxy:
-                            if ( planet >= 0 ) TrackBody( planet );
-                            else if ( selection.SurveyUnit( fleet ) is { } focusUnit ) SetCameraFocus( fleet.Center( focusUnit ) );
+                            if ( planet >= 0 ) FocusBody( planet );
+                            else if ( selection.SurveyUnit( fleet ) is { } focusUnit ) TrackUnit( focusUnit );
                             break;
                         case Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.W or Keys.A or Keys.S or Keys.D when !galaxy && !e.Control:
                             var motion = e.KeyCode switch {
@@ -853,7 +873,7 @@ internal static class Program {
                             return;
                         }
                     }
-                    var hit = FleetHud.Hit( pointer, viewport.Width, viewport.Height, fleet, planet, commandTab: commandTab, yardInspector: yardInspector, buildCatalog: buildCatalog, hasSelection: selection.Count != 0, dispatch: dispatch, researchBranch: researchBranch, catalogLayer: catalogLayer, fleetScroll: fleetScroll, briefing: CurrentBriefing( ), shipDetails: shipDetails, yardPage: yardPage );
+                    var hit = FleetHud.Hit( pointer, viewport.Width, viewport.Height, fleet, planet, commandTab: commandTab, yardInspector: yardInspector, buildCatalog: buildCatalog, hasSelection: selection.Count != 0, dispatch: dispatch, researchBranch: researchBranch, catalogLayer: catalogLayer, fleetScroll: fleetScroll, briefing: CurrentBriefing( ), shipDetails: shipDetails, yardPage: yardPage, navigator: navigatorView is not null );
                     if ( hit.Action != HudAction.None ) {
                         if ( e.Button == MouseButtons.Right && hit.Action == HudAction.Squad && fleet.Frontier ) {
                             Rename( window, true, hit.Index );
@@ -862,6 +882,10 @@ internal static class Program {
                         if ( e.Button == MouseButtons.Left ) {
                             switch ( hit.Action ) {
                                 case HudAction.Pause: paused = !paused; break;
+                                case HudAction.Navigate when navigatorView is { } view:
+                                    int destination = hit.Index < 0 ? view.Previous : hit.Index > 0 ? view.Next : view.Current;
+                                    if ( destination >= 0 ) FocusBody( destination );
+                                    break;
                                 case HudAction.Speed: ChangeSpeed( increase: true ); break;
                                 case HudAction.Slower: ChangeSpeed( increase: false ); break;
                                 case HudAction.ExpeditionRoute:
@@ -934,7 +958,7 @@ internal static class Program {
                                 case HudAction.Squad when fleet.ShipCount( hit.Index ) > 0:
                                     selection.Squadron( fleet, hit.Index, ModifierSelection( ) );
                                     planet = yardInspector = -1;
-                                    if ( e.Clicks >= 2 ) SetCameraFocus( fleet.Center( hit.Index ) );
+                                    if ( e.Clicks >= 2 ) TrackUnit( new( hit.Index ) );
                                     break;
                             }
                         }
@@ -1073,7 +1097,7 @@ internal static class Program {
                         viewport.Height, fleet, Math.Sign( e.Delta ), ref fleetScroll ) ) return;
                     if ( galaxy || menu is not null || FleetHud.Hit( new( e.X, e.Y ), viewport.Width, viewport.Height, fleet, planet, commandTab: commandTab, yardInspector: yardInspector, buildCatalog: buildCatalog, hasSelection: selection.Count != 0, dispatch: dispatch, researchBranch: researchBranch, catalogLayer: catalogLayer, fleetScroll: fleetScroll, briefing: CurrentBriefing( ), shipDetails: shipDetails, yardPage: yardPage ).Action != HudAction.None ) return;
                     float nextZoom = Math.Clamp( zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, e.Delta / 120f ), ClosestZoom(), OverviewZoom() );
-                    if ( trackedBody < 0 && TryPick( e.Location, viewport, inverseViewProjection, out var anchor ) )
+                    if ( trackedBody < 0 && trackedUnit is null && TryPick( e.Location, viewport, inverseViewProjection, out var anchor ) )
                         SetCameraFocus( cameraFocus + (anchor - cameraFocus) * (1 - nextZoom / zoom) );
                     zoom = nextZoom;
                 };
@@ -1248,15 +1272,33 @@ internal static class Program {
             viewYaw = yaw;
             lastClickBody = -1;
             trackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
+            trackedUnit = null;
+            viewLift = 0;
         }
 
         void TrackBody( int body ) {
             trackedBody = body;
+            trackedUnit = null;
             cameraFocus = fleet.VisualBody( body, interpolation ).Center;
+        }
+
+        // Follow a body and frame it with its moons.
+        void FocusBody( int body ) {
+            TrackBody( body );
+            zoom = Math.Clamp( SystemNavigator.FrameZoom( fleet, body ), ClosestZoom( ), OverviewZoom( ) );
+        }
+
+        // Follow a ship or a fleet, closing in if the view is wide.
+        void TrackUnit( FleetSelection unit ) {
+            trackedBody = -1;
+            trackedUnit = unit;
+            cameraFocus = unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
+            zoom = Math.Clamp( MathF.Min( zoom, .15f ), ClosestZoom( ), OverviewZoom( ) );
         }
 
         void SetCameraFocus( Vector2 position ) {
             trackedBody = -1;
+            trackedUnit = null;
             cameraFocus = ClampCamera( position );
         }
 

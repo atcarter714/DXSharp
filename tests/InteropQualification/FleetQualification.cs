@@ -33,6 +33,7 @@ internal static class FleetQualification {
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
         VerifySolarScale( );
+        VerifySystemNavigator( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
         VerifyOrbits( );
@@ -894,6 +895,25 @@ internal static class FleetQualification {
             $"{new GameSpan( Pacing.Ticks( 120 ), 1, true ):c}" == "3.9MO" &&
             new GameSpan( 90, 1, false ).ToString( ) == "2 SEC",
             "campaign durations read as game days, months and years; the sandbox keeps real seconds" );
+    }
+
+    private static void VerifySystemNavigator( ) {
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        const int earth = FleetSimulation.Homeworld, moon = 3, mercury = 5, venus = 6, mars = 7, jupiter = 2, neptune = 10;
+        var atEarth = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( earth, 1 ).Center, 1 );
+        Require( atEarth is { Current: earth, Previous: venus, Next: mars, Focused: false } && MathF.Abs( atEarth.DistanceAu - 1 ) < .05f,
+            "the navigator names the major body nearest the camera's distance from the Sun, with its inner and outer neighbours" );
+        var star = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( 0, 1 ).Center, 1 );
+        var edge = SystemNavigator.Resolve( fleet, neptune, default, 1 );
+        Require( star is { Current: 0, Previous: -1, Next: mercury } && edge is { Current: neptune, Next: -1, Focused: true },
+            "the Sun has no inner neighbour and Neptune no outer one" );
+        Require( SystemNavigator.Resolve( fleet, moon, default, 1 ) is { Current: moon, Previous: earth, Next: mars, Focused: true } &&
+            !SystemNavigator.IsMajor( fleet, moon ) && !SystemNavigator.IsMajor( fleet, SolarCatalog.Ceres ) && SystemNavigator.IsMajor( fleet, jupiter ),
+            "a focused moon steps back to its planet and only the Sun and planets are stops" );
+        float frame = SystemNavigator.FrameZoom( fleet, jupiter );
+        Require( frame * fleet.BoardRadius > fleet.Bodies[jupiter].Radius * 5 && frame >= SolarCatalog.Get( 23 ).Axis &&
+            SystemNavigator.FrameZoom( fleet, 0 ) > SolarCatalog.Axis( 1.524f ),
+            "focusing frames Jupiter with Callisto and the Sun with the inner planets" );
     }
 
     private static void VerifySolarScale( ) {

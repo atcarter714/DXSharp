@@ -84,7 +84,8 @@ internal sealed partial class FleetSimulation {
 
     internal SiteSlots Slots( int body ) {
         if ( body <= 0 || body >= _bodies.Length ) return default;
-        float radius = _bodies[body].Radius / BoardRadius;
+        // Slots follow the catalog radius, so the scale.json body-size factor stays visual.
+        float radius = _bodies[body].Radius / BoardRadius / (Solar ? SolarCatalog.Scale.BodySize : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
         return new( surface, orbit );

@@ -9,7 +9,7 @@ internal readonly record struct SolarBody( string Name, string Kind, int Parent,
 
 // Solar system scale from Content/scale.json. Distances are in board radii unless a name says AU.
 internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
-    float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels ) {
+    float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels, float ShipSize ) {
 
     internal static SolarScale Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -22,7 +22,7 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
         var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 20 ), Value( "distance-exponent", "factor", .2f, 1 ),
             Value( "body-size", "factor", .1f, 10 ), Value( "moon-distance", "factor", .1f, 10 ), Value( "travel-sqrt-beyond", "au", .05f, 100 ),
             Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", .002f, 1 ),
-            Value( "min-body-pixels", "pixels", 0, 16 ) );
+            Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ) );
         if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );
         return scale;
     }

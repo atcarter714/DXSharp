@@ -49,6 +49,7 @@
     <Compile Include="../../samples/FleetBattler/FleetSimulation.cs" Link="FleetSimulation.cs" />
     <Compile Include="../../samples/FleetBattler/FleetDraw.cs" Link="FleetDraw.cs" />
     <Compile Include="../../samples/FleetBattler/SpaceDraw.cs" Link="SpaceDraw.cs" />
+    <Compile Include="../../samples/FleetBattler/SystemNavigator.cs" Link="Fleet/SystemNavigator.cs" />
     <Compile Include="../../samples/FleetBattler/SpaceMaterials.cs" Link="SpaceMaterials.cs" />
     <Compile Include="../../samples/FleetBattler/FleetHud.cs" Link="FleetHud.cs" />
     <Compile Include="../../samples/FleetBattler/SolarCatalog.cs" Link="SolarCatalog.cs" />
