@@ -281,6 +281,7 @@ internal static class Program {
         Vector2 viewFocus = cameraFocus;
         int trackedBody = initial.Solar ? FleetSimulation.Homeworld : -1;
         FleetSelection? trackedUnit = null;
+        int followAnchor = -1;
         float viewLift = 0;
         NavigatorView? navigatorView = null;
         bool tilting = false;
@@ -503,8 +504,16 @@ internal static class Program {
             if ( trackedUnit is { } followed ) {
                 bool present = followed.IsShip ? fleet.Alive( followed.Ship ) : followed.Squad < fleet.SquadCount && fleet.ShipCount( followed.Squad ) > 0;
                 if ( present ) {
-                    var center = followed.IsShip ? fleet.VisualPosition( followed.Ship, interpolation ) : fleet.VisualCenter( followed, interpolation );
-                    viewFocus += center - cameraFocus;
+                    // A unit parked in orbit can lap a small moon many times a second at high game speed, so the camera
+                    // holds the body it circles instead and lets the unit move around it. In flight it follows the unit.
+                    var plan = fleet.Plan( followed );
+                    int anchor = fleet.Frontier && plan.Body >= 0 && plan.Order is FlightOrder.Orbit or FlightOrder.Survey &&
+                        fleet.RoutePhase( followed ) == NavigationPhase.Parked ? plan.Body : -1;
+                    var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center
+                        : followed.IsShip ? fleet.VisualPosition( followed.Ship, interpolation ) : fleet.VisualCenter( followed, interpolation );
+                    // Carry the view with the target, but glide when the anchor switches between the unit and its body.
+                    if ( anchor == followAnchor ) viewFocus += center - cameraFocus;
+                    followAnchor = anchor;
                     cameraFocus = center;
                 }
                 else trackedUnit = null;
@@ -715,7 +724,8 @@ internal static class Program {
                 fleet.Frontier ? null : CommandSelection.Project( fleet.Site, viewProjection, new( viewport.Width, viewport.Height ) ),
                 selection.Ships, speed, paused, unit, menu, yardPixel, commandTab, dispatch, screenSites.AsSpan( 0, siteCount ), hover, yardInspector, buildCatalog, researchBranch, catalogLayer,
                 Environment.TickCount64 < hostileAlertUntil ? hostileAlert : null, fleetScroll, designer, CurrentBriefing( ), fleet.Solar ? kuiperLabels : default, shipDetails, initial.Frontier ? initial.Tick : fleet.Tick, yardPage,
-                mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, notices, Environment.TickCount64, interpolation: interpolation, navigatorView: navigatorView );
+                mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, notices, Environment.TickCount64, interpolation: interpolation, navigatorView: navigatorView,
+                depthPerPixel: 2 * halfHeight / viewport.Height / (2 * eyeDistance + 3.17f * radius - 0.1f) );
             if ( commandTab == CommandTab.Fleet && CurrentBriefing() is null && menu is null && !designer.Dragging ) {
                 var box = FleetHud.DesignerPreview( viewport.Width, viewport.Height );
                 if ( box.W > 0 ) {
@@ -1292,6 +1302,7 @@ internal static class Program {
         void TrackUnit( FleetSelection unit ) {
             trackedBody = -1;
             trackedUnit = unit;
+            followAnchor = -1;
             cameraFocus = unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
             zoom = Math.Clamp( MathF.Min( zoom, .15f ), ClosestZoom( ), OverviewZoom( ) );
         }

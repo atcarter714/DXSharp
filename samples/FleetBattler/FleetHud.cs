@@ -26,6 +26,8 @@ internal sealed partial class FleetHud {
     private int _count;
     private float _scale = 1;
     private uint _overlay;
+    // Depth change per screen pixel of sphere bulge; zero draws body sprites as flat HUD art.
+    private float _depthPerPixel;
     // Map labels placed this frame; body, dock and construction labels skip any spot already taken.
     private readonly Vector4[] _labels = new Vector4[96];
     private int _labelCount;
@@ -43,6 +45,7 @@ internal sealed partial class FleetHud {
             float2 uv : TEXCOORD0;
             nointerpolation uint3 bits : TEXCOORD1;
             nointerpolation float4 tint : COLOR;
+            nointerpolation float bulge : TEXCOORD2;
         };
         Output VS(Input input, uint id : SV_VertexID) {
             const float2 corners[6] = {
@@ -52,13 +55,17 @@ internal sealed partial class FleetHud {
             Output output;
             output.uv = corners[id];
             float2 pixel = input.rect.xy + output.uv * input.rect.zw;
-            float depth = input.bits.z == 6 ? 0.9994 : input.bits.z == 1 ? 0.04 : input.bits.z == 2 ? 0.025 : input.bits.z == 3 ? 0.018 : input.bits.z == 4 ? 0.014 : input.bits.z == 5 ? 0.015 : 0.01;
+            // With a depth scale set, body sprites sit at their real depth (tint.w) so ships pass in front and behind.
+            bool sphere = input.bits.z == 6 && Viewport.z > 0;
+            output.bulge = sphere ? input.rect.z / 4.4 * Viewport.z : 0;
+            float depth = sphere ? input.tint.w : input.bits.z == 6 ? 0.9994 : input.bits.z == 1 ? 0.04 : input.bits.z == 2 ? 0.025 : input.bits.z == 3 ? 0.018 : input.bits.z == 4 ? 0.014 : input.bits.z == 5 ? 0.015 : 0.01;
             output.position = float4(pixel/Viewport.xy*float2(2,-2)+float2(-1,1),depth*(input.bits.w == 0 ? 1 : input.bits.w == 1 ? 0.15 : input.bits.w == 2 ? 0.02 : 0.002),1);
             output.bits = input.bits.xyz;
             output.tint = input.tint;
             return output;
         }
-        float4 PS(Output input) : SV_Target {
+        float4 PS(Output input, out float depth : SV_Depth) : SV_Target {
+            depth = input.position.z;
             if (input.bits.z == 9) {
                 float d = length(input.uv*2-1);
                 if (input.bits.x == 0) {
@@ -83,6 +90,7 @@ internal sealed partial class FleetHud {
                 float spin = (input.bits.x >> 7) * (6.2831853 / 65535.0) - 3.1415927;
                 bool atmosphere = (body >= 6 && body <= 10) || body == 17;
                 clip(d <= 1 || ringVisible ? 1 : -1);
+                if (input.bulge > 0) depth = input.position.z - (d > 1 ? ringDepth : ringVisible ? max(sphereDepth, ringDepth) : sphereDepth) * input.bulge;
                 float sunAngle = asfloat(input.bits.y);
                 float2 sun = float2(cos(sunAngle),sin(sunAngle));
                 float3 light = normalize(float3(sun*0.9,0.48));
@@ -131,10 +139,11 @@ internal sealed partial class FleetHud {
     internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
         FleetSelection selected, int width, int height, bool oreShort, ReadOnlySpan<Vector4> bodies = default,
         int selectionCount = -1, int planet = -1, string? notice = null, Vector4? drag = null, Vector2? beacon = null,
-        ReadOnlySpan<bool> selectedShips = default, float speed = 1, bool paused = false, FleetSelection? surveyUnit = null, BodyMenu? menu = null, Vector2? yard = null, CommandTab commandTab = CommandTab.Hidden, int dispatch = 0, ReadOnlySpan<MapSite> sites = default, MapHover hover = default, int yardInspector = -1, bool buildCatalog = false, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, string? hostileAlert = null, int fleetScroll = 0, ShipDesigner? designer = null, Briefing? briefing = null, ReadOnlySpan<Vector2> kuiperLabels = default, bool shipDetails = false, int campaignTick = 0, int yardPage = 0, Vector2? pointer = null, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, float interpolation = 1, NavigatorView? navigatorView = null ) {
+        ReadOnlySpan<bool> selectedShips = default, float speed = 1, bool paused = false, FleetSelection? surveyUnit = null, BodyMenu? menu = null, Vector2? yard = null, CommandTab commandTab = CommandTab.Hidden, int dispatch = 0, ReadOnlySpan<MapSite> sites = default, MapHover hover = default, int yardInspector = -1, bool buildCatalog = false, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, string? hostileAlert = null, int fleetScroll = 0, ShipDesigner? designer = null, Briefing? briefing = null, ReadOnlySpan<Vector2> kuiperLabels = default, bool shipDetails = false, int campaignTick = 0, int yardPage = 0, Vector2? pointer = null, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, float interpolation = 1, NavigatorView? navigatorView = null, float depthPerPixel = 0 ) {
         if ( width < 350 || height < 240 ) return;
         _calendar = fleet.FrontierProgression;
         Begin( width, height );
+        _depthPerPixel = depthPerPixel;
         var layout = new Layout( width / _scale, height / _scale );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
@@ -238,7 +247,7 @@ internal sealed partial class FleetHud {
                 float spin = SolarCatalog.SpinRadians( fleet.WorldTick, interpolation, world.RotationHours );
                 uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
                 _glyphs[_count++] = new( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                    new( world.Color, 1 ), packedSpin | ((uint)i << 1) | (world.Rings ? 1u : 0u), BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), 6, 0 );
+                    new( world.Color, _depthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1) | (world.Rings ? 1u : 0u), BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), 6, 0 );
             }
         }
         // Label the most important bodies first and drop any label that would overlap one already placed,
@@ -679,6 +688,7 @@ internal sealed partial class FleetHud {
     private void Begin( int width, int height ) {
         _count = 0;
         _overlay = 0;
+        _depthPerPixel = 0;
         _scale = HudScale( width, height );
     }
 
@@ -687,7 +697,7 @@ internal sealed partial class FleetHud {
     private void Submit( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, int width, int height, SampledTexture2D? texture = null ) {
         upload.Write<Glyph>( _glyphs.AsSpan( 0, _count ) );
         commands.SetGraphicsPipeline( pipeline );
-        commands.SetGraphicsConstants( [BitConverter.SingleToUInt32Bits( width ), BitConverter.SingleToUInt32Bits( height ), 0, 0] );
+        commands.SetGraphicsConstants( [BitConverter.SingleToUInt32Bits( width ), BitConverter.SingleToUInt32Bits( height ), BitConverter.SingleToUInt32Bits( _depthPerPixel ), 0] );
         commands.SetGraphicsTexture( texture ?? _atlas, 1 );
         commands.SetVertexBuffer( 0, upload, Stride );
         commands.Draw( 6, (uint)_count );

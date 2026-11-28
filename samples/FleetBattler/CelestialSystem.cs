@@ -96,7 +96,7 @@ internal static class CelestialSystem {
         var clip = Vector4.Transform( new Vector4( body.Center.X, 0, body.Center.Y, 1 ), viewProjection );
         float pixels = body.Radius * displayScale * height / (2 * halfHeight);
         return new( (clip.X / clip.W + 1) * width * 0.5f, (1 - clip.Y / clip.W) * height * 0.5f,
-            body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, 0 );
+            body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
     }
 
     internal static float MinBodyPixels( bool solar ) => solar ? SolarCatalog.Scale.MinBodyPixels : 0;

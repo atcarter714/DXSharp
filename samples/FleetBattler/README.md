@@ -5,7 +5,7 @@ The Frontier scenario opens at Earth with one science scout, two constructors, 5
 | Control | Action |
 | --- | --- |
 | Click or drag a box | Select Sol ships. Double-click a ship to select its command group |
-| Fleet outliner | Select a group. Double-click to follow it with the camera. Scroll the wheel over the list or click the scrollbar track to see further groups |
+| Fleet outliner | Select a group. Double-click to follow it with the camera; a unit parked in orbit keeps its body centered. Scroll the wheel over the list or click the scrollbar track to see further groups |
 | Shift / Ctrl | Add to or toggle the selection. Ctrl+A selects all living Sol ships |
 | Merge / Split or J / Shift+J | Merge selected combat groups or split selected squadrons into independent groups |
 | Right-click | Plot a transfer, attack a hostile contact, or open a body's order menu |
