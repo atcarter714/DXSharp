@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FleetBattler;
+using FleetBattler.Engine;
 
 namespace InteropQualification;
 
@@ -33,6 +34,8 @@ internal static class FleetQualification {
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
         VerifySolarScale( );
+        VerifyWorkScheduler( );
+        VerifySystemCamera( );
         VerifySystemNavigator( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
@@ -1280,6 +1283,129 @@ internal static class FleetQualification {
         for ( int i = 0; i < 480; ++i ) fleet.Step( );
         Require( fleet.Tick == 660, "fixed tick count" );
         return (checkpoint, fleet.StateHash( ));
+    }
+
+    private readonly record struct SquareJob( int[] Output ) : IBatchJob {
+        public void Execute( WorkRange range ) {
+            for ( int i = range.Start; i < range.End; ++i ) Output[i] = unchecked(i * i + 7);
+        }
+    }
+
+    private readonly record struct DoubleJob( int[] Input, int[] Output ) : IBatchJob {
+        public void Execute( WorkRange range ) {
+            for ( int i = range.Start; i < range.End; ++i ) Output[i] = Input[i] * 2;
+        }
+    }
+
+    private readonly record struct ThrowingJob( int At ) : IBatchJob {
+        public void Execute( WorkRange range ) {
+            if ( range.Start <= At && At < range.End ) throw new InvalidOperationException( "job failure" );
+        }
+    }
+
+    private static void VerifyWorkScheduler( ) {
+        const int Count = 20_000;
+        var threaded = new ThreadPoolWorkScheduler( 4 );
+        int[] inline = new int[Count], parallel = new int[Count];
+        InlineWorkScheduler.Instance.Run( new SquareJob( inline ), Count, 257 );
+        threaded.Run( new SquareJob( parallel ), Count, 257 );
+        Require( inline.AsSpan( ).SequenceEqual( parallel ) && inline[Count - 1] == unchecked((Count - 1) * (Count - 1) + 7),
+            "threaded batch jobs write the same elements as the inline scheduler" );
+        int batches = WorkSchedulerExtensions.BatchCount( Count, 257 );
+        var last = WorkSchedulerExtensions.Batch( batches - 1, Count, 257 );
+        Require( batches == 78 && last.End == Count && last.Count == Count - 77 * 257 && WorkSchedulerExtensions.BatchCount( 0, 64 ) == 0,
+            "batches are fixed by count and size alone, so every machine splits work the same way" );
+        int[] source = new int[Count], doubled = new int[Count];
+        var first = threaded.Schedule( new SquareJob( source ), Count, 64 );
+        threaded.Complete( threaded.Schedule( new DoubleJob( source, doubled ), Count, 64, first ) );
+        bool ordered = true;
+        for ( int i = 0; i < Count; ++i ) ordered &= doubled[i] == inline[i] * 2;
+        Require( ordered, "a job scheduled after another sees everything the first one wrote" );
+        bool surfaced = false;
+        try { threaded.Complete( threaded.Schedule( new ThrowingJob( 12_345 ), Count, 100 ) ); }
+        catch ( InvalidOperationException error ) when ( error.Message == "job failure" ) { surfaced = true; }
+        bool inlineSurfaced = false;
+        try { InlineWorkScheduler.Instance.Run( new ThrowingJob( 3 ), 10, 4 ); }
+        catch ( InvalidOperationException error ) when ( error.Message == "job failure" ) { inlineSurfaced = true; }
+        Require( surfaced && inlineSurfaced, "a failing job rethrows its own exception where its work is completed" );
+
+        // Route planning reads body poses through the scheduler; a threaded system plots the same route bit for bit.
+        static Vector2[] Route( IWorkScheduler scheduler ) {
+            var crossing = new FleetSimulation( 3, 37, battle: true, frontier: true ) { Scheduler = scheduler };
+            var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center;
+            var route = new Vector2[129];
+            for ( int squad = 0; squad < crossing.SquadCount; ++squad )
+                if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward * .9f ) ) {
+                    crossing.CopyRoute( new FleetSelection( squad ), route, out _ );
+                    break;
+                }
+            return route;
+        }
+        var reference = Route( InlineWorkScheduler.Instance );
+        Require( reference[^1] != default && reference.AsSpan( ).SequenceEqual( Route( threaded ) ),
+            "a system on the threaded scheduler plots the same route around the Sun as one run inline" );
+    }
+
+    private static void VerifySystemCamera( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        var camera = new SystemCamera( fleet );
+        var limits = CameraLimits.Current;
+        var home = fleet.Bodies[FleetSimulation.Homeworld].Center;
+        Require( camera.TrackedBody == FleetSimulation.Homeworld && camera.Focus == home && camera.ViewFocus == home &&
+            camera.Zoom == SystemCamera.DefaultZoom( fleet ) && camera.Tilt == limits.TiltDefault,
+            "the solar camera starts on the homeworld at the default zoom and tilt" );
+        camera.Orbit( 0, 1e6f );
+        float steepest = camera.Tilt;
+        camera.Orbit( 0, -1e6f );
+        Require( steepest == limits.TiltMax && camera.Tilt == limits.TiltMin, "a tilt drag stops at the limits in camera.json" );
+        camera.LookAt( fleet, new( float.NaN, 0 ) );
+        bool recovered = camera.Focus == home && !camera.Tracking;
+        camera.LookAt( fleet, new( 1e9f, -1e9f ) );
+        Require( recovered && camera.Focus == new Vector2( fleet.NavigationRadius, -fleet.NavigationRadius ),
+            "looking at an invalid point returns home and a far point stays inside the chart" );
+        camera.LookAt( fleet, home );
+        camera.ZoomBy( fleet, 1000, null );
+        float closest = camera.Zoom;
+        camera.ZoomBy( fleet, -1000, null );
+        Require( closest == SystemCamera.ClosestZoom( fleet ) && camera.Zoom == SystemCamera.OverviewZoom( fleet ),
+            "wheel zoom stays between the closest view and the whole chart" );
+        float before = camera.Zoom;
+        var cursor = home + new Vector2( 50, 0 );
+        camera.ZoomBy( fleet, 1, cursor );
+        float kept = 1 - camera.Zoom / before;
+        Require( Vector2.Distance( camera.Focus, home + (cursor - home) * kept ) < 1e-3f,
+            "zooming without a target keeps the point under the cursor in place" );
+        camera.LookAt( fleet, home + new Vector2( 400, 0 ) );
+        for ( int i = 0; i < 120; ++i ) camera.Update( fleet, 1, .05f );
+        var frame = camera.Frame( fleet.BoardRadius, 16f / 9 );
+        var center = Vector4.Transform( new Vector4( camera.ViewFocus.X, 0, camera.ViewFocus.Y, 1 ), frame.ViewProjection );
+        var identity = frame.ViewProjection * frame.InverseViewProjection;
+        Require( Vector2.Distance( camera.ViewFocus, camera.Focus ) < .01f && MathF.Abs( center.X / center.W ) < 1e-4f &&
+            MathF.Abs( center.Y / center.W ) < 1e-4f && MathF.Abs( identity.M11 - 1 ) < 1e-3f && MathF.Abs( identity.M44 - 1 ) < 1e-3f &&
+            frame.HalfHeight > 0 && frame.EyeDistance >= 1.83f * fleet.BoardRadius,
+            "the view glides onto its focus and the frame centers it on screen" );
+
+        // A parked unit is framed with the body it circles and held there until zoomed in past its orbit, with a margin.
+        var scout = new FleetSelection( 0 );
+        if ( SystemCamera.ParkedBody( fleet, scout ) < 0 ) AdvanceUntil( fleet, () => SystemCamera.ParkedBody( fleet, scout ) >= 0, "the scout parks in orbit", 3000 );
+        int parked = SystemCamera.ParkedBody( fleet, scout );
+        var body = fleet.VisualBody( parked, 1 ).Center;
+        float orbit = Vector2.Distance( SystemCamera.UnitPosition( fleet, scout, 1 ), body );
+        camera.TrackUnit( fleet, scout, 1 );
+        float framed = camera.Zoom;
+        camera.Update( fleet, 1, .016f );
+        bool heldBody = camera.FollowAnchor == parked && camera.Focus == body;
+        float margin = orbit / (fleet.BoardRadius * .8f);
+        camera.Zoom = margin;
+        camera.Update( fleet, 1, .016f );
+        bool keptBody = camera.FollowAnchor == parked;
+        var fresh = new SystemCamera( fleet );
+        fresh.TrackUnit( fleet, scout, 1 );
+        fresh.Zoom = margin;
+        fresh.Update( fleet, 1, .016f );
+        Require( MathF.Abs( framed - Math.Clamp( orbit * 1.7f / fleet.BoardRadius, SystemCamera.ClosestZoom( fleet ), SystemCamera.OverviewZoom( fleet ) ) ) < 1e-5f &&
+            heldBody && keptBody && fresh.FollowAnchor == -1 && fresh.Focus == SystemCamera.UnitPosition( fleet, scout, 1 ),
+            "a parked unit is framed with its body, held on it inside the margin, and followed when zoomed in" );
     }
 
     private static void Require( bool condition, string name ) {

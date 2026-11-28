@@ -110,6 +110,14 @@ The fixed-tick CPU simulation owns combat, movement orders, casualties, and the 
 
 The [jukebox configuration](Music/README.md) includes system, galaxy, engagement, and victory playlists. The original procedural tracks play by default. The sample includes order, capture, launch, and combat effects. A mood change can switch tracks after 28 seconds. Tracks fade over 2.2 seconds. Contact music uses sustained nearby hostile presence or a blockade, with a 20-second clearance delay. Incoming raids and Rival Command reinforcements display a hostile-contact alert and sound a two-tone alarm.
 
+## Code layout
+
+The sample is moving toward three layers: app and player state written as small classes, a simulation kept as structure-of-arrays data run by systems, and GPU compute for wide uniform math. The pieces in place so far:
+
+- `Engine/WorkScheduler.cs`: CPU batch jobs over index ranges. `InlineWorkScheduler` is the deterministic reference used by tests; the game hands every system a `ThreadPoolWorkScheduler`. A job writes only inside its own range, so both give identical results and the JIT and NativeAOT replay hashes still match.
+- `SystemCamera.cs`: the system view's camera (focus, follow, zoom, tilt, glide and the view and projection matrices), separate from window and input code so tests can drive it.
+- `FleetSimulation` and its partial files: the authoritative simulation, already laid out as structure-of-arrays.
+
 ## Celestial textures
 
 Fleet Battler accepts a 2:1 equirectangular Moon color image up to 4096×2048. The [NASA Scientific Visualization Studio CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/) provides a 2048×1024 LROC color map. Use the albedo image with `--moon-map="C:\assets\lroc_color_2k.jpg"`, or save it as `Celestial/Moon.jpg` in the sample to stage it on build. The default moon is procedural. Credit the NASA Scientific Visualization Studio and check the source asset’s attribution and [media usage terms](https://www.nasa.gov/nasa-brand-center/images-and-media/) before redistributing it.

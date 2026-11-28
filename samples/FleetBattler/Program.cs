@@ -6,6 +6,7 @@ using DXSharp.Framework.Desktop;
 using DXSharp.Graphics;
 using DXSharp.Shaders;
 using DXSharp.Samples;
+using FleetBattler.Engine;
 
 namespace FleetBattler;
 
@@ -56,7 +57,11 @@ internal static class Program {
             !args.Any( arg => arg.StartsWith( "--ships=", StringComparison.Ordinal ) );
         FleetScenario? scenario = frontier ? ScenarioCatalog.Load( Option( args, "--scenario=", "frontier" ) ) : null;
         if ( frontier ) { _ = ResearchCatalog.Current; GameCatalog.Validate( ); }
-        var fleet = new FleetSimulation( ships, seed, rivalPatrol: ticks == 0, battle: ticks == 0 && (scenario?.Raids ?? true), frontier: frontier );
+        // One scheduler for the process. Every system the campaign opens shares it (see FleetCampaign.System).
+        var scheduler = new ThreadPoolWorkScheduler( );
+        var fleet = new FleetSimulation( ships, seed, rivalPatrol: ticks == 0, battle: ticks == 0 && (scenario?.Raids ?? true), frontier: frontier ) {
+            Scheduler = scheduler
+        };
         if ( scenario is not null && !settings.ShowMenu ) fleet.StartScenario( scenario );
         if ( ticks > 0 ) {
             Benchmark( fleet, ticks );
@@ -274,14 +279,7 @@ internal static class Program {
         int piracySeen = 0, coloniesSeen = 0;
         var clock = new FleetClock( );
         bool paused = false;
-        float zoom = initial.Solar ? 0.38f : 0.85f, tilt = CameraLimits.Current.TiltDefault, yaw = 0;
-        Vector2 cameraFocus = initial.Solar ? initial.Bodies[FleetSimulation.Homeworld].Center : default;
-        float viewZoom = zoom, viewTilt = tilt, viewYaw = yaw;
-        Vector2 viewFocus = cameraFocus;
-        int trackedBody = initial.Solar ? FleetSimulation.Homeworld : -1;
-        FleetSelection? trackedUnit = null;
-        int followAnchor = -1;
-        float viewLift = 0;
+        var camera = new SystemCamera( initial );
         NavigatorView? navigatorView = null;
         bool tilting = false;
         Point? panStart = null, dragStart = null;
@@ -345,7 +343,7 @@ internal static class Program {
             var choice = flow.Scenario;
             scenario = choice.Skirmish ? null : ScenarioCatalog.Load( choice.Id );
             initial = new FleetSimulation( FleetSimulation.DefaultShips, seed, rivalPatrol: true,
-                battle: scenario?.Raids ?? true, frontier: !choice.Skirmish );
+                battle: scenario?.Raids ?? true, frontier: !choice.Skirmish ) { Scheduler = initial.Scheduler };
             if ( scenario is not null ) initial.StartScenario( scenario );
             initial.PlayerFaction.Name = factionName;
             campaign = new FleetCampaign( initial, seed );
@@ -499,54 +497,13 @@ internal static class Program {
             float radius = fleet.BoardRadius;
             float aspect = (float)viewport.Width / viewport.Height;
             float seconds = (float)Math.Clamp( frame.Elapsed.TotalSeconds, 0, .1 );
-            float blend = 1 - MathF.Exp( -12 * seconds );
-            if ( trackedUnit is { } followed ) {
-                bool present = followed.IsShip ? fleet.Alive( followed.Ship ) : followed.Squad < fleet.SquadCount && fleet.ShipCount( followed.Squad ) > 0;
-                if ( present ) {
-                    // A unit parked in orbit can lap a small moon many times a second at high game speed, so while its
-                    // whole orbit fits in the view the camera holds the body it circles and lets the unit move around it.
-                    // Zoomed in past that, or in flight, it follows the unit. The margin keeps it from flickering between.
-                    var position = UnitPosition( followed );
-                    int parked = ParkedBody( followed );
-                    float orbit = parked >= 0 ? Vector2.Distance( position, fleet.VisualBody( parked, interpolation ).Center ) : 0;
-                    // zoom * radius is the half extent of the view's shorter side.
-                    float fits = radius * zoom * (followAnchor == parked ? .92f : .72f);
-                    int anchor = parked >= 0 && orbit < fits ? parked : -1;
-                    var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : position;
-                    // Carry the view with the target, but glide when the anchor switches between the unit and its body.
-                    if ( anchor == followAnchor ) viewFocus += center - cameraFocus;
-                    followAnchor = anchor;
-                    cameraFocus = center;
-                }
-                else trackedUnit = null;
-            }
-            if ( trackedBody >= 0 ) {
-                var center = fleet.VisualBody( trackedBody, interpolation ).Center;
-                viewFocus += center - cameraFocus;
-                cameraFocus = center;
-            }
-            // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
-            // start and the destination stay in view, then settle back down as the camera arrives.
-            viewFocus = Vector2.Lerp( viewFocus, cameraFocus, 1 - MathF.Exp( -6 * seconds ) );
-            viewLift = float.Lerp( viewLift, Vector2.Distance( viewFocus, cameraFocus ) / radius * .7f, blend );
-            // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
-            viewZoom = MathF.Exp( float.Lerp( MathF.Log( viewZoom ), MathF.Log( zoom ), blend ) );
-            viewTilt = float.Lerp( viewTilt, tilt, blend );
-            viewYaw += MathF.IEEERemainder( yaw - viewYaw, MathF.Tau ) * blend;
-            float halfHeight = radius * MathF.Max( viewZoom, viewLift ) / MathF.Min( aspect, 1 );
+            camera.Update( fleet, interpolation, seconds );
+            var cameraFrame = camera.Frame( radius, aspect );
+            float halfHeight = cameraFrame.HalfHeight;
+            viewProjection = cameraFrame.ViewProjection;
+            inverseViewProjection = cameraFrame.InverseViewProjection;
             navigatorView = fleet.Frontier && !fleet.ChartOnly && fleet.Bodies.Length > 1
-                ? SystemNavigator.Resolve( fleet, trackedBody, viewFocus, interpolation ) : null;
-            var cameraTarget = new Vector3( viewFocus.X, 0, viewFocus.Y );
-            var (elevation, horizontal) = MathF.SinCos( viewTilt );
-            var (side, forward) = MathF.SinCos( viewYaw );
-            // Back the eye off as the view widens or flattens, so the plane's near edge stays in front of the eye and a
-            // nearly edge-on view of the whole solar system stays inside the depth range.
-            float eyeDistance = MathF.Max( 1.83f * radius, 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( elevation, .04f ) );
-            var view = Matrix4x4.CreateLookAt( cameraTarget + eyeDistance * new Vector3( side * horizontal, elevation, forward * horizontal ),
-                cameraTarget, Vector3.UnitY );
-            var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 2 * eyeDistance + 3.17f * radius );
-            viewProjection = view * projection;
-            Matrix4x4.Invert( viewProjection, out inverseViewProjection );
+                ? SystemNavigator.Resolve( fleet, camera.TrackedBody, camera.ViewFocus, interpolation ) : null;
             for ( int i = 0; i < fleet.Bodies.Length; ++i )
                 screenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
                     fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
@@ -728,7 +685,7 @@ internal static class Program {
                 selection.Ships, speed, paused, unit, menu, yardPixel, commandTab, dispatch, screenSites.AsSpan( 0, siteCount ), hover, yardInspector, buildCatalog, researchBranch, catalogLayer,
                 Environment.TickCount64 < hostileAlertUntil ? hostileAlert : null, fleetScroll, designer, CurrentBriefing( ), fleet.Solar ? kuiperLabels : default, shipDetails, initial.Frontier ? initial.Tick : fleet.Tick, yardPage,
                 mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, notices, Environment.TickCount64, interpolation: interpolation, navigatorView: navigatorView,
-                depthPerPixel: 2 * halfHeight / viewport.Height / (2 * eyeDistance + 3.17f * radius - 0.1f) );
+                depthPerPixel: 2 * halfHeight / viewport.Height / (2 * cameraFrame.EyeDistance + 3.17f * radius - 0.1f) );
             if ( commandTab == CommandTab.Fleet && CurrentBriefing() is null && menu is null && !designer.Dragging ) {
                 var box = FleetHud.DesignerPreview( viewport.Width, viewport.Height );
                 if ( box.W > 0 ) {
@@ -783,23 +740,21 @@ internal static class Program {
                         case Keys.Home when galaxy: galaxyView = GalaxyView.Overview; break;
                         case Keys.Home when !galaxy: ResetCamera( ); break;
                         case Keys.End when !galaxy:
-                            TrackBody( 0 );
-                            zoom = OverviewZoom();
+                            camera.TrackBody( fleet, 0, interpolation );
+                            camera.Zoom = SystemCamera.OverviewZoom( fleet );
                             break;
                         case Keys.F2 when e.Control && e.Shift: RenameFaction( window ); break;
                         case Keys.F2 when !galaxy && fleet.Frontier && !fleet.ChartOnly: Rename( window, e.Control ); break;
                         case Keys.F when !galaxy:
-                            if ( planet >= 0 ) FocusBody( planet );
-                            else if ( selection.SurveyUnit( fleet ) is { } focusUnit ) TrackUnit( focusUnit );
+                            if ( planet >= 0 ) camera.FocusBody( fleet, planet, interpolation );
+                            else if ( selection.SurveyUnit( fleet ) is { } focusUnit ) camera.TrackUnit( fleet, focusUnit, interpolation );
                             break;
                         case Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.W or Keys.A or Keys.S or Keys.D when !galaxy && !e.Control:
                             var motion = e.KeyCode switch {
                                 Keys.Left or Keys.A => new Vector2( -1, 0 ), Keys.Right or Keys.D => new Vector2( 1, 0 ),
                                 Keys.Up or Keys.W => new Vector2( 0, -1 ), _ => new Vector2( 0, 1 )
                             };
-                            var (sine, cosine) = MathF.SinCos( yaw );
-                            SetCameraFocus( cameraFocus + new Vector2( cosine * motion.X + sine * motion.Y,
-                                -sine * motion.X + cosine * motion.Y ) * (0.07f * zoom * fleet.BoardRadius) );
+                            camera.Pan( fleet, motion );
                             break;
                         case Keys.Tab when !galaxy && !fleet.ChartOnly && fleet.Frontier: Command( CommandAction.Toggle ); break;
                         case Keys.F4 when !galaxy && !fleet.ChartOnly && fleet.Frontier: Command( CommandAction.Events ); break;
@@ -897,7 +852,7 @@ internal static class Program {
                                 case HudAction.Pause: paused = !paused; break;
                                 case HudAction.Navigate when navigatorView is { } view:
                                     int destination = hit.Index < 0 ? view.Previous : hit.Index > 0 ? view.Next : view.Current;
-                                    if ( destination >= 0 ) FocusBody( destination );
+                                    if ( destination >= 0 ) camera.FocusBody( fleet, destination, interpolation );
                                     break;
                                 case HudAction.Speed: ChangeSpeed( increase: true ); break;
                                 case HudAction.Slower: ChangeSpeed( increase: false ); break;
@@ -971,7 +926,7 @@ internal static class Program {
                                 case HudAction.Squad when fleet.ShipCount( hit.Index ) > 0:
                                     selection.Squadron( fleet, hit.Index, ModifierSelection( ) );
                                     planet = yardInspector = -1;
-                                    if ( e.Clicks >= 2 ) TrackUnit( new( hit.Index ) );
+                                    if ( e.Clicks >= 2 ) camera.TrackUnit( fleet, new( hit.Index ), interpolation );
                                     break;
                             }
                         }
@@ -1025,12 +980,10 @@ internal static class Program {
                     if ( panStart is not { } previous ) return;
                     if ( e.Button != MouseButtons.Middle ) { panStart = null; return; }
                     if ( tilting ) {
-                        yaw = MathF.IEEERemainder( yaw - (e.X - previous.X) * 0.006f, MathF.Tau );
-                        var limits = CameraLimits.Current;
-                        tilt = Math.Clamp( tilt + (e.Y - previous.Y) * limits.TiltPerPixel, limits.TiltMin, limits.TiltMax );
+                        camera.Orbit( e.X - previous.X, e.Y - previous.Y );
                     } else if ( TryPick( previous, viewport, inverseViewProjection, out var from ) &&
                          TryPick( e.Location, viewport, inverseViewProjection, out var to ) )
-                        SetCameraFocus( cameraFocus + from - to );
+                        camera.LookAt( fleet, camera.Focus + from - to );
                     panStart = e.Location;
                 };
                 window.MouseCaptureChanged += ( _, _ ) => {
@@ -1073,7 +1026,7 @@ internal static class Program {
                             var tolerance = SystemInformation.DoubleClickSize;
                             bool doubleClick = e.Clicks >= 2 || lastClickBody == hitBody && now - lastClickTime <= SystemInformation.DoubleClickTime &&
                                 Math.Abs( lastClickPoint.X - e.X ) <= tolerance.Width && Math.Abs( lastClickPoint.Y - e.Y ) <= tolerance.Height;
-                            if ( doubleClick ) TrackBody( hitBody );
+                            if ( doubleClick ) camera.TrackBody( fleet, hitBody, interpolation );
                             lastClickBody = doubleClick ? -1 : hitBody;
                             lastClickTime = now;
                             lastClickPoint = e.Location;
@@ -1110,10 +1063,8 @@ internal static class Program {
                     if ( !galaxy && briefings.Count == 0 && menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), viewport.Width,
                         viewport.Height, fleet, Math.Sign( e.Delta ), ref fleetScroll ) ) return;
                     if ( galaxy || menu is not null || FleetHud.Hit( new( e.X, e.Y ), viewport.Width, viewport.Height, fleet, planet, commandTab: commandTab, yardInspector: yardInspector, buildCatalog: buildCatalog, hasSelection: selection.Count != 0, dispatch: dispatch, researchBranch: researchBranch, catalogLayer: catalogLayer, fleetScroll: fleetScroll, briefing: CurrentBriefing( ), shipDetails: shipDetails, yardPage: yardPage ).Action != HudAction.None ) return;
-                    float nextZoom = Math.Clamp( zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, e.Delta / 120f ), ClosestZoom(), OverviewZoom() );
-                    if ( trackedBody < 0 && trackedUnit is null && TryPick( e.Location, viewport, inverseViewProjection, out var anchor ) )
-                        SetCameraFocus( cameraFocus + (anchor - cameraFocus) * (1 - nextZoom / zoom) );
-                    zoom = nextZoom;
+                    camera.ZoomBy( fleet, e.Delta / 120f,
+                        !camera.Tracking && TryPick( e.Location, viewport, inverseViewProjection, out var anchor ) ? anchor : null );
                 };
             }
             if ( settings.AudioTest ) {
@@ -1255,8 +1206,8 @@ internal static class Program {
                     briefings.Clear();
                     buildCatalog = false;
                     planet = 0;
-                    SetCameraFocus( fleet.Bodies[0].Center );
-                    zoom = .28f;
+                    camera.LookAt( fleet, fleet.Bodies[0].Center );
+                    camera.Zoom = .28f;
                     paused = true;
                 }
             }
@@ -1267,69 +1218,9 @@ internal static class Program {
             throw new InvalidOperationException( "View qualification did not exercise the galaxy, both systems, and fullscreen restoration." );
         return run;
 
-        Vector2 ClampCamera( Vector2 center ) => float.IsFinite( center.X ) && float.IsFinite( center.Y )
-            ? Vector2.Clamp( center, new( -fleet.NavigationRadius ), new( fleet.NavigationRadius ) )
-            : fleet.Bodies[FleetSimulation.Homeworld].Center;
-
-        float ClosestZoom() => fleet.Solar ? SolarCatalog.Scale.ClosestZoom : 0.045f;
-
-        float OverviewZoom() => fleet.Solar ? fleet.NavigationRadius / fleet.BoardRadius * .88f : fleet.Frontier ? 2.8f : 2.5f;
-
         void ResetCamera( ) {
-            zoom = fleet.Solar ? 0.38f : 0.85f;
-            yaw = 0;
-            tilt = CameraLimits.Current.TiltDefault;
-            cameraFocus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
-            viewFocus = cameraFocus;
-            viewZoom = zoom;
-            viewTilt = tilt;
-            viewYaw = yaw;
+            camera.Reset( fleet );
             lastClickBody = -1;
-            trackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
-            trackedUnit = null;
-            viewLift = 0;
-        }
-
-        void TrackBody( int body ) {
-            trackedBody = body;
-            trackedUnit = null;
-            cameraFocus = fleet.VisualBody( body, interpolation ).Center;
-        }
-
-        // Follow a body and frame it with its moons.
-        void FocusBody( int body ) {
-            TrackBody( body );
-            zoom = Math.Clamp( SystemNavigator.FrameZoom( fleet, body ), ClosestZoom( ), OverviewZoom( ) );
-        }
-
-        // Follow a ship or a fleet, closing in if the view is wide. A unit parked in orbit is framed with the body it
-        // circles, wide enough that its whole orbit is in view, so the camera can hold the body steady.
-        void TrackUnit( FleetSelection unit ) {
-            trackedBody = -1;
-            trackedUnit = unit;
-            followAnchor = -1;
-            cameraFocus = UnitPosition( unit );
-            int parked = ParkedBody( unit );
-            float framed = parked >= 0
-                ? Vector2.Distance( cameraFocus, fleet.VisualBody( parked, interpolation ).Center ) * 1.7f / fleet.BoardRadius
-                : MathF.Min( zoom, .15f );
-            zoom = Math.Clamp( framed, ClosestZoom( ), OverviewZoom( ) );
-        }
-
-        Vector2 UnitPosition( FleetSelection unit ) =>
-            unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
-
-        int ParkedBody( FleetSelection unit ) {
-            if ( !fleet.Frontier ) return -1;
-            var plan = fleet.Plan( unit );
-            return plan.Body >= 0 && plan.Order is FlightOrder.Orbit or FlightOrder.Survey && fleet.RoutePhase( unit ) == NavigationPhase.Parked
-                ? plan.Body : -1;
-        }
-
-        void SetCameraFocus( Vector2 position ) {
-            trackedBody = -1;
-            trackedUnit = null;
-            cameraFocus = ClampCamera( position );
         }
 
         static SelectionMode ModifierSelection( ) {
