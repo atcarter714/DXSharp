@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 
 namespace FleetBattler;
 
@@ -6,8 +7,34 @@ internal readonly record struct SolarBody( string Name, string Kind, int Parent,
     float Radius, float Phase, float Period, Vector3 Color, bool Rings = false, float PhysicalAxis = 0,
     int Habitability = 0, BodyClass Class = BodyClass.SmallBody, float RotationHours = 24, bool RetrogradeOrbit = false, string Id = "" );
 
+// Solar system scale from Content/scale.json. Distances are in board radii unless a name says AU.
+internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
+    float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels ) {
+
+    internal static SolarScale Parse( JsonElement root ) {
+        var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
+        foreach ( var row in root.GetProperty( "scale" ).EnumerateArray( ) ) rows[row.GetProperty( "id" ).GetString( ) ?? ""] = row;
+        float Value( string id, string key, float min, float max ) {
+            if ( !rows.TryGetValue( id, out var row ) ) throw new InvalidDataException( $"scale.json is missing the '{id}' row." );
+            float value = CatalogJson.Number( row, key, min, max, float.NaN );
+            return float.IsNaN( value ) ? throw new InvalidDataException( $"scale.json row '{id}' requires '{key}'." ) : value;
+        }
+        var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 20 ), Value( "distance-exponent", "factor", .2f, 1 ),
+            Value( "body-size", "factor", .1f, 10 ), Value( "moon-distance", "factor", .1f, 10 ), Value( "travel-sqrt-beyond", "au", .05f, 100 ),
+            Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", .002f, 1 ),
+            Value( "min-body-pixels", "pixels", 0, 16 ) );
+        if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );
+        return scale;
+    }
+}
+
 internal static class SolarCatalog {
-    internal const float Spacing = 4.25f;
+    private static SolarScale? _scale;
+    internal static SolarScale Scale => _scale ??= LoadScale( );
+    private static SolarScale LoadScale( ) {
+        using var document = FleetContent.Read( "scale", "scale" );
+        return SolarScale.Parse( document.RootElement );
+    }
     internal const double EarthYearDays = 365.25636;
     internal const int TicksPerDay = 24 * 60;
     internal const int EarthYearTicks = (int)(EarthYearDays * TicksPerDay);
@@ -15,8 +42,8 @@ internal static class SolarCatalog {
     internal const float MainBeltInnerAu = 2.1f, MainBeltOuterAu = 3.3f;
     internal const float KuiperInnerAu = 30, KuiperOuterAu = 50;
     internal const int Ceres = 11, Vesta = 12, Pluto = 13, Halley = 14, Charon = 15, Europa = 16, Titan = 17, Triton = 18;
-    // Planetary a and e are rounded from the JPL J2000 approximate elements. Phases, sizes,
-    // and distances are compressed for the tactical map. Periods share the campaign calendar.
+    // Planetary a and e are rounded from the JPL J2000 approximate elements. Distances follow scale.json, true
+    // proportions by default; sizes and moon orbits stay enlarged so they read. Periods share the campaign calendar.
     private static readonly SolarBody[] Catalog = Load();
 
     private static SolarBody[] Load() {
@@ -27,14 +54,14 @@ internal static class SolarCatalog {
             if ( bodies[i].Name is not null ) throw new InvalidDataException( $"Duplicate body index {i}." );
             int parent = CatalogJson.Int( row, "parent", i == 0 ? -1 : 0, i - 1 );
             float au = CatalogJson.Number( row, "axisAu", 0.001f, 1000, 0 );
-            float axis = au > 0 ? Axis( au ) : CatalogJson.Number( row, "mapAxis", 0, 100, 0 );
+            float axis = au > 0 ? Axis( au ) : CatalogJson.Number( row, "mapAxis", 0, 100, 0 ) * Scale.MoonDistance;
             float days = CatalogJson.Number( row, "periodDays", 0, 1_000_000, Period( au ) );
             if ( i > 0 && (axis <= 0 || days <= 0) ) throw new InvalidDataException( $"Body {i} requires a positive axis and period." );
             var rgb = row.GetProperty( "color" ).EnumerateArray().Select( c => c.GetSingle() ).ToArray();
             if ( rgb.Length != 3 || rgb.Any( c => !float.IsFinite( c ) || c < 0 || c > 1 ) )
                 throw new InvalidDataException( $"Invalid color for body {i}." );
             bodies[i] = new( CatalogJson.Text( row, "name", 32 ), CatalogJson.Text( row, "kind", 40 ), parent, axis,
-                CatalogJson.Number( row, "eccentricity", 0, 0.999f, 0 ), CatalogJson.Number( row, "radius", 0.001f, 1, 0.05f ),
+                CatalogJson.Number( row, "eccentricity", 0, 0.999f, 0 ), CatalogJson.Number( row, "radius", 0.001f, 1, 0.05f ) * Scale.BodySize,
                 CatalogJson.Number( row, "phase", 0, 1, 0 ), days, new( rgb[0], rgb[1], rgb[2] ),
                 row.TryGetProperty( "rings", out var rings ) && rings.GetBoolean(),
                 row.TryGetProperty( "retrogradeComet", out var comet ) && comet.GetBoolean() ? au : 0,
@@ -73,13 +100,16 @@ internal static class SolarCatalog {
     internal static Vector2 TrackOffset( int index, double phase ) {
         ref readonly var body = ref Catalog[index];
         if ( body.PhysicalAxis == 0 ) return CelestialSystem.OrbitPoint( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase );
-        // Compress the actual radius so the comet still clears the star at perihelion.
+        // Map the comet's true heliocentric distance, so a compressed scale bends its orbit the same way as the planets'.
         var physical = CelestialSystem.OrbitPoint( body.PhysicalAxis, body.Eccentricity, -phase );
         float radius = physical.Length( );
         return physical * (Axis( radius ) / radius);
     }
 
-    internal static float Axis( float au ) => Spacing * (0.12f + 0.34f * MathF.Log2( 1 + 3 * au ));
+    // Heliocentric distance in board radii for a distance in AU, and back.
+    internal static float Axis( float au ) => Scale.EarthOrbit * MathF.Pow( au, Scale.DistanceExponent );
+    internal static float AuOf( float axis ) => MathF.Pow( axis / Scale.EarthOrbit, 1 / Scale.DistanceExponent );
+    internal static float EdgeAxis => Axis( Scale.SystemEdgeAu );
 
     internal static float HeliocentricAxis( int body ) {
         while ( Catalog[body].Parent > 0 ) body = Catalog[body].Parent;

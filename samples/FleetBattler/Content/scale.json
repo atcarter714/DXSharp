@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "about": "Solar system scale. Planet distances follow real orbits; bodies and moon orbits stay enlarged so they read on screen. A content pack can override any row by id.",
+  "scale": [
+    { "id": "earth-orbit", "boardRadii": 3.4, "note": "Earth's orbital radius in board radii. Every planet's distance scales from this one value, so the home area keeps its size." },
+    { "id": "distance-exponent", "factor": 1, "note": "1 keeps true proportions: Neptune sits 30 times as far out as Earth. Lower values pull the outer system in; 0.5 puts Neptune at about 5.5 times." },
+    { "id": "body-size", "factor": 1, "note": "Multiplier on bodies.json radii. True sizes would vanish at system scale, so bodies stay enlarged." },
+    { "id": "moon-distance", "factor": 1, "note": "Multiplier on bodies.json moon distances. True moon orbits would sit inside the enlarged planet discs." },
+    { "id": "travel-sqrt-beyond", "au": 1, "note": "Trips longer than this grow with the square root of distance, like a drive that burns longer on longer trips. Neptune is about three times as far as Jupiter in travel time, not six." },
+    { "id": "unpowered-reach", "au": 8, "note": "How far from the Sun player hulls reach before the drive upgrade, multiplied by each hull's range. Jupiter is in reach; Saturn and beyond need the drive." },
+    { "id": "system-edge", "au": 52, "note": "Radius of the navigable solar chart, just past Pluto's aphelion and the outer Kuiper belt." },
+    { "id": "closest-zoom", "boardRadii": 0.025, "note": "Closest camera zoom as half the view height in board radii: about one small moon fills the screen." },
+    { "id": "min-body-pixels", "pixels": 2.5, "note": "Smallest on-screen radius of a body, so planets stay visible as points when the whole system is in view." }
+  ]
+}

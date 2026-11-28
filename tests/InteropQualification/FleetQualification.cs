@@ -32,6 +32,7 @@ internal static class FleetQualification {
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
+        VerifySolarScale( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
         VerifyOrbits( );
@@ -330,7 +331,10 @@ internal static class FleetQualification {
                     "corvettes cannot construct orbital facilities" );
 
         bool sawRaiders = false, sawRival = false, sawRailBypass = false, sawMovingIntercept = false;
-        int combatLimit = fleet.Tick + 10000;
+        // Corvettes fly out to the mine and back to the yard, so the budget grows with that trip at true scale.
+        float trip = Vector2.Distance( fleet.VisualBody( home, 1 ).Center, fleet.VisualBody( prospect, 1 ).Center ) /
+            (fleet.Flight( fleet.SquadronOf( corvette ) ).Cruise * (float)FleetSimulation.StepSeconds);
+        int combatLimit = fleet.Tick + 10000 + 2 * (int)trip;
         while ( !fleet.Won && fleet.Tick < combatLimit ) {
             if ( fleet.ShipOrderBlock( home, HullBlueprint.Corvette ) is null )
                 Require( fleet.QueueShip( home, HullBlueprint.Corvette ), "the yard can reinforce the defense" );
@@ -890,6 +894,44 @@ internal static class FleetQualification {
             $"{new GameSpan( Pacing.Ticks( 120 ), 1, true ):c}" == "3.9MO" &&
             new GameSpan( 90, 1, false ).ToString( ) == "2 SEC",
             "campaign durations read as game days, months and years; the sandbox keeps real seconds" );
+    }
+
+    private static void VerifySolarScale( ) {
+        var scale = SolarCatalog.Scale;
+        float earth = SolarCatalog.Get( FleetSimulation.Homeworld ).Axis, jupiter = SolarCatalog.Get( 2 ).Axis, neptune = SolarCatalog.Get( 10 ).Axis;
+        Require( scale.DistanceExponent == 1 && MathF.Abs( neptune / earth - 30.07f ) < .1f && MathF.Abs( jupiter / earth - 5.2f ) < .05f &&
+            MathF.Abs( SolarCatalog.AuOf( SolarCatalog.Axis( 17.5f ) ) - 17.5f ) < 1e-3f,
+            "the default solar scale keeps true orbital proportions and maps AU both ways" );
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        bool charted = true;
+        for ( int body = 1; body < CelestialSystem.BodyCount; ++body ) {
+            ref readonly var data = ref SolarCatalog.Get( body );
+            float reach = data.Parent == 0 ? data.Axis * (1 + data.Eccentricity) : SolarCatalog.HeliocentricAxis( body ) * 1.1f;
+            if ( data.PhysicalAxis > 0 ) reach = SolarCatalog.Axis( data.PhysicalAxis * (1 + data.Eccentricity) );
+            charted &= reach * fleet.BoardRadius < fleet.NavigationRadius;
+        }
+        Require( charted, "the navigable chart reaches past every aphelion, the comet's included" );
+        Require( !fleet.RequiresDrive( 2 ) && !fleet.RequiresDrive( 7 ) && fleet.RequiresDrive( 8 ) && fleet.RequiresDrive( 10 ),
+            "Jupiter is in reach of first hulls while Saturn and beyond need the drive" );
+        float near = (SolarCatalog.Get( 7 ).Axis - earth) * fleet.BoardRadius * .5f, far = (neptune - earth) * fleet.BoardRadius;
+        float mid = (jupiter - earth) * fleet.BoardRadius;
+        Require( fleet.TravelDistance( near ) == near && fleet.TravelDistance( far ) / fleet.TravelDistance( mid ) < far / mid * .6f &&
+            fleet.TravelDistance( far ) > fleet.TravelDistance( mid ),
+            "short hops keep real distance while long trips grow with its square root" );
+        using var valid = FleetContent.Read( "scale", "scale" );
+        bool Rejects( string json ) {
+            try { using var doc = JsonDocument.Parse( json ); SolarScale.Parse( doc.RootElement ); return false; }
+            catch ( InvalidDataException ) { return true; }
+        }
+        string With( string id, string key, float value ) {
+            var root = System.Text.Json.Nodes.JsonNode.Parse( valid.RootElement.GetRawText( ) )!;
+            foreach ( var row in root["scale"]!.AsArray( ) )
+                if ( (string?)row!["id"] == id ) row[key] = value;
+            return root.ToJsonString( );
+        }
+        Require( SolarScale.Parse( valid.RootElement ) == scale && !Rejects( With( "body-size", "factor", 2 ) ) &&
+            Rejects( "{\"scale\":[]}" ) && Rejects( With( "unpowered-reach", "au", 60 ) ) && Rejects( With( "distance-exponent", "factor", 3 ) ),
+            "scale.json rejects missing rows, out-of-range values, and a drive-free reach beyond the chart" );
     }
 
     private static void VerifySolarPresentation( ) {

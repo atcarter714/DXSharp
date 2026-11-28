@@ -500,20 +500,24 @@ internal static class Program {
                 cameraFocus = center;
             }
             viewFocus = Vector2.Lerp( viewFocus, cameraFocus, blend );
-            viewZoom = float.Lerp( viewZoom, zoom, blend );
+            // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
+            viewZoom = MathF.Exp( float.Lerp( MathF.Log( viewZoom ), MathF.Log( zoom ), blend ) );
             viewTilt = float.Lerp( viewTilt, tilt, blend );
             viewYaw += MathF.IEEERemainder( yaw - viewYaw, MathF.Tau ) * blend;
             float halfHeight = radius * viewZoom / MathF.Min( aspect, 1 );
             var cameraTarget = new Vector3( viewFocus.X, 0, viewFocus.Y );
             var (elevation, horizontal) = MathF.SinCos( viewTilt );
             var (side, forward) = MathF.SinCos( viewYaw );
-            var view = Matrix4x4.CreateLookAt( cameraTarget + 1.83f * radius * new Vector3( side * horizontal, elevation, forward * horizontal ),
+            // Back the eye off as the view widens, so a tilted view of the whole solar system stays inside the depth range.
+            float eyeDistance = MathF.Max( 1.83f * radius, 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( elevation, .3f ) );
+            var view = Matrix4x4.CreateLookAt( cameraTarget + eyeDistance * new Vector3( side * horizontal, elevation, forward * horizontal ),
                 cameraTarget, Vector3.UnitY );
-            var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 5 * radius );
+            var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 2 * eyeDistance + 3.17f * radius );
             viewProjection = view * projection;
             Matrix4x4.Invert( viewProjection, out inverseViewProjection );
             for ( int i = 0; i < fleet.Bodies.Length; ++i )
-                screenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), radius, viewProjection, viewport.Width, viewport.Height, halfHeight, fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1 );
+                screenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
+                    fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
 
             float visualTime = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
             particles.Begin( screenBodies[0], viewport, visualTime );
@@ -1068,7 +1072,7 @@ internal static class Program {
                     if ( !galaxy && briefings.Count == 0 && menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), viewport.Width,
                         viewport.Height, fleet, Math.Sign( e.Delta ), ref fleetScroll ) ) return;
                     if ( galaxy || menu is not null || FleetHud.Hit( new( e.X, e.Y ), viewport.Width, viewport.Height, fleet, planet, commandTab: commandTab, yardInspector: yardInspector, buildCatalog: buildCatalog, hasSelection: selection.Count != 0, dispatch: dispatch, researchBranch: researchBranch, catalogLayer: catalogLayer, fleetScroll: fleetScroll, briefing: CurrentBriefing( ), shipDetails: shipDetails, yardPage: yardPage ).Action != HudAction.None ) return;
-                    float nextZoom = Math.Clamp( zoom * MathF.Pow( 0.85f, e.Delta / 120f ), 0.045f, OverviewZoom() );
+                    float nextZoom = Math.Clamp( zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, e.Delta / 120f ), ClosestZoom(), OverviewZoom() );
                     if ( trackedBody < 0 && TryPick( e.Location, viewport, inverseViewProjection, out var anchor ) )
                         SetCameraFocus( cameraFocus + (anchor - cameraFocus) * (1 - nextZoom / zoom) );
                     zoom = nextZoom;
@@ -1228,6 +1232,8 @@ internal static class Program {
         Vector2 ClampCamera( Vector2 center ) => float.IsFinite( center.X ) && float.IsFinite( center.Y )
             ? Vector2.Clamp( center, new( -fleet.NavigationRadius ), new( fleet.NavigationRadius ) )
             : fleet.Bodies[FleetSimulation.Homeworld].Center;
+
+        float ClosestZoom() => fleet.Solar ? SolarCatalog.Scale.ClosestZoom : 0.045f;
 
         float OverviewZoom() => fleet.Solar ? fleet.NavigationRadius / fleet.BoardRadius * .88f : fleet.Frontier ? 2.8f : 2.5f;
 

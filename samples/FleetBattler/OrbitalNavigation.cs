@@ -84,15 +84,19 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    internal float NavigationRadius => BoardRadius * (Solar ? 3.52f * SolarCatalog.Spacing : Frontier ? 2.28f : 1);
+    internal float NavigationRadius => BoardRadius * (Solar ? SolarCatalog.EdgeAxis : Frontier ? 2.28f : 1);
     internal bool CanReach( FleetSelection unit, int body ) => !RequiresDrive( body ) || DriveUpgrade || !IsPlayerSquad( unit.Squad ) ||
-        Solar && body != CelestialSystem.OuterBelt && SolarCatalog.HeliocentricAxis( body ) <= 1.69f * SolarCatalog.Spacing * Flight( unit.Squad ).Range;
+        Solar && body != CelestialSystem.OuterBelt && SolarCatalog.HeliocentricAxis( body ) <= UnpoweredReach( Flight( unit.Squad ).Range );
 
-    internal bool RequiresDrive( int body ) => Solar && (body == CelestialSystem.OuterBelt || SolarCatalog.HeliocentricAxis( body ) > 1.69f * SolarCatalog.Spacing);
+    internal bool RequiresDrive( int body ) => Solar && (body == CelestialSystem.OuterBelt || SolarCatalog.HeliocentricAxis( body ) > UnpoweredReach( 1 ));
+
+    // Heliocentric reach in board radii before the drive upgrade, for a hull's range multiplier.
+    private static float UnpoweredReach( float range ) => SolarCatalog.Axis( SolarCatalog.Scale.UnpoweredReachAu * range );
 
     internal bool CanReach( FleetSelection unit, Vector2 target ) =>
         !Frontier || !IsPlayerSquad( unit.Squad ) ||
-        Vector2.DistanceSquared( target, _bodies[0].Center ) <= MathF.Pow( BoardRadius * (Solar ? (DriveUpgrade ? 3.38f : 1.69f) * SolarCatalog.Spacing : DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range, 2 );
+        Vector2.DistanceSquared( target, _bodies[0].Center ) <= MathF.Pow( BoardRadius * (Solar ? DriveUpgrade ? SolarCatalog.EdgeAxis * .96f * Flight( unit.Squad ).Range
+            : UnpoweredReach( Flight( unit.Squad ).Range ) : (DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range), 2 );
 
     internal float RouteProgress( FleetSelection unit ) {
         var leg = EffectiveOrder( unit ).Transfer;
@@ -172,7 +176,7 @@ internal sealed partial class FleetSimulation {
         float distance = waypoint is null ? MathF.Abs( Vector2.Distance( from, _bodies[host].Center ) - radius ) : Vector2.Distance( from, waypoint.Value );
         var flight = Flight( unit.Squad );
         // On the campaign calendar the cruise leg of an interplanetary transfer takes weeks to months.
-        float cruise = distance / (Solar ? flight.Cruise * 0.78f : flight.Cruise) * (FrontierProgression ? Pacing.Table.InSystemTransfer : 1);
+        float cruise = TravelDistance( distance ) / (Solar ? flight.Cruise * 0.78f : flight.Cruise) * (FrontierProgression ? Pacing.Table.InSystemTransfer : 1);
         float traverse = (Solar ? 3.4f : 2.1f) + cruise;
         float turn = MathF.PI / (OrbitalTurnStep * flight.TurnRate) * (float)StepSeconds;
         int arrival = start + (int)MathF.Ceiling( MathF.Max( traverse, turn * 5 ) / (float)StepSeconds );
@@ -199,6 +203,14 @@ internal sealed partial class FleetSimulation {
             arrival = start + (int)MathF.Ceiling( (arrival - start) * MathF.Sqrt( ratio ) * 1.04f );
         }
         return order;
+    }
+
+    // On the true-scale solar chart, trips past scale.json's travel-sqrt-beyond grow with the square root of distance,
+    // so a drive that burns longer covers the outer system in months instead of years.
+    internal float TravelDistance( float distance ) {
+        if ( !Solar ) return distance;
+        float knee = SolarCatalog.Axis( SolarCatalog.Scale.TravelSqrtBeyondAu ) * BoardRadius;
+        return distance <= knee ? distance : MathF.Sqrt( distance * knee );
     }
 
     private Vector2 SquadVelocity( int index ) {
