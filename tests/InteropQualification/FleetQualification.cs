@@ -1437,6 +1437,16 @@ internal static class FleetQualification {
         Require( shown == 2 && effects[0].Segment == new Vector4( 1, 0, 0, 1 ) && effects[1].Style.Z == 1,
             "the effect log keeps the newest entries in ring order" );
         Require( log.Fill( effects, 12 + EffectLog.BurstDuration ) == 0, "effects fade after their lifetime" );
+
+        var squads = new SquadStore( 3 );
+        squads.Place( 0, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, Count = 4, Alive = 4 } );
+        squads.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Raiders, Count = 2, Alive = 2 } );
+        squads.LoseShip( 1 );
+        squads.LoseShip( 1 );
+        Require( squads.Count == 2 && squads[1].Alive == 0 && squads.ShipsOf( (int)FactionId.Raiders ) == 0 &&
+            squads.ShipsOf( (int)FactionId.Sol ) == 4, "losing ships updates the squad and its faction total" );
+        squads.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, Count = 2, Alive = 2 } );
+        Require( squads.Count == 2 && squads.ShipsOf( (int)FactionId.Sol ) == 6, "a retired squad's slot is reused without growing the store" );
     }
 
     private static void VerifyPlayerState( ) {
