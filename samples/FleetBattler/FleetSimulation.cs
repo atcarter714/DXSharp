@@ -51,8 +51,7 @@ internal sealed partial class FleetSimulation {
     private const float Pitch = 3.9f, MaxSpeed = 36, ApproachGain = 1.8f, Response = 0.09f;
     private const float AvoidRadius = 2.55f, TurnStep = 5.3f * (float)StepSeconds;
     internal const float OrbitalTurnStep = 2.8f * (float)StepSeconds;
-    private readonly Dictionary<long, int> _grid;
-    private readonly int _gridSide;
+    private readonly SpatialGrid _grid;
     private readonly ShipStore _ships;
     private readonly BodyStore _bodyStore;
     private readonly Squad[] _squads;
@@ -96,8 +95,7 @@ internal sealed partial class FleetSimulation {
         int largestSquad = (cyan + SquadsPerFaction - 1) / SquadsPerFaction;
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
         BoardRadius = MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
-        _gridSide = (int)MathF.Ceiling( 2.8f * NavigationRadius / AvoidRadius ) + 3;
-        _grid = new( capacity );
+        _grid = new SpatialGrid( capacity, NavigationRadius, AvoidRadius );
         CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;
@@ -410,19 +408,15 @@ internal sealed partial class FleetSimulation {
         return order.Target;
     }
 
-    private (int X, int Y) Cell( Vector2 position ) =>
-        (Math.Clamp( (int)((position.X + NavigationRadius * 1.4f) / AvoidRadius), 1, _gridSide - 2 ),
-         Math.Clamp( (int)((position.Y + NavigationRadius * 1.4f) / AvoidRadius), 1, _gridSide - 2 ));
-
     private Vector2 Separation( int ship ) {
         var position = _ships.Positions[ship];
-        var cell = Cell( position );
+        var cell = _grid.Cell( position );
         var steering = Vector2.Zero;
         for ( int y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
             for ( int x = cell.X - 1; x <= cell.X + 1; ++x ) {
-                int other = _grid.GetValueOrDefault( (long)y * _gridSide + x, -1 );
+                int other = _grid.First( x, y );
                 // Bound work even when a stress scenario piles many units into one cell.
-                for ( int visited = 0; other >= 0 && visited < 6; ++visited, other = _ships.NextInCell[other] ) {
+                for ( int visited = 0; other >= 0 && visited < 6; ++visited, other = _grid.Next( other ) ) {
                     if ( other == ship || !Alive( other ) ) continue;
                     var delta = position - _ships.Positions[other];
                     float distanceSquared = delta.LengthSquared( );
