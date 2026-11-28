@@ -134,8 +134,28 @@ internal static class SpaceDraw {
             return sky;
         }
 
-        float4 PS(float4 position : SV_Position) : SV_Target {
+        // Depth of the orbital plane under a pixel, in the same 0..1 range the ships are drawn in.
+        float PlaneDepth(float2 pixel) {
+            float2 ndc = pixel / Viewport.xy * float2(2,-2) + float2(-1,1);
+            float3 nearPoint = mul(float4(ndc,0,1), InverseViewProjection).xyz;
+            float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
+            return -nearPoint.y / ray.y;
+        }
+
+        // Bodies are drawn as screen discs, so give each one the depth of a real sphere: the plane depth at its
+        // center, pulled toward the eye by the bulge. Ships that pass behind a body then fail the depth test.
+        float SphereDepth(float depth, float2 pixel, float4 body) {
+            if (body.z <= 0) return depth;
+            float2 p = (pixel - body.xy) / body.z;
+            float d2 = dot(p,p);
+            if (d2 >= 1) return depth;
+            float worldPerDepth = length(mul(float4(0,0,1,0), InverseViewProjection).xyz);
+            return min(depth, PlaneDepth(body.xy) - sqrt(1 - d2) * body.z * Viewport.w / worldPerDepth);
+        }
+
+        float4 PS(float4 position : SV_Position, out float depth : SV_Depth) : SV_Target {
             float2 pixel = position.xy;
+            depth = position.z;
             float2 p = (pixel - 0.5*Viewport.xy) / Viewport.y;
             float2 dust = p * float2(3.2,5.8) + float2(1.2,-1.8);
             float nebula = saturate(Noise(dust)*0.66 + Noise(dust*2.5)*0.34 - 0.30);
@@ -163,6 +183,11 @@ internal static class SpaceDraw {
             float3 nearPoint = mul(float4(ndc,0,1), InverseViewProjection).xyz;
             float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
             float2 world = (nearPoint - ray*(nearPoint.y/ray.y)).xz;
+            float bodyDepth = SphereDepth(SphereDepth(SphereDepth(SphereDepth(1, pixel, Star), pixel, Giant), pixel, Rocky), pixel, Moon);
+            if (SiteTint.w == 0 && Site.w > 0) bodyDepth = SphereDepth(bodyDepth, pixel, Site);
+            depth = min(depth, bodyDepth);
+            // Plane markings (selection ring, route, site marker) hide where a body stands in front of the plane.
+            float planeVisible = bodyDepth < -nearPoint.y / ray.y ? 0 : 1;
             float2 field = world * .0095;
             float distortion = Noise(field*.47 + 2.6);
             float clouds = Noise(field*1.9 + distortion*2.3)*.58 + Noise(field*5.7-distortion)*.29 + Noise(field*16)*.13;
@@ -198,14 +223,14 @@ internal static class SpaceDraw {
             float pulse = 0.65 + 0.35*sin(Viewport.z*3.4);
             float segment = step(0.18, frac(arc*12));
             float progress = step(arc, Site.w) * step(0.001,Site.w);
-            sky = lerp(sky, SiteTint.rgb, saturate(ring*(segment*0.45 + progress*0.60) + crossMark*pulse)*SiteTint.w);
-            sky += SiteTint.rgb * (1 - saturate(distanceToSite/max(Site.z,0.001))) * (0.085*SiteTint.w);
+            sky = lerp(sky, SiteTint.rgb, saturate(ring*(segment*0.45 + progress*0.60) + crossMark*pulse)*SiteTint.w*planeVisible);
+            sky += SiteTint.rgb * (1 - saturate(distanceToSite/max(Site.z,0.001))) * (0.085*SiteTint.w*planeVisible);
 
             float2 selectionDelta = world - Selected.xy;
             float selectionRadius = max(Selected.z, Viewport.w*11);
             float selectionRing = Line(length(selectionDelta)-selectionRadius, Viewport.w*0.65);
             float bracket = step(0.7, max(abs(normalize(selectionDelta + 0.0001).x),abs(normalize(selectionDelta + 0.0001).y)));
-            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w);
+            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w*planeVisible);
             float2 orderVector = Order.xy - Selected.xy;
             float orderT = dot(selectionDelta,orderVector) / max(dot(orderVector,orderVector),0.0001);
             float commandDash = step(0.35,frac(orderT*length(orderVector)/(Viewport.w*12)));
@@ -214,7 +239,7 @@ internal static class SpaceDraw {
             float2 destinationOffset = abs(world-Order.xy);
             float destination = Line(destinationOffset.x+destinationOffset.y-Viewport.w*9, Viewport.w*0.95);
             float3 orderTint = Order.w == 4 ? float3(1,0.48,0.21) : Order.w == 3 ? float3(0.62,1,0.63) : float3(0.30,0.87,0.96);
-            sky = lerp(sky,orderTint,saturate((route*0.73*step(Order.z,1.0)+destination)*min(1,Order.z)));
+            sky = lerp(sky,orderTint,saturate((route*0.73*step(Order.z,1.0)+destination)*min(1,Order.z))*planeVisible);
             return float4(saturate(sky),1);
         }
         """;
@@ -256,7 +281,7 @@ internal static class SpaceDraw {
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, r, viewProjection, width, height, halfHeight,
-                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1 );
+                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
             var direction = star - pose.Center;
             projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z) / worldPerPixel;
             if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).Temperature : 5772;
@@ -267,7 +292,8 @@ internal static class SpaceDraw {
         values[10] = new( earth.Center.X, earth.Center.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
         values[11] = new( fleet.Site.X, fleet.Site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
-            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), r, viewProjection, width, height, halfHeight, fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1 );
+            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), r, viewProjection, width, height, halfHeight,
+                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
         }

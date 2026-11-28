@@ -6,7 +6,7 @@ RWStructuredBuffer<float4> Bodies : register(u2);
 cbuffer Scene : register(b0) {
     uint ShipCount; uint BodyCount; uint Reset; float Delta;
     float Time; float Radius; uint SectorIndex; uint MajorCount;
-    float BeltInner; float BeltOuter; float SolarSpacing; float Reserved1;
+    float BeltInner; float BeltOuter; float SolarEarthOrbit; float SolarExponent;
     float4 MajorBodies[11];
 };
 
@@ -28,7 +28,7 @@ void OrbitField(uint3 threadId : SV_DispatchThreadID) {
     float lane = lerp(BeltInner,BeltOuter,Unit(seed*7));
     float inner = BeltInner, outer = BeltOuter;
     float rate = 0.085*pow(BeltInner/lane,1.5);
-    if (SolarSpacing > 0) {
+    if (SolarEarthOrbit > 0) {
         // Avoid the strongest Jupiter resonances near 2.50 and 2.82 AU.
         float sample = Unit(seed*7)*1.06;
         float au = 2.1 + sample + 0.07*step(0.37,sample) + 0.07*step(0.62,sample);
@@ -42,9 +42,10 @@ void OrbitField(uint3 threadId : SV_DispatchThreadID) {
     float eccentric = mean;
     [unroll] for (int i=0;i<3;++i) eccentric -= (eccentric-e*sin(eccentric)-mean)/(1-e*cos(eccentric));
     float2 orbit = lane*float2(cos(eccentric)-e,sqrt(1-e*e)*sin(eccentric));
-    if (SolarSpacing > 0) {
+    if (SolarEarthOrbit > 0) {
         float radial = length(orbit);
-        orbit *= SolarSpacing*(0.12+0.34*log2(1+3*radial))/radial;
+        // Same AU-to-map mapping as SolarCatalog.Axis: true proportions when the exponent is 1.
+        orbit *= SolarEarthOrbit*pow(radial,SolarExponent)/radial;
     }
     float angle = Unit(seed*41)*6.2831853;
     float cs = cos(angle), sn = sin(angle);

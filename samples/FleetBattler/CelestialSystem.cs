@@ -90,11 +90,16 @@ internal static class CelestialSystem {
             (float)(axis * Math.Sqrt( 1 - eccentricity * eccentricity ) * Math.Sin( anomaly )) );
     }
 
-    internal static Vector4 Project( BodyPose body, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight, float displayScale = 1 ) {
+    // minPixels keeps a body visible as a point when the whole true-scale solar system is in view.
+    internal static Vector4 Project( BodyPose body, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight, float displayScale = 1,
+        float minPixels = 0 ) {
         var clip = Vector4.Transform( new Vector4( body.Center.X, 0, body.Center.Y, 1 ), viewProjection );
+        float pixels = body.Radius * displayScale * height / (2 * halfHeight);
         return new( (clip.X / clip.W + 1) * width * 0.5f, (1 - clip.Y / clip.W) * height * 0.5f,
-            body.Radius * displayScale * height / (2 * halfHeight), 0 );
+            body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
     }
+
+    internal static float MinBodyPixels( bool solar ) => solar ? SolarCatalog.Scale.MinBodyPixels : 0;
 }
 
 internal enum BodyClass { Star, Terrestrial, SuperEarth, IceGiant, GasGiant, Moon, SmallBody }

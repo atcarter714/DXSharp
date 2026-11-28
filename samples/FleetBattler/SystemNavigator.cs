@@ -1,0 +1,65 @@
+using System.Numerics;
+
+namespace FleetBattler;
+
+// What the bottom-center navigator shows: the focused body, or the major body nearest the camera's
+// distance from the star, with the next major bodies inward and outward. DistanceAu is negative outside Sol.
+internal readonly record struct NavigatorView( int Current, int Previous, int Next, bool Focused, float DistanceAu );
+
+internal static class SystemNavigator {
+    // The star and planets in Sol; elsewhere every body but the belt.
+    internal static bool IsMajor( FleetSimulation fleet, int body ) {
+        if ( body < 0 || body >= fleet.Bodies.Length ) return false;
+        if ( !fleet.Solar ) return body != CelestialSystem.OuterBelt;
+        ref readonly var data = ref SolarCatalog.Get( body );
+        return body == 0 || data.Parent == 0 && data.Class is not (BodyClass.SmallBody or BodyClass.Moon);
+    }
+
+    // The body that orbits the star directly: a moon's planet, or the body itself.
+    internal static int Host( FleetSimulation fleet, int body ) {
+        if ( !fleet.Solar ) return body;
+        while ( body > 0 && SolarCatalog.Get( body ).Parent > 0 ) body = SolarCatalog.Get( body ).Parent;
+        return body;
+    }
+
+    internal static float StarDistance( FleetSimulation fleet, int body, float interpolation ) =>
+        Vector2.Distance( fleet.VisualBody( body, interpolation ).Center, fleet.VisualBody( 0, interpolation ).Center );
+
+    internal static NavigatorView Resolve( FleetSimulation fleet, int focusBody, Vector2 focus, float interpolation ) {
+        var star = fleet.VisualBody( 0, interpolation ).Center;
+        bool focused = focusBody >= 0 && focusBody < fleet.Bodies.Length;
+        int current = focused ? focusBody : -1;
+        float reference = focused ? StarDistance( fleet, Host( fleet, focusBody ), interpolation ) : Vector2.Distance( focus, star );
+        if ( !focused ) {
+            float best = float.MaxValue;
+            for ( int body = 0; body < fleet.Bodies.Length; ++body ) {
+                if ( !IsMajor( fleet, body ) ) continue;
+                float gap = MathF.Abs( StarDistance( fleet, body, interpolation ) - reference );
+                if ( gap < best ) { best = gap; current = body; }
+            }
+            reference = StarDistance( fleet, current, interpolation );
+        }
+        int host = Host( fleet, current ), previous = -1, next = -1;
+        float inner = -1, outer = float.MaxValue;
+        for ( int body = 0; body < fleet.Bodies.Length; ++body ) {
+            if ( body == host || !IsMajor( fleet, body ) ) continue;
+            float distance = StarDistance( fleet, body, interpolation );
+            if ( distance < reference && distance > inner ) { inner = distance; previous = body; }
+            if ( distance > reference && distance < outer ) { outer = distance; next = body; }
+        }
+        // A moon steps back to its own planet first.
+        if ( current != host ) previous = host;
+        float au = fleet.Solar ? SolarCatalog.AuOf( StarDistance( fleet, current, interpolation ) / fleet.BoardRadius ) : -1;
+        return new( current, previous, next, focused, au );
+    }
+
+    // Half the view height, in board radii, that frames a body with its moons.
+    internal static float FrameZoom( FleetSimulation fleet, int body ) {
+        if ( fleet.Solar && body == 0 ) return SolarCatalog.Axis( 1.7f ) * 1.15f;
+        float extent = fleet.Bodies[body].Radius * 6 / fleet.BoardRadius;
+        if ( fleet.Solar )
+            for ( int moon = 1; moon < CelestialSystem.BodyCount; ++moon )
+                if ( SolarCatalog.Get( moon ).Parent == body ) extent = MathF.Max( extent, SolarCatalog.Get( moon ).Axis * 1.3f );
+        return extent;
+    }
+}

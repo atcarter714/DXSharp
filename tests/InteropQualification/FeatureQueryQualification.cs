@@ -26,12 +26,13 @@ internal static unsafe class FeatureQueryQualification {
             var shader = device.GetHighestShaderModel();
             if (shader.Major < 5) throw new InvalidOperationException("Invalid Shader Model capability.");
             _ = device.SupportsRaytracing;
+            bool doubles = device.SupportsDoublePrecisionShaders, int64 = device.SupportsInt64Shaders;
             var diagnostics = device.GetDiagnostics();
             if (diagnostics.DeviceRemovedReason < 0 || diagnostics.Messages.Any(m =>
                 m.Contains("SEVERITY_ERROR", StringComparison.Ordinal) || m.Contains("SEVERITY_CORRUPTION", StringComparison.Ordinal) ||
                 m.Contains("CheckFeatureSupport is superseded", StringComparison.Ordinal)))
                 throw new InvalidOperationException("Feature query diagnostics: " + string.Join(Environment.NewLine, diagnostics.Messages));
-            Console.WriteLine($"PASS: {(agility ? "Agility" : "system")} feature queries via {(versioned ? "CheckFeatureSupport1" : "legacy fallback")}; metadata SDK {PInvoke.D3D12_SDK_VERSION}; debug layer {(debugBuild && agility ? "enabled; no deprecated-query warning" : "disabled by the runtime/package contract")}.");
+            Console.WriteLine($"PASS: {(agility ? "Agility" : "system")} feature queries via {(versioned ? "CheckFeatureSupport1" : "legacy fallback")}; metadata SDK {PInvoke.D3D12_SDK_VERSION}; SM {shader}; fp64 {doubles}; int64 {int64}; debug layer {(debugBuild && agility ? "enabled; no deprecated-query warning" : "disabled by the runtime/package contract")}.");
         }
     }
 }

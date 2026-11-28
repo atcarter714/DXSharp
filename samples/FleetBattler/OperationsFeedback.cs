@@ -21,8 +21,9 @@ internal sealed partial class FleetHud {
             if ( point.X < 28 || point.X >= layout.Width - 28 || point.Y < 70 || point.Y >= layout.Bottom - 17 ||
                  layout.Blocks( point, fleet, planet ) ) continue;
             bool enRoute = !site.Producing && fleet.SiteEnRoute( site.Body, site.Facility );
-            Progress( point + new Vector2( -19, 12 ), 38, 1 - (float)site.Remaining / site.Duration, enRoute ? Label : SpaceDraw.Amber );
             string status = enRoute ? "EN ROUTE" : site.Producing ? "BUILDING SHIP" : "CONSTRUCTION";
+            if ( !PlaceLabel( new( point.X - TextWidth( status.Length, 1 ) / 2 - 2, point.Y + 10, TextWidth( status.Length, 1 ) + 4, 18 ) ) ) continue;
+            Progress( point + new Vector2( -19, 12 ), 38, 1 - (float)site.Remaining / site.Duration, enRoute ? Label : SpaceDraw.Amber );
             Text( status, point.X - TextWidth( status.Length, 1 ) / 2, point.Y + 18, 1, enRoute ? Label : SpaceDraw.Amber );
         }
         for ( int body = 1; body < bodies.Length; ++body ) {

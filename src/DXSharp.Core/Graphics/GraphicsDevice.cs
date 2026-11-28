@@ -99,6 +99,27 @@ public sealed unsafe partial class GraphicsDevice : GraphicsObject {
         throw new GraphicsException( "CheckFeatureSupport(SHADER_MODEL)", invalidArgument );
     }
 
+    /// <summary>Queries whether shaders on this device may use HLSL <c>double</c> (D3D12_OPTIONS.DoublePrecisionFloatShaderOps).</summary>
+    public bool SupportsDoublePrecisionShaders {
+        get {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS options = default;
+            Results.Check( QueryFeatureSupport( D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS, &options, (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS) ),
+                "CheckFeatureSupport(D3D12_OPTIONS)" );
+            return options.DoublePrecisionFloatShaderOps;
+        }
+    }
+
+    /// <summary>Queries whether shaders on this device may use 64-bit integers (D3D12_OPTIONS1.Int64ShaderOps).</summary>
+    public bool SupportsInt64Shaders {
+        get {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS1 options = default;
+            int hr = QueryFeatureSupport( D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS1, &options, (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS1) );
+            if ( hr == unchecked((int)0x80070057) ) return false;
+            Results.Check( hr, "CheckFeatureSupport(D3D12_OPTIONS1)" );
+            return options.Int64ShaderOps;
+        }
+    }
+
     /// <summary>Creates a command allocator. Reset it only after all submissions using it complete.</summary>
     public CommandAllocator CreateCommandAllocator( QueueKind kind = QueueKind.Direct ) {
         Guid id = typeof(ID3D12CommandAllocator).GUID;

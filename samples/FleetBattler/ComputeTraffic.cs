@@ -108,8 +108,8 @@ internal sealed class ComputeTraffic : IDisposable {
         var (inner, outer) = Belt( fleet.Solar );
         constants[8] = BitConverter.SingleToUInt32Bits( inner );
         constants[9] = BitConverter.SingleToUInt32Bits( outer );
-        constants[10] = BitConverter.SingleToUInt32Bits( fleet.Solar ? SolarCatalog.Spacing : 0 );
-        constants[11] = 0;
+        constants[10] = BitConverter.SingleToUInt32Bits( fleet.Solar ? SolarCatalog.Scale.EarthOrbit : 0 );
+        constants[11] = BitConverter.SingleToUInt32Bits( fleet.Solar ? SolarCatalog.Scale.DistanceExponent : 0 );
         var bodyConstants = MemoryMarshal.Cast<uint, Vector4>( constants[OrbitParameters..] );
         bodyConstants.Clear( );
         for ( int i = 0; i < count; ++i ) {
