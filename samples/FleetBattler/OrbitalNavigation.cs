@@ -8,14 +8,23 @@ internal sealed partial class FleetSimulation {
     private readonly record struct Transfer( int Start, int End, Vector2 From, Vector2 To, Vector2 Departure,
         Vector2 Arrival, Vector2 Bend, FlybyRoute? Flyby = null ) {
         private const float BurnFraction = 0.30f, CorrectionEnd = 0.56f;
-        private const float CorrectionWindow = CorrectionEnd - BurnFraction;
+        // The sideways correction that steers around a body spans the whole coast, so it can clear a planet or the
+        // Sun wherever it sits along the route, not only in the first half.
+        internal const float BendStart = BurnFraction, BendWindow = 1 - 2 * BurnFraction;
+
+        // Fraction of Bend applied at t: zero with zero slope and curvature at both ends of the coast, one at its middle.
+        internal static float BendShape( float t ) {
+            float progress = Math.Clamp( (t - BendStart) / BendWindow, 0, 1 );
+            float envelope = progress * (1 - progress);
+            return 64 * envelope * envelope * envelope;
+        }
         private Vector2 Cruise => (To - From - (Departure + Arrival) * (BurnFraction * 0.5f)) / (1 - BurnFraction);
 
         internal float PeakAcceleration( ) {
             float time = (End - Start) * (float)StepSeconds;
             var cruise = Cruise;
             float main = 1.5f * MathF.Max( (cruise - Departure).Length( ), (cruise - Arrival).Length( ) ) / BurnFraction;
-            float correction = Bend.Length( ) * 24 / (CorrectionWindow * CorrectionWindow);
+            float correction = Bend.Length( ) * 24 / (BendWindow * BendWindow);
             return MathF.Max( main, correction ) / (time * time);
         }
 
@@ -23,7 +32,7 @@ internal sealed partial class FleetSimulation {
             float time = (End - Start) * (float)StepSeconds;
             var cruise = Cruise;
             // Four changes in lateral velocity, each bounded by the peak speed of the correction envelope.
-            float steering = 14 * Bend.Length() / CorrectionWindow;
+            float steering = 14 * Bend.Length() / BendWindow;
             return ((cruise - Departure).Length() + (Arrival - cruise).Length() + steering) / time;
         }
 
@@ -40,10 +49,7 @@ internal sealed partial class FleetSimulation {
                 float timeLeft = 1 - t;
                 return To - Arrival * timeLeft - (cruise - Arrival) * (b * BurnTravel( timeLeft / b ));
             }
-            float progress = Math.Min( 1, (t - b) / CorrectionWindow );
-            float envelope = progress * (1 - progress);
-            float shape = 64 * envelope * envelope * envelope;
-            return From + (Departure + cruise) * (b * 0.5f) + cruise * (t - b) + Bend * shape;
+            return From + (Departure + cruise) * (b * 0.5f) + cruise * (t - b) + Bend * BendShape( t );
         }
 
         internal Vector2 Aim( float t, out float throttle ) {
@@ -62,7 +68,7 @@ internal sealed partial class FleetSimulation {
             } else {
                 switch ( Phase( t ) ) {
                     case NavigationPhase.Correction:
-                        float progress = (t - b) / CorrectionWindow;
+                        float progress = (t - BendStart) / BendWindow;
                         float envelope = progress * (1 - progress);
                         float correction = 384 * envelope * (1 - 5 * envelope);
                         aim = Bend * correction;
@@ -79,8 +85,8 @@ internal sealed partial class FleetSimulation {
             if ( Flyby is { } route ) return route.Phase( Start + t * (End - Start) );
             if ( t < BurnFraction ) return NavigationPhase.Burn;
             if ( t >= 1 - BurnFraction ) return NavigationPhase.Brake;
-            if ( t >= CorrectionEnd ) return NavigationPhase.Turnover;
-            return Bend != Vector2.Zero ? NavigationPhase.Correction : NavigationPhase.Coast;
+            if ( Bend != Vector2.Zero ) return NavigationPhase.Correction;
+            return t >= CorrectionEnd ? NavigationPhase.Turnover : NavigationPhase.Coast;
         }
     }
 
@@ -174,6 +180,7 @@ internal sealed partial class FleetSimulation {
         var local = (waypoint ?? from) - _bodies[host].Center;
         float radius = fixedBerth?.X ?? (waypoint is null ? OrbitRadius( host, count ) : MathF.Max( local.Length( ), OrbitRadius( 0, count ) ));
         float distance = waypoint is null ? MathF.Abs( Vector2.Distance( from, _bodies[host].Center ) - radius ) : Vector2.Distance( from, waypoint.Value );
+        distance = PacedDistance( from, waypoint ?? _bodies[host].Center, distance );
         var flight = Flight( unit.Squad );
         // On the campaign calendar the cruise leg of an interplanetary transfer takes weeks to months.
         float cruise = TravelDistance( distance ) / (Solar ? flight.Cruise * 0.78f : flight.Cruise) * (FrontierProgression ? Pacing.Table.InSystemTransfer : 1);
@@ -192,8 +199,8 @@ internal sealed partial class FleetSimulation {
             var to = Berth( order, arrival, out _ );
             float duration = (arrival - start) * (float)StepSeconds;
             var arrivalVelocity = (Berth( order, arrival + 1, out _ ) - to) / (float)StepSeconds;
-            var leg = new Transfer( start, arrival, from, to, velocity * duration, arrivalVelocity * duration,
-                AvoidBody( from, to, start + (arrival - start) / 2 ) );
+            var leg = new Transfer( start, arrival, from, to, velocity * duration, arrivalVelocity * duration, default );
+            leg = leg with { Bend = AvoidBody( leg ) };
             float ratio = leg.PeakAcceleration( ) / maxAcceleration;
             if ( ratio <= 1.04f || attempt == 7 ) {
                 order.Transfer = leg;
@@ -206,11 +213,31 @@ internal sealed partial class FleetSimulation {
     }
 
     // On the true-scale solar chart, trips past scale.json's travel-sqrt-beyond grow with the square root of distance,
-    // so a drive that burns longer covers the outer system in months instead of years.
+    // so a drive that burns longer covers the outer system in months instead of years. It takes a paced distance (see
+    // PacedDistance), measured as if Earth sat at SolarCatalog.PacingEarthOrbit, so a wider earth-orbit spreads the
+    // chart without slowing the campaign.
     internal float TravelDistance( float distance ) {
         if ( !Solar ) return distance;
-        float knee = SolarCatalog.Axis( SolarCatalog.Scale.TravelSqrtBeyondAu ) * BoardRadius;
+        float knee = SolarCatalog.Axis( SolarCatalog.Scale.TravelSqrtBeyondAu ) * PaceRatio * BoardRadius;
         return distance <= knee ? distance : MathF.Sqrt( distance * knee );
+    }
+
+    // How much shorter interplanetary distances count for pacing than they are drawn. Moon systems keep their drawn
+    // size whatever earth-orbit is, so a hop inside one planet's system keeps its real distance.
+    internal float PaceRatio => Solar ? MathF.Min( 1, SolarCatalog.PacingEarthOrbit / SolarCatalog.Scale.EarthOrbit ) : 1;
+
+    internal float PacedDistance( Vector2 from, Vector2 to, float distance ) => LocalTrip( from, to ) ? distance : distance * PaceRatio;
+
+    internal bool LocalTrip( Vector2 from, Vector2 to ) {
+        if ( !Solar ) return true;
+        for ( int body = 1; body < _bodies.Length; ++body ) {
+            if ( SolarCatalog.Get( body ).Parent != 0 ) continue;
+            float reach = SolarCatalog.SystemReach( body ) * BoardRadius;
+            reach *= reach;
+            var center = _bodies[body].Center;
+            if ( Vector2.DistanceSquared( from, center ) <= reach && Vector2.DistanceSquared( to, center ) <= reach ) return true;
+        }
+        return false;
     }
 
     private Vector2 SquadVelocity( int index ) {
@@ -221,27 +248,64 @@ internal sealed partial class FleetSimulation {
         return sum / Math.Max( 1, squad.Alive );
     }
 
-    private Vector2 AvoidBody( Vector2 from, Vector2 to, int middle ) {
-        Vector2 chord = to - from;
+    private BodyPose[,]? _avoidPoses;
+
+    // Steer a transfer's coast around every body it would cross. The coast is walked in short pieces against the
+    // bodies' positions at the same moments, so a planet that moves into the path while the ship is on its way counts
+    // too. Bodies the route starts or ends at are left out: leaving and joining their orbits is the point of the leg.
+    // A body needs its drawn radius plus a margin of clearance, about a standard berth.
+    private Vector2 AvoidBody( Transfer leg ) {
+        Vector2 chord = leg.To - leg.From;
         float length = chord.Length( );
-        if ( length < 1 ) return default;
+        if ( length < 1 || leg.End <= leg.Start ) return default;
         Vector2 normal = new( -chord.Y / length, chord.X / length );
+        const int Pieces = 28;
+        int span = leg.End - leg.Start;
+        var poses = _avoidPoses ??= new BodyPose[Pieces + 1, _bodies.Length];
         Span<BodyPose> bodies = stackalloc BodyPose[_bodies.Length];
-        EvaluateBodies( _ephemerisEpoch + middle, bodies );
-        float bend = 0;
-        for ( int i = 0; i < bodies.Length; ++i ) {
-            var delta = bodies[i].Center - from;
-            float along = Vector2.Dot( delta, chord ) / (length * length);
-            if ( along is < 0.34f or > 0.66f ) continue;
-            float side = Vector2.Dot( delta, normal );
-            float clearance = bodies[i].Radius + 5 - MathF.Abs( side );
-            if ( clearance <= 0 ) continue;
-            float t = (along - 0.30f) / 0.40f;
-            float weight = MathF.Max( 0.25f, 16 * t * t * (1 - t) * (1 - t) );
-            float correction = clearance / weight;
-            if ( correction > MathF.Abs( bend ) ) bend = side > 0 ? -correction : correction;
+        Span<bool> endpoint = stackalloc bool[_bodies.Length];
+        EvaluateBodies( _ephemerisEpoch + leg.Start, bodies );
+        for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = Vector2.Distance( bodies[i].Center, leg.From ) < KeepOut( bodies[i].Radius ) * 2.5f;
+        EvaluateBodies( _ephemerisEpoch + leg.End, bodies );
+        for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] |= Vector2.Distance( bodies[i].Center, leg.To ) < KeepOut( bodies[i].Radius ) * 2.5f;
+        for ( int k = 0; k <= Pieces; ++k ) {
+            EvaluateBodies( _ephemerisEpoch + leg.Start + (int)(Moment( k ) * span), bodies );
+            for ( int i = 0; i < bodies.Length; ++i ) poses[k, i] = bodies[i];
         }
-        return normal * bend;
+        Vector2 bend = default;
+        for ( int pass = 0; pass < 3; ++pass ) {
+            var trial = leg with { Bend = bend };
+            float worst = 0;
+            Vector2 away = default;
+            var previous = trial.Position( Moment( 0 ) );
+            for ( int k = 1; k <= Pieces; ++k ) {
+                var position = trial.Position( Moment( k ) );
+                float shape = MathF.Max( Transfer.BendShape( Moment( k - 1 ) ), Transfer.BendShape( Moment( k ) ) );
+                for ( int i = 0; i < bodies.Length; ++i ) {
+                    if ( endpoint[i] ) continue;
+                    // Closest approach over the piece, with the ship and the body both moving.
+                    var start = poses[k - 1, i].Center - previous;
+                    var motion = poses[k, i].Center - position - start;
+                    float s = motion.LengthSquared( ) > 1e-6f ? Math.Clamp( -Vector2.Dot( start, motion ) / motion.LengthSquared( ), 0, 1 ) : 0;
+                    var offset = start + motion * s;
+                    float keep = KeepOut( poses[k, i].Radius );
+                    if ( offset.LengthSquared( ) >= keep * keep ) continue;
+                    float side = Vector2.Dot( offset, normal );
+                    float need = (keep - MathF.Abs( side )) / MathF.Max( shape, 0.2f );
+                    if ( need <= worst ) continue;
+                    worst = need;
+                    // Pass on the side the route already leans toward, or away from the body.
+                    away = side > 0 || (side == 0 && Vector2.Dot( bend, normal ) < 0) ? -normal : normal;
+                }
+                previous = position;
+            }
+            if ( worst == 0 ) break;
+            bend += away * worst * 1.05f;
+        }
+        return bend;
+
+        static float Moment( int k ) => Transfer.BendStart + Transfer.BendWindow * k / Pieces;
+        static float KeepOut( float radius ) => radius * 1.2f + 6;
     }
 
     private Vector2 BodyCenterAt( int host, int tick ) {

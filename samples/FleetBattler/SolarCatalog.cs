@@ -19,7 +19,7 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
             float value = CatalogJson.Number( row, key, min, max, float.NaN );
             return float.IsNaN( value ) ? throw new InvalidDataException( $"scale.json row '{id}' requires '{key}'." ) : value;
         }
-        var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 20 ), Value( "distance-exponent", "factor", .2f, 1 ),
+        var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 400 ), Value( "distance-exponent", "factor", .2f, 1 ),
             Value( "body-size", "factor", .1f, 10 ), Value( "moon-distance", "factor", .1f, 10 ), Value( "travel-sqrt-beyond", "au", .05f, 100 ),
             Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", .002f, 1 ),
             Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ) );
@@ -29,6 +29,8 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
 }
 
 internal static class SolarCatalog {
+    // Transfer times are tuned against this Earth orbit, so pushing earth-orbit out makes Sol emptier, not slower.
+    internal const float PacingEarthOrbit = 3.4f;
     private static SolarScale? _scale;
     internal static SolarScale Scale => _scale ??= LoadScale( );
     private static SolarScale LoadScale( ) {
@@ -106,10 +108,37 @@ internal static class SolarCatalog {
         return physical * (Axis( radius ) / radius);
     }
 
+    // A point on a body's drawn orbit, with fraction running once around it. A track sampled by time, as TrackOffset
+    // is, crosses a comet's whole perihelion passage in one segment and draws it as a long straight V. This walks the
+    // eccentric anomaly instead, packed toward both apsides on very eccentric orbits, so the sharp ends stay curved.
+    internal static Vector2 TrackPoint( int index, double fraction ) {
+        ref readonly var body = ref Catalog[index];
+        double e = body.Eccentricity, around = fraction * Math.Tau;
+        double anomaly = e > 0.5 ? around - 0.425 * Math.Sin( 2 * around ) : around;
+        float axis = body.PhysicalAxis > 0 ? body.PhysicalAxis : body.Axis;
+        var point = new Vector2( (float)(axis * (Math.Cos( anomaly ) - e)), (float)(axis * Math.Sqrt( 1 - e * e ) * Math.Sin( anomaly )) );
+        if ( body.PhysicalAxis == 0 ) return point;
+        float radius = point.Length( );
+        return point * (Axis( radius ) / radius);
+    }
+
     // Heliocentric distance in board radii for a distance in AU, and back.
     internal static float Axis( float au ) => Scale.EarthOrbit * MathF.Pow( au, Scale.DistanceExponent );
     internal static float AuOf( float axis ) => MathF.Pow( axis / Scale.EarthOrbit, 1 / Scale.DistanceExponent );
     internal static float EdgeAxis => Axis( Scale.SystemEdgeAu );
+
+    // How far a planet's moon system reaches, in board radii: past its outermost moon's apoapsis with a little room.
+    internal static float SystemReach( int planet ) => _reach[planet];
+    private static readonly float[] _reach = BuildReach( );
+    private static float[] BuildReach( ) {
+        var reach = new float[Catalog.Length];
+        for ( int i = 1; i < Catalog.Length; ++i ) {
+            ref readonly var body = ref Catalog[i];
+            if ( body.Parent == 0 ) reach[i] = MathF.Max( reach[i], body.Radius * 4 + .3f );
+            else reach[body.Parent] = MathF.Max( reach[body.Parent], body.Axis * (1 + body.Eccentricity) + .4f );
+        }
+        return reach;
+    }
 
     internal static float HeliocentricAxis( int body ) {
         while ( Catalog[body].Parent > 0 ) body = Catalog[body].Parent;

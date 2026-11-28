@@ -83,7 +83,7 @@ internal sealed partial class FleetSimulation {
         float periapsis = OrbitRadius( body, unit.IsShip ? 1 : ShipCount( unit.Squad ) );
         var pass = new HyperbolicPass( GravityParameter( body ), periapsis, Math.Clamp( flight.Cruise * .31f, 5, 11 ) );
         int halfPass = (int)Math.Ceiling( 2 * periapsis / pass.ExcessSpeed / StepSeconds );
-        float distance = Vector2.Distance( from, _bodies[body].Center );
+        float distance = PacedDistance( from, _bodies[body].Center, Vector2.Distance( from, _bodies[body].Center ) );
         int initialApproach = (int)Math.Ceiling( (9 + distance / flight.Cruise) / StepSeconds );
         Order best = default;
         float bestCost = float.PositiveInfinity;
@@ -99,8 +99,8 @@ internal sealed partial class FleetSimulation {
                 var encounter = new Encounter( this, body, middle, pass, radial, tangent );
                 var incoming = encounter.State( entry );
                 float seconds = approachTicks * (float)StepSeconds;
-                var approach = new Transfer( Tick, entry, from, incoming.Position, velocity * seconds,
-                    incoming.Velocity * seconds, AvoidBody( from, incoming.Position, Tick + approachTicks / 2 ) );
+                var approach = new Transfer( Tick, entry, from, incoming.Position, velocity * seconds, incoming.Velocity * seconds, default );
+                approach = approach with { Bend = AvoidBody( approach ) };
                 float ratio = approach.PeakAcceleration() / flight.Acceleration;
                 if ( ratio > 1.04f ) {
                     approachTicks = (int)MathF.Ceiling( approachTicks * MathF.Sqrt( ratio ) * 1.04f );

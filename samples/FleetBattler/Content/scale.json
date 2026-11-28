@@ -2,7 +2,7 @@
   "version": 1,
   "about": "Solar system scale. Planet distances follow real orbits; bodies and moon orbits stay enlarged so they read on screen. A content pack can override any row by id.",
   "scale": [
-    { "id": "earth-orbit", "boardRadii": 3.4, "note": "Earth's orbital radius in board radii. Every planet's distance scales from this one value, so the home area keeps its size." },
+    { "id": "earth-orbit", "boardRadii": 68, "note": "Earth's orbital radius in board radii. Every planet's distance scales from this one value. 68 puts Earth about 440 of its own drawn radii from the Sun, so the inner system reads as open space. Travel times don't change with it: transfers are paced as if this were 3.4." },
     { "id": "distance-exponent", "factor": 1, "note": "1 keeps true proportions: Neptune sits 30 times as far out as Earth. Lower values pull the outer system in; 0.5 puts Neptune at about 5.5 times." },
     { "id": "body-size", "factor": 3, "note": "Multiplier on bodies.json radii. True sizes would vanish at system scale, so bodies stay enlarged; 3 makes Vesta about six scouts across and Earth about seventeen corvettes." },
     { "id": "moon-distance", "factor": 3, "note": "Multiplier on bodies.json moon distances. Keep it at body-size or above, or moons sink into their enlarged planets." },

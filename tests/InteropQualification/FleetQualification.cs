@@ -933,11 +933,16 @@ internal static class FleetQualification {
         Require( charted, "the navigable chart reaches past every aphelion, the comet's included" );
         Require( !fleet.RequiresDrive( 2 ) && !fleet.RequiresDrive( 7 ) && fleet.RequiresDrive( 8 ) && fleet.RequiresDrive( 10 ),
             "Jupiter is in reach of first hulls while Saturn and beyond need the drive" );
-        float near = (SolarCatalog.Get( 7 ).Axis - earth) * fleet.BoardRadius * .5f, far = (neptune - earth) * fleet.BoardRadius;
-        float mid = (jupiter - earth) * fleet.BoardRadius;
+        float pace = fleet.PaceRatio;
+        float near = (SolarCatalog.Get( 7 ).Axis - earth) * fleet.BoardRadius * .5f * pace, far = (neptune - earth) * fleet.BoardRadius * pace;
+        float mid = (jupiter - earth) * fleet.BoardRadius * pace;
         Require( fleet.TravelDistance( near ) == near && fleet.TravelDistance( far ) / fleet.TravelDistance( mid ) < far / mid * .6f &&
             fleet.TravelDistance( far ) > fleet.TravelDistance( mid ),
             "short hops keep real distance while long trips grow with its square root" );
+        Vector2 home = fleet.Bodies[FleetSimulation.Homeworld].Center, moon = fleet.Bodies[3].Center, mars = fleet.Bodies[7].Center;
+        Require( MathF.Abs( pace - MathF.Min( 1, SolarCatalog.PacingEarthOrbit / scale.EarthOrbit ) ) < 1e-6f &&
+            fleet.PacedDistance( home, moon, 100 ) == 100 && MathF.Abs( fleet.PacedDistance( home, mars, 100 ) - 100 * pace ) < 1e-3f,
+            "a wider earth-orbit spreads the planets without slowing interplanetary trips, and moon hops keep their drawn distance" );
         using var valid = FleetContent.Read( "scale", "scale" );
         bool Rejects( string json ) {
             try { using var doc = JsonDocument.Parse( json ); SolarScale.Parse( doc.RootElement ); return false; }
@@ -952,6 +957,28 @@ internal static class FleetQualification {
         Require( SolarScale.Parse( valid.RootElement ) == scale && !Rejects( With( "body-size", "factor", 2 ) ) &&
             Rejects( "{\"scale\":[]}" ) && Rejects( With( "unpowered-reach", "au", 60 ) ) && Rejects( With( "distance-exponent", "factor", 3 ) ),
             "scale.json rejects missing rows, out-of-range values, and a drive-free reach beyond the chart" );
+        // A route straight across the Sun bends around it instead of flying through.
+        var crossing = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center;
+        int mover = -1;
+        for ( int squad = 0; squad < crossing.SquadCount && mover < 0; ++squad )
+            if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward * .9f ) ) mover = squad;
+        Span<Vector2> route = stackalloc Vector2[129];
+        float closest = float.PositiveInfinity;
+        if ( mover >= 0 && crossing.CopyRoute( new FleetSelection( mover ), route, out _ ) )
+            foreach ( var point in route ) closest = MathF.Min( closest, point.Length( ) );
+        Require( mover >= 0 && closest > crossing.Bodies[0].Radius * 1.15f && closest < sunward.Length( ) * .5f,
+            "a transfer across the Sun curves around it with clearance instead of passing through" );
+        var camera = CameraLimits.Current;
+        bool RejectsCamera( string json ) {
+            try { using var doc = JsonDocument.Parse( json ); CameraLimits.Parse( doc.RootElement ); return false; }
+            catch ( InvalidDataException ) { return true; }
+        }
+        const string Inverted = "{\"camera\":[{\"id\":\"tilt-min\",\"degrees\":60},{\"id\":\"tilt-max\",\"degrees\":30}," +
+            "{\"id\":\"tilt-default\",\"degrees\":45},{\"id\":\"tilt-speed\",\"degreesPerPixel\":0.3}]}";
+        Require( camera.TiltMin < 5 * MathF.PI / 180 && camera.TiltMax > 85 * MathF.PI / 180 && camera.TiltMax < MathF.PI / 2 &&
+            camera.TiltDefault > camera.TiltMin && camera.TiltDefault < camera.TiltMax && RejectsCamera( Inverted ) && RejectsCamera( "{\"camera\":[]}" ),
+            "camera.json tilts from nearly edge-on to nearly straight down and rejects inverted or missing limits" );
     }
 
     private static void VerifySolarPresentation( ) {
@@ -1061,7 +1088,8 @@ internal static class FleetQualification {
         Span<BodyPose> oneYear = stackalloc BodyPose[CelestialSystem.BodyCount];
         SolarCatalog.Evaluate( 0, 100, atEpoch );
         SolarCatalog.Evaluate( SolarCatalog.EarthYearTicks, 100, oneYear );
-        Require( Vector2.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f &&
+        // The same relative tolerance at any earth-orbit: about three millionths of the orbit's radius.
+        Require( Vector2.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
             FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2184, 12, 31 ),
             "Earth completes one orbit in one displayed sidereal year" );
 

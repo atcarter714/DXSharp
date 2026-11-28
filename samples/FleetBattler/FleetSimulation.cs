@@ -50,7 +50,7 @@ internal sealed partial class FleetSimulation {
     private const float Pitch = 3.9f, MaxSpeed = 36, ApproachGain = 1.8f, Response = 0.09f;
     private const float AvoidRadius = 2.55f, TurnStep = 5.3f * (float)StepSeconds;
     internal const float OrbitalTurnStep = 2.8f * (float)StepSeconds;
-    private readonly Dictionary<int, int> _grid;
+    private readonly Dictionary<long, int> _grid;
     private readonly int[] _next, _squadOfShip;
     private readonly int _gridSide;
     private readonly Order[] _shipOrders;
@@ -373,7 +373,7 @@ internal sealed partial class FleetSimulation {
         for ( int ship = Count - 1; ship >= 0; --ship ) {
             if ( !Alive( ship ) ) continue;
             var cell = Cell( _positions[ship] );
-            int index = cell.Y * _gridSide + cell.X;
+            long index = (long)cell.Y * _gridSide + cell.X;
             _next[ship] = _grid.GetValueOrDefault( index, -1 );
             _grid[index] = ship;
         }
@@ -502,7 +502,7 @@ internal sealed partial class FleetSimulation {
         var steering = Vector2.Zero;
         for ( int y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
             for ( int x = cell.X - 1; x <= cell.X + 1; ++x ) {
-                int other = _grid.GetValueOrDefault( y * _gridSide + x, -1 );
+                int other = _grid.GetValueOrDefault( (long)y * _gridSide + x, -1 );
                 // Bound work even when a stress scenario piles many units into one cell.
                 for ( int visited = 0; other >= 0 && visited < 6; ++visited, other = _next[other] ) {
                     if ( other == ship || !Alive( other ) ) continue;

@@ -5,7 +5,7 @@ The Frontier scenario opens at Earth with one science scout, two constructors, 5
 | Control | Action |
 | --- | --- |
 | Click or drag a box | Select Sol ships. Double-click a ship to select its command group |
-| Fleet outliner | Select a group. Double-click to follow it with the camera; a unit parked in orbit keeps its body centered. Scroll the wheel over the list or click the scrollbar track to see further groups |
+| Fleet outliner | Select a group. Double-click to follow it with the camera. A unit parked in orbit is framed with its whole orbit in view and its body held steady; zoom in past the orbit and the camera follows the unit itself. Scroll the wheel over the list or click the scrollbar track to see further groups |
 | Shift / Ctrl | Add to or toggle the selection. Ctrl+A selects all living Sol ships |
 | Merge / Split or J / Shift+J | Merge selected combat groups or split selected squadrons into independent groups |
 | Right-click | Plot a transfer, attack a hostile contact, or open a body's order menu |
@@ -18,7 +18,7 @@ The Frontier scenario opens at Earth with one science scout, two constructors, 5
 | Tab / Escape / F4 | Open Colony, close the top panel, or open the dispatch log |
 | Space / − / + | Pause or resume, slow down, or speed up. Both maps offer 0.125× through 32× |
 | Scroll / middle-drag / arrow keys | Zoom around the locked body or the pointer. Middle-drag, WASD and arrows pan and release the camera lock |
-| Shift + middle-drag / Home / End / F | Tilt and rotate, reset to Earth, frame the whole system, or follow the inspected body or selected unit. Double-click also follows a body |
+| Shift + middle-drag / Home / End / F | Tilt from nearly edge-on to nearly straight down (limits in [camera.json](Content/camera.json)) and rotate all the way round, reset to Earth, frame the whole system, or follow the inspected body or selected unit. Double-click also follows a body |
 | System navigator | The bottom-center panel names the focused body, or the planet nearest the camera's distance from the Sun, with its distance in AU. Click the arrows to step inward or outward, and the center to frame that body and its moons |
 | G / F11 / M | Galaxy map / fullscreen / mute |
 
@@ -63,6 +63,7 @@ The installed sample loads the versioned JSON files in `Content` at startup. Edi
 | [modules.json](Content/modules.json) | Slot variants, power, stats, cost, and technology requirements |
 | [structures.json](Content/structures.json) | Surface or orbital placement, costs, build times, outputs, and upgrade requirements |
 | [pacing.json](Content/pacing.json) | Campaign tempo: the Sol to Proxima crossing, research that shortens interstellar trips, and how long surveys, construction, hulls, research, economy cycles, colonies and raids take in game days |
+| [camera.json](Content/camera.json) | Camera tilt limits, starting tilt and drag speed |
 | [scale.json](Content/scale.json) | Solar system scale: Earth's map distance, how true the outer distances are, body, moon and ship display size, how travel time grows on long trips, reach before the drive upgrade, chart edge, closest zoom, and the smallest on-screen body |
 | [ship-names.json](Content/ship-names.json) | Name pools per hull role |
 
@@ -164,7 +165,8 @@ Pass the same arguments with `--validate-content` for a headless catalog and hul
 | factions.json | factions | Set campaign faction names, HDR tint and hostile relationships. Hostility is reciprocal. |
 | quotes.json | quotes | Loading screen text and credit. |
 | pacing.json | pacing | Override a row by ID. Durations are `days` of game time (also real seconds at 1×); multipliers are `factor`. `proxima-crossing` is the Sol to Proxima trip with fusion; other routes scale by chart distance above `crossing-overhead`. Add `transit.<research ID>` rows to make a project shorten interstellar trips and `build.<structure>` rows to fix one structure's build time. |
-| scale.json | scale | Override a row by ID. `earth-orbit` sets Earth's distance in board radii and every planet scales from it. `distance-exponent` 1 keeps true proportions (Neptune about 30 times Earth's distance); lower values pull the outer system in. `body-size` and `moon-distance` multiply bodies.json for drawing; construction slots still follow the bodies.json radius. `ship-size` multiplies every hull's drawn size in Sol without changing tactical distances. Trips longer than `travel-sqrt-beyond` AU grow with the square root of distance. `unpowered-reach` is the AU reach before the drive upgrade, times each hull's range, and must sit inside `system-edge`. |
+| camera.json | camera | Override a row by ID. Tilts are degrees above the orbital plane, from 1 to 89.5, with `tilt-min` at or below `tilt-default` and `tilt-default` at or below `tilt-max`. |
+| scale.json | scale | Override a row by ID. `earth-orbit` sets Earth's distance in board radii and every planet scales from it; interplanetary travel times stay as if it were 3.4, while hops inside one planet's moon system keep their drawn distance. Long-range chases get the same time compression and ease back to true speed near the contact. `distance-exponent` 1 keeps true proportions (Neptune about 30 times Earth's distance); lower values pull the outer system in. `body-size` and `moon-distance` multiply bodies.json for drawing; construction slots still follow the bodies.json radius. `ship-size` multiplies every hull's drawn size in Sol without changing tactical distances. Trips longer than `travel-sqrt-beyond` AU grow with the square root of distance. `unpowered-reach` is the AU reach before the drive upgrade, times each hull's range, and must sit inside `system-edge`. |
 
 In Houdini, build in metres, Y up, bow along negative Z, with the center of rotation at the origin. Export triangle meshes with normals, UV0 and base-color materials. Keep each variant in its own GLB or bundle every glTF sidecar. Use flatten=true to apply node transforms. Inspect AssayTender and SpindleCarrier for instanced components, radiator clearance and paired nozzles. Socket distances in the manifest are tactical units after model scale and before the hull role's instance scale. Coast and ballistic flyby phases cut main thrust. For new gameplay roles extend HullRole, blueprint mapping, hull definitions, names and model records. For an additional solar body append a bodies.json record after its parent, update BodyCount and review survey bit masks and shader body limits. Body periods are in campaign days. Sol distances follow scale.json, true proportions by default, while bodies and moon orbits stay enlarged.
 

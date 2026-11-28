@@ -103,15 +103,19 @@ internal sealed partial class FleetSimulation {
         const float dt = (float)StepSeconds;
         var displacement = destination - _positions[ship];
         float distance = displacement.Length();
+        // A chase across interplanetary space gets the same time compression as a paced transfer (see PaceRatio), easing
+        // back to true speed and thrust within a couple of board radii of the contact, where the fight happens.
+        float pace = Solar ? Math.Clamp( distance / (2 * BoardRadius), 1, 1 / PaceRatio ) : 1;
+        float cruise = flight.Cruise * pace;
         // Match the contact's velocity at stand-off. The closing speed falls with remaining braking distance.
-        float acceleration = flight.Acceleration * .42f;
-        float speed = MathF.Min( flight.Cruise * .72f, MathF.Sqrt( 2 * acceleration * distance ) );
+        float acceleration = flight.Acceleration * .42f * pace;
+        float speed = MathF.Min( cruise * .72f, MathF.Sqrt( 2 * acceleration * distance ) );
         var closing = distance > .05f ? displacement * (speed / distance) : Vector2.Zero;
         _velocities[ship] += GravityAt( _positions[ship] ) * dt;
         // Two ships intercepting each other would otherwise keep matching each other's velocity and race off the chart.
         var wanted = _velocities[target] + closing;
         float wantedSpeed = wanted.Length();
-        if ( wantedSpeed > flight.Cruise ) wanted *= flight.Cruise / wantedSpeed;
+        if ( wantedSpeed > cruise ) wanted *= cruise / wantedSpeed;
         var relative = wanted - _velocities[ship];
         float correction = relative.Length();
         if ( correction < .03f ) {
@@ -247,7 +251,7 @@ internal sealed partial class FleetSimulation {
         int target = -1;
         for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( _gridSide - 2, cell.Y + reach ); ++y ) {
             for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( _gridSide - 2, cell.X + reach ); ++x ) {
-                int other = _grid.GetValueOrDefault( y * _gridSide + x, -1 );
+                int other = _grid.GetValueOrDefault( (long)y * _gridSide + x, -1 );
                 for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = _next[other] ) {
                     if ( !IsHostile( side, SideOf( other ) ) || combatOnly && !IsWarship( Role( SquadronOf( other ) ) ) ) continue;
                     float d = Vector2.DistanceSquared( origin, _positions[other] );

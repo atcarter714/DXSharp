@@ -184,16 +184,7 @@ internal static class BattleDraw {
         var tracks = new Vector2[(SolarTrackCapacity / OrbitSegments) * (OrbitSegments + 1)];
         int next = 0;
         for ( int body = CelestialSystem.FrontierBodyCount; body < CelestialSystem.BodyCount; ++body ) {
-            ref readonly var world = ref SolarCatalog.Get( body );
-            float minor = world.Axis * MathF.Sqrt( 1 - world.Eccentricity * world.Eccentricity );
-            for ( int i = 0; i <= OrbitSegments; ++i ) {
-                if ( world.PhysicalAxis > 0 ) {
-                    tracks[next++] = SolarCatalog.TrackOffset( body, (double)i / OrbitSegments );
-                    continue;
-                }
-                var (sin, cos) = MathF.SinCos( i * MathF.Tau / OrbitSegments );
-                tracks[next++] = new( world.Axis * (cos - world.Eccentricity), minor * sin );
-            }
+            for ( int i = 0; i <= OrbitSegments; ++i ) tracks[next++] = SolarCatalog.TrackPoint( body, (double)i / OrbitSegments );
         }
         var belt = ComputeTraffic.Belt( solar: true );
         Ring( belt.Inner );
