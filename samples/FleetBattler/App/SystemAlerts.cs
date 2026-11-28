@@ -1,0 +1,133 @@
+namespace FleetBattler;
+
+// Watches the system on screen for things the player should hear about: shots, surveys, launches, finished sites,
+// dispatches and raids. Each frame it compares the simulation's counters with the last values it reported and turns
+// the difference into notices and sound cues. Entering a system starts its counters from that system's state.
+internal sealed class SystemAlerts {
+    private readonly PlayerState _player;
+    private readonly IAudioCues _cues;
+    private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
+    private int _sitesHeard, _buildsHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
+    private int _piracySeen, _coloniesSeen;
+    private string? _hostileAlert;
+    private long _hostileAlertUntil;
+
+    internal SystemAlerts( PlayerState player, IAudioCues cues ) {
+        _player = player;
+        _cues = cues;
+        _dispatchesSeen = player.Home.DispatchCount;
+    }
+
+    // Dispatches already reported for the system on screen.
+    internal int DispatchesSeen => _dispatchesSeen;
+
+    // The hostile banner to show at this time, if one is still up.
+    internal string? Banner( long now ) => now < _hostileAlertUntil ? _hostileAlert : null;
+
+    internal void Reset( FleetSimulation fleet ) {
+        _launchesSeen = fleet.ShipsLaunched;
+        _raidersSeen = fleet.ActiveRaids;
+        _servicesSeen = fleet.CompletedServices;
+        _scansHeard = fleet.StartedScans;
+        _piracySeen = fleet.PiracyCycles;
+        _coloniesSeen = fleet.ColoniesFounded;
+        _dispatchesSeen = fleet.DispatchCount;
+        _hostileAlert = null;
+        _shotsHeard = fleet.ShotsFired;
+        _lossesHeard = fleet.ShipsLost;
+        _nextCue = 0;
+        _previousOwner = fleet.Owner;
+        _surveysHeard = fleet.CompletedSurveys;
+        _sitesHeard = fleet.CompletedSites;
+        _buildsHeard = fleet.StartedConstruction;
+        _wingsHeard = fleet.WingsBuilt;
+        _yardState = fleet.YardRemaining;
+    }
+
+    internal void Update( ) {
+        var fleet = _player.Fleet;
+        if ( _previousOwner != fleet.Owner ) {
+            if ( fleet.Owner == 0 ) _cues.Cue( "capture" );
+            _previousOwner = fleet.Owner;
+        }
+
+        if ( fleet.Tick >= _nextCue && _shotsHeard != fleet.ShotsFired ) {
+            _cues.Cue( _lossesHeard != fleet.ShipsLost ? "burst" : "laser" );
+            _shotsHeard = fleet.ShotsFired;
+            _lossesHeard = fleet.ShipsLost;
+            _nextCue = fleet.Tick + 20;
+        }
+        if ( _scansHeard != fleet.StartedScans ) {
+            _scansHeard = fleet.StartedScans;
+            _cues.Cue( "scan" );
+        }
+        if ( _servicesSeen != fleet.CompletedServices ) {
+            _servicesSeen = fleet.CompletedServices;
+            _player.Notify( "SHIPYARD SERVICE COMPLETE" );
+            _cues.Cue( "launch" );
+        }
+        if ( _surveysHeard != fleet.CompletedSurveys ) {
+            _surveysHeard = fleet.CompletedSurveys;
+            _player.Notify( $"{_player.UnitName( fleet.LastSurveyUnit )} SURVEYED {fleet.BodyName( fleet.LastSurveyBody )}" );
+            _cues.Cue( "survey-complete" );
+        }
+        if ( _wingsHeard != fleet.WingsBuilt ) {
+            _wingsHeard = fleet.WingsBuilt;
+            _player.Notify( $"SQUAD {fleet.SquadCount:D2} LAUNCHED FROM YARD" );
+            _cues.Cue( "launch" );
+        } else if ( _yardState > 0 && fleet.YardRemaining == 0 ) {
+            _player.Notify( "ORBITAL SHIPYARD ONLINE" );
+            _cues.Cue( "launch" );
+        }
+        _yardState = fleet.YardRemaining;
+        if ( _buildsHeard != fleet.StartedConstruction ) {
+            _buildsHeard = fleet.StartedConstruction;
+            _player.Notify( $"CONSTRUCTOR ON SITE / ASSEMBLING {FleetHud.SiteName( fleet.LastStartedSite.Facility )}" );
+            _cues.Cue( "order" );
+        }
+        if ( _sitesHeard != fleet.CompletedSites ) {
+            _sitesHeard = fleet.CompletedSites;
+            var site = fleet.LastCompletedSite;
+            _player.Notify( $"{FleetHud.SiteName( site.Facility )} ONLINE / {fleet.BodyName( site.Body )}" );
+            _cues.Cue( "launch" );
+        }
+        if ( _launchesSeen != fleet.ShipsLaunched ) {
+            _launchesSeen = fleet.ShipsLaunched;
+            var launch = fleet.LastLaunch;
+            _player.Notify( $"{fleet.Hull( launch.Hull ).Name} LAUNCHED / {fleet.BodyName( launch.Body )}" );
+            _cues.Cue( "launch" );
+        }
+        if ( _dispatchesSeen < fleet.DispatchCount ) {
+            bool hostile = false;
+            while ( _dispatchesSeen < fleet.DispatchCount ) {
+                var received = fleet.Dispatch( _dispatchesSeen++ );
+                if ( received is not (FrontierEvent.Raid or FrontierEvent.Counterattack or FrontierEvent.Interdiction) ) continue;
+                hostile = true;
+                _hostileAlert = FleetHud.IncidentTitle( received );
+                _hostileAlertUntil = Environment.TickCount64 + 9_000;
+            }
+            _player.Dispatch = _dispatchesSeen - 1;
+            var incident = fleet.Dispatch( _player.Dispatch );
+            _player.Notify( FleetHud.IncidentTitle( incident ) );
+            _cues.Cue( hostile ? "hostile" : incident == FrontierEvent.MerchantOffer ? "dispatch" : "order" );
+        }
+        if ( fleet.ActiveRaids > _raidersSeen ) {
+            _raidersSeen = fleet.ActiveRaids;
+            if ( _raidersSeen > 3 ) {
+                _hostileAlert = $"{Factions.Name( FactionId.Raiders )} RETURN";
+                _hostileAlertUntil = Environment.TickCount64 + 9_000;
+                _cues.Cue( "hostile" );
+            }
+        }
+        if ( _piracySeen != fleet.PiracyCycles ) {
+            if ( _piracySeen == 0 || _piracySeen / 4 != fleet.PiracyCycles / 4 ) _cues.Cue( "piracy" );
+            _piracySeen = fleet.PiracyCycles;
+            _player.Notify( $"PIRATES INTERCEPTED CARGO / {fleet.BodyName( fleet.LastPiracyBody )}" );
+        }
+        if ( _coloniesSeen != fleet.ColoniesFounded ) {
+            _coloniesSeen = fleet.ColoniesFounded;
+            _player.Notify( $"COLONY FOUNDED / {fleet.BodyName( fleet.LastFoundedBody )}" );
+            _cues.Cue( "launch" );
+        }
+    }
+}

@@ -36,6 +36,7 @@ internal static class FleetQualification {
         VerifySolarScale( );
         VerifyWorkScheduler( );
         VerifySystemCamera( );
+        VerifyPlayerState( );
         VerifySystemNavigator( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
@@ -1406,6 +1407,65 @@ internal static class FleetQualification {
         Require( MathF.Abs( framed - Math.Clamp( orbit * 1.7f / fleet.BoardRadius, SystemCamera.ClosestZoom( fleet ), SystemCamera.OverviewZoom( fleet ) ) ) < 1e-5f &&
             heldBody && keptBody && fresh.FollowAnchor == -1 && fresh.Focus == SystemCamera.UnitPosition( fleet, scout, 1 ),
             "a parked unit is framed with its body, held on it inside the margin, and followed when zoomed in" );
+    }
+
+    private sealed class RecordedCues : IAudioCues {
+        internal readonly List<string> Names = [];
+        public void Cue( string name ) => Names.Add( name );
+    }
+
+    private static void VerifyPlayerState( ) {
+        var home = new FleetSimulation( 3, 37, frontier: true );
+        var cues = new RecordedCues( );
+        var player = new PlayerState( home, new FleetCampaign( home, 37 ), null, cues, galaxy: false );
+        Require( player.Fleet == home && player.Planet == FleetSimulation.Homeworld && player.Speed == FleetClock.DefaultSpeed &&
+            player.Selection.Count > 0 && player.Alerts.DispatchesSeen == home.DispatchCount,
+            "a frontier player starts at the homeworld with its first fleet selected" );
+        player.Alerts.Update( );
+        cues.Names.Clear( );
+
+        player.Notify( "ALPHA" );
+        player.Notify( "ALPHA" );
+        player.Notify( "BRAVO" );
+        Require( player.Notices[0].Text == "BRAVO" && player.Notices[1].Text == "ALPHA" && player.Notices[2].Text is null,
+            "notices drop an immediate repeat and push older ones down" );
+
+        player.SelectTab( CommandTab.Economy );
+        bool opened = player.CommandTab == CommandTab.Economy;
+        player.SelectTab( CommandTab.Economy );
+        Require( opened && player.CommandTab == CommandTab.Hidden, "choosing the open tab again closes it" );
+
+        int toggled = 0, entered = 0;
+        player.GalaxyToggled += ( ) => ++toggled;
+        player.SystemEntered += ( ) => ++entered;
+        player.Menu = new( Vector2.Zero, 3 );
+        player.ToggleGalaxy( );
+        Require( player.Galaxy && player.Menu is null && toggled == 1, "opening the galaxy chart closes the body menu and tells listeners" );
+        player.CommandTab = CommandTab.Research;
+        player.YardInspector = 3;
+        player.Enter( 0 );
+        Require( !player.Galaxy && player.CommandTab == CommandTab.Hidden && player.YardInspector == -1 && entered == 1 &&
+            player.Fleet == player.Campaign.System( 0 ), "entering a system closes the chart and panels and tells listeners" );
+
+        player.PlanetOrder( PlanetAction.Inspect, 3 );
+        bool inspected = player.Planet == 3 && !player.BuildCatalog;
+        player.PlanetOrder( PlanetAction.Close, 3 );
+        Require( inspected && player.Planet == -1, "inspecting and closing a body opens and clears its panel" );
+
+        const int target = 3;
+        player.PlanetOrder( PlanetAction.Survey, target );
+        var scout = home.Planet( target ).SurveyUnit;
+        Require( scout is not null && cues.Names.SequenceEqual( ["survey-assign"] ) && player.Notices[0].Text!.Contains( "SURVEYING" ),
+            "a survey order goes to the selected unit with a notice and a cue" );
+        int window = home.RouteTicks( scout!.Value ) + home.Planet( target ).SurveyRequired + 2;
+        for ( int i = 0; i < window && !home.Planet( target ).Surveyed; ++i ) home.Step( );
+        player.Alerts.Update( );
+        string surveyed = $"SURVEYED {home.BodyName( target )}";
+        Require( home.Planet( target ).Surveyed && player.Notices.Count( n => n.Text?.EndsWith( surveyed ) == true ) == 1 &&
+            cues.Names.Count( name => name == "survey-complete" ) == 1, "a finished survey is reported as one notice and one cue" );
+        int heard = cues.Names.Count;
+        player.Alerts.Update( );
+        Require( cues.Names.Count == heard, "a report is not repeated on the next frame" );
     }
 
     private static void Require( bool condition, string name ) {

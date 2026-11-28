@@ -1,0 +1,60 @@
+using System.Numerics;
+
+namespace FleetBattler;
+
+// What the last system frame put on screen: the viewport, the camera matrices, interpolation, and where bodies and
+// sites landed in pixels. Drawing writes it once a frame; input reads it to turn clicks into picks and world points.
+internal sealed class FrameView( int siteSlots ) {
+    internal Size Viewport;
+    internal Matrix4x4 ViewProjection, InverseViewProjection;
+    internal float Interpolation = 1;
+    internal readonly Vector4[] ScreenBodies = new Vector4[CelestialSystem.BodyCount];
+    internal readonly MapSite[] ScreenSites = new MapSite[siteSlots];
+    internal int SiteCount;
+    internal NavigatorView? Navigator;
+
+    // The point on the system plane under a pixel.
+    internal bool TryPick( Point pixel, out Vector2 point ) => TryPick( pixel, Viewport, InverseViewProjection, out point );
+
+    internal int PickSite( Vector2 pixel ) {
+        float best = MathF.Pow( MathF.Max( 11, Viewport.Height * 0.013f ), 2 );
+        int result = -1;
+        for ( int i = 0; i < SiteCount; ++i ) {
+            float distance = Vector2.DistanceSquared( pixel, ScreenSites[i].Pixel );
+            if ( distance >= best ) continue;
+            best = distance;
+            result = i;
+        }
+        return result;
+    }
+
+    internal int PickBody( FleetSimulation fleet, Point pixel ) {
+        int body = -1;
+        float closest = 1;
+        for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
+            var screen = ScreenBodies[i];
+            float radius = MathF.Max( 8, screen.Z );
+            float distance = Vector2.DistanceSquared( new( pixel.X, pixel.Y ), new( screen.X, screen.Y ) ) / (radius * radius);
+            if ( distance >= closest ) continue;
+            closest = distance;
+            body = i;
+        }
+        return body;
+    }
+
+    internal static bool TryPick( Point pixel, Size viewport, Matrix4x4 inverse, out Vector2 point ) {
+        point = default;
+        if ( viewport.Width <= 0 || viewport.Height <= 0 ||
+             pixel.X < 0 || pixel.Y < 0 || pixel.X >= viewport.Width || pixel.Y >= viewport.Height ) return false;
+        float x = 2 * (pixel.X + 0.5f) / viewport.Width - 1;
+        float y = 1 - 2 * (pixel.Y + 0.5f) / viewport.Height;
+        var near = Vector4.Transform( new Vector4( x, y, 0, 1 ), inverse );
+        var far = Vector4.Transform( new Vector4( x, y, 1, 1 ), inverse );
+        var from = new Vector3( near.X, near.Y, near.Z ) / near.W;
+        var direction = new Vector3( far.X, far.Y, far.Z ) / far.W - from;
+        if ( MathF.Abs( direction.Y ) < 0.00001f ) return false;
+        var hit = from - direction * (from.Y / direction.Y);
+        point = new( hit.X, hit.Z );
+        return float.IsFinite( point.X ) && float.IsFinite( point.Y );
+    }
+}

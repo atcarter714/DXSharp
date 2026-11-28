@@ -116,6 +116,11 @@ The sample is moving toward three layers: app and player state written as small 
 
 - `Engine/WorkScheduler.cs`: CPU batch jobs over index ranges. `InlineWorkScheduler` is the deterministic reference used by tests; the game hands every system a `ThreadPoolWorkScheduler`. A job writes only inside its own range, so both give identical results and the JIT and NativeAOT replay hashes still match.
 - `SystemCamera.cs`: the system view's camera (focus, follow, zoom, tilt, glide and the view and projection matrices), separate from window and input code so tests can drive it.
+- `App/PlayerState.cs`: one player's view of the campaign (system on screen, selection, open panels, briefings, notices, clock) and the commands that turn their choices into simulation orders. `App/SystemAlerts.cs` turns the simulation's counters into notices and sound cues. Neither touches windows, input or the GPU, so tests drive both.
+- `App/InputRouter.cs`: keyboard and mouse handling for the menus and the flight screen. It keeps only gesture state and calls `PlayerState`, `SystemCamera` and `GameFlow`.
+- `App/FrameView.cs`: what the last frame put on screen (viewport, matrices, body and site pixels), which input uses for picking.
+- `App/MenuScreen.cs`, `App/RenameDialogs.cs` and `App/FullscreenToggle.cs`: the title and pause menus, the rename editors and the fullscreen switch.
+- `Program.cs`: startup, GPU resources, frame drawing and the scripted qualification modes. Frame drawing and the state stack move out next.
 - `FleetSimulation` and its partial files: the authoritative simulation, already laid out as structure-of-arrays.
 
 ## Celestial textures
