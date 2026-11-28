@@ -56,7 +56,11 @@ internal sealed class PlayerState {
     // Raised after ToggleGalaxy, so input can drop a drag that started in the other view.
     internal event Action? GalaxyToggled;
 
+    // The scenario being played, or null for a skirmish.
+    internal FleetScenario? Scenario { get; private set; }
+
     internal PlayerState( FleetSimulation home, FleetCampaign campaign, FleetScenario? scenario, IAudioCues cues, bool galaxy ) {
+        Scenario = scenario;
         _cues = cues;
         Home = Fleet = home;
         Campaign = campaign;
@@ -74,6 +78,7 @@ internal sealed class PlayerState {
 
     // Starts a new campaign from the title menu.
     internal void Restart( FleetSimulation home, FleetCampaign campaign, FleetScenario? scenario ) {
+        Scenario = scenario;
         Home = home;
         Campaign = campaign;
         Array.Clear( Selections );

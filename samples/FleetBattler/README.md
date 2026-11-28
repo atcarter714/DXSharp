@@ -119,8 +119,12 @@ The sample is moving toward three layers: app and player state written as small 
 - `App/PlayerState.cs`: one player's view of the campaign (system on screen, selection, open panels, briefings, notices, clock) and the commands that turn their choices into simulation orders. `App/SystemAlerts.cs` turns the simulation's counters into notices and sound cues. Neither touches windows, input or the GPU, so tests drive both.
 - `App/InputRouter.cs`: keyboard and mouse handling for the menus and the flight screen. It keeps only gesture state and calls `PlayerState`, `SystemCamera` and `GameFlow`.
 - `App/FrameView.cs`: what the last frame put on screen (viewport, matrices, body and site pixels), which input uses for picking.
+- `App/AppHost.cs`: the top of every frame. It maps each `GameFlow` state to the `IAppScreen` that draws it (`MenuScreen`, `ArchiveScreen` or `FlightScreen`) and starts a campaign when the title menu reaches Loading. `GameFlow` keeps the transitions.
+- `App/FlightScreen.cs`: advances the clock, turns campaign events into briefings, raises alerts, then draws the galaxy chart or hands the frame to `App/SystemView.cs`, which draws the system in named passes (backdrop, stations, ships, effects, HUD, designer preview).
+- `App/SceneAssets.cs`: the pipelines, meshes, textures and per-frame upload buffers the screens borrow.
 - `App/MenuScreen.cs`, `App/RenameDialogs.cs` and `App/FullscreenToggle.cs`: the title and pause menus, the rename editors and the fullscreen switch.
-- `Program.cs`: startup, GPU resources, frame drawing and the scripted qualification modes. Frame drawing and the state stack move out next.
+- `App/WindowQualification.cs` and `App/CampaignQualification.cs`: the scripted `--audio-test`, `--menu-test`, `--resize-test` and `--view-test` runs.
+- `Program.cs`: startup, creating the GPU resources, and wiring the objects above together.
 - `FleetSimulation` and its partial files: the authoritative simulation, already laid out as structure-of-arrays.
 
 ## Celestial textures

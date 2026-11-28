@@ -1466,6 +1466,14 @@ internal static class FleetQualification {
         int heard = cues.Names.Count;
         player.Alerts.Update( );
         Require( cues.Names.Count == heard, "a report is not repeated on the next frame" );
+
+        var scenario = ScenarioCatalog.Load( "frontier" );
+        var next = new FleetSimulation( 3, 37, frontier: true );
+        next.StartScenario( scenario );
+        player.Restart( next, new FleetCampaign( next, 37 ), scenario );
+        Require( player.Scenario == scenario && player.Home == next && player.Fleet == player.Campaign.System( 0 ) &&
+            player.PendingStories.Count == scenario.Events.Length && player.Notices[0].Text is null && !player.Paused,
+            "starting a new campaign records its scenario and clears the old campaign's notices" );
     }
 
     private static void Require( bool condition, string name ) {
