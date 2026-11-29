@@ -1276,8 +1276,8 @@ internal static class FleetQualification {
             "normalized orbital phase wraps across negative and positive cycles" );
     }
 
-    private static (ulong BeforeOrder, ulong AfterOrder) Replay( uint seed, float orderDelta ) {
-        var fleet = new FleetSimulation( 1025, seed );
+    private static (ulong BeforeOrder, ulong AfterOrder) Replay( uint seed, float orderDelta, IWorkScheduler? scheduler = null ) {
+        var fleet = new FleetSimulation( 1025, seed ) { Scheduler = scheduler ?? InlineWorkScheduler.Instance };
         fleet.Move( 1, new( 11, 20 ) );
         for ( int i = 0; i < 180; ++i ) fleet.Step( );
         ulong checkpoint = fleet.StateHash( );
@@ -1285,6 +1285,11 @@ internal static class FleetQualification {
         for ( int i = 0; i < 480; ++i ) fleet.Step( );
         Require( fleet.Tick == 660, "fixed tick count" );
         return (checkpoint, fleet.StateHash( ));
+    }
+
+    private sealed class FixedMotionField : IMotionField {
+        public Vector2 GravityAt( Vector2 position ) => -position * .001f;
+        public float InterceptPace( float distance ) => Math.Clamp( distance / 50, 1, 4 );
     }
 
     private readonly record struct SquareJob( int[] Output ) : IBatchJob {
@@ -1346,6 +1351,77 @@ internal static class FleetQualification {
         var reference = Route( InlineWorkScheduler.Instance );
         Require( reference[^1] != default && reference.AsSpan( ).SequenceEqual( Route( threaded ) ),
             "a system on the threaded scheduler plots the same route around the Sun as one run inline" );
+
+        // Ship motion runs in batches on the scheduler. Formation steering, coasts and combat intercepts must land on the
+        // same state bit for bit whether the batches run inline or across worker threads.
+        Require( Replay( 37, 0, threaded ) == Replay( 37, 0 ), "the fleet replay matches on the threaded scheduler" );
+        static ulong Skirmish( IWorkScheduler scheduler ) {
+            var fleet = new FleetSimulation( 1025, 37, battle: true ) { Scheduler = scheduler };
+            var selection = new CommandSelection( fleet.Capacity );
+            selection.All( fleet );
+            selection.Issue( fleet, fleet.Site, hostile: 600 );
+            for ( int i = 0; i < 900; ++i ) fleet.Step( );
+            Require( fleet.ShotsFired > 0, "the skirmish fixture fights" );
+            return fleet.StateHash( );
+        }
+        Require( Skirmish( threaded ) == Skirmish( InlineWorkScheduler.Instance ), "a skirmish matches on the threaded scheduler" );
+        static ulong Raid( IWorkScheduler scheduler ) {
+            const int body = 2;
+            var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true ) { Scheduler = scheduler };
+            Require( fleet.BeginSurvey( new( 0 ), body ), "raid fixture surveys a prospect" );
+            AdvanceSurvey( fleet, body, "raid fixture survey completes" );
+            Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "raid fixture opens a trade route" );
+            AdvanceUntil( fleet, () => fleet.PiracyCycles > 0, "raid fixture draws raiders", 9000 );
+            return fleet.StateHash( );
+        }
+        Require( Raid( threaded ) == Raid( InlineWorkScheduler.Instance ), "a frontier raid matches on the threaded scheduler" );
+
+        // The integrator alone, with every motion mode mixed through the same batches: steering with crowded separation,
+        // coasts and gravity intercepts. A fixed field stands in for the solar system.
+        static float[] Integrate( IWorkScheduler scheduler ) {
+            const int ships = 3000, squads = 3;
+            var store = new ShipStore( ships, refits: false );
+            var grid = new SpatialGrid( ships, 120, ShipMotionSystem.AvoidRadius );
+            var motion = new ShipMotionSystem( store, grid, new FixedMotionField( ), ships, squads );
+            for ( int ship = 0; ship < ships; ++ship ) {
+                store.Positions[ship] = new( (ship * 37 % 160 - 80) * .5f, (ship * 91 % 160 - 80) * .5f );
+                store.Velocities[ship] = new( ship % 7 - 3, ship % 5 - 2 );
+                store.Headings[ship] = Vector2.UnitX;
+                store.Hull[ship] = (byte)(ship % 11 == 0 ? 0 : 1);
+            }
+            for ( int tick = 0; tick < 40; ++tick ) {
+                grid.Clear( );
+                for ( int ship = ships - 1; ship >= 0; --ship )
+                    if ( store.Hull[ship] > 0 ) grid.Insert( ship, store.Positions[ship] );
+                motion.BeginPlanning( ships );
+                for ( int squad = 0; squad < squads; ++squad )
+                    motion.SetFlight( squad, new SquadFlight( .05f, 30 + squad, .09f, .088f, new FlightStats( 20 + squad, 40, 1, 100 ) ) );
+                for ( int ship = 0; ship < ships; ++ship ) {
+                    if ( store.Hull[ship] == 0 ) continue;
+                    store.PreviousPositions[ship] = store.Positions[ship];
+                    ref var plan = ref motion.Plan( ship );
+                    plan.Squad = ship % squads;
+                    plan.Mode = (MotionMode)(1 + ship % 3);
+                    plan.Goal = new( MathF.Cos( ship + tick * .1f ) * 30, MathF.Sin( ship ) * 30 );
+                    plan.Aim = Vector2.UnitY;
+                    plan.Drive = .5f;
+                    plan.ContactVelocity = new( 1, -1 );
+                }
+                motion.Run( scheduler );
+            }
+            var state = new float[ships * 7];
+            for ( int ship = 0; ship < ships; ++ship ) {
+                int at = ship * 7;
+                (state[at], state[at + 1]) = (store.Positions[ship].X, store.Positions[ship].Y);
+                (state[at + 2], state[at + 3]) = (store.Velocities[ship].X, store.Velocities[ship].Y);
+                (state[at + 4], state[at + 5]) = (store.Headings[ship].X, store.Headings[ship].Y);
+                state[at + 6] = store.Thrust[ship];
+            }
+            return state;
+        }
+        var integrated = Integrate( InlineWorkScheduler.Instance );
+        Require( integrated.AsSpan( ).SequenceEqual( Integrate( threaded ) ) && integrated[0] == -40 && integrated[2] == -3 && integrated[7] != -21.5f,
+            "steering, coasts and intercepts integrate to the same bits on the threaded scheduler, and dead ships stay put" );
     }
 
     private static void VerifySystemCamera( ) {
