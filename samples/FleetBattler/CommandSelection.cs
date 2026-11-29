@@ -101,18 +101,18 @@ internal sealed class CommandSelection {
         return result;
     }
 
-    internal bool Issue( FleetSimulation fleet, Vector2 destination, int orbit = -1, int hostile = -1, int flyby = -1 ) {
+    internal bool Issue( FleetSimulation fleet, WorldPoint destination, int orbit = -1, int hostile = -1, int flyby = -1 ) {
         if ( Count == 0 || fleet.Lost ) return false;
         bool issued = false;
         Span<int> selectedPerSquad = stackalloc int[fleet.SquadCount];
         selectedPerSquad.Clear( );
-        Vector2 centroid = default;
+        WorldSum sum = default;
         for ( int i = 0; i < fleet.Count; ++i ) {
             if ( !_ships[i] || !fleet.Alive( i ) ) continue;
             ++selectedPerSquad[fleet.SquadronOf( i )];
-            centroid += fleet.Positions[i];
+            sum.Add( fleet.Positions[i] );
         }
-        centroid /= Count;
+        var centroid = sum.Mean( Count );
         for ( int squad = 0; squad < selectedPerSquad.Length; ++squad ) {
             if ( selectedPerSquad[squad] == 0 || selectedPerSquad[squad] != fleet.ShipCount( squad ) ) continue;
             Order( new( squad ), fleet.Center( squad ) );
@@ -126,7 +126,7 @@ internal sealed class CommandSelection {
 
         return issued;
 
-        void Order( FleetSelection selection, Vector2 center ) {
+        void Order( FleetSelection selection, WorldPoint center ) {
             if ( hostile >= 0 ) { issued |= fleet.Attack( selection, hostile ); }
             else if ( flyby >= 0 ) issued |= fleet.FlyPast( selection, flyby );
             else if ( orbit >= 0 ) issued |= fleet.Orbit( selection, orbit );

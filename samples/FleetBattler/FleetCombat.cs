@@ -32,7 +32,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
         for ( int hostile = 0; hostile < Count; ++hostile ) {
             if ( !Alive( hostile ) || !IsHostile( (int)FactionId.Sol, SideOf( hostile ) ) ) continue;
             for ( int ship = 0; ship < Count; ++ship )
-                if ( Alive( ship ) && SideOf( ship ) == 0 && Vector2.DistanceSquared( _ships.Positions[ship], _ships.Positions[hostile] ) < contactRadius * contactRadius )
+                if ( Alive( ship ) && SideOf( ship ) == 0 && WorldPoint.DistanceSquared( _ships.Positions[ship], _ships.Positions[hostile] ) < contactRadius * contactRadius )
                     return true;
         }
         return false;
@@ -56,14 +56,14 @@ internal sealed partial class FleetSimulation : ICombatRules {
         return true;
     }
 
-    private Vector2 InterceptPoint( Vector2 from, Vector2 target, Vector2 velocity, float speed, float standOff ) {
-        float seconds = Math.Clamp( (Vector2.Distance( from, target ) - standOff) / speed, 0, 1.5f );
+    private WorldPoint InterceptPoint( WorldPoint from, WorldPoint target, Vector2 velocity, float speed, float standOff ) {
+        float seconds = Math.Clamp( (WorldPoint.Distance( from, target ) - standOff) / speed, 0, 1.5f );
         var forecast = target + velocity * seconds;
         var delta = forecast - from;
         return delta.LengthSquared( ) > standOff * standOff ? forecast - Vector2.Normalize( delta ) * standOff : from;
     }
 
-    private Vector2 Chase( ref Order order, Vector2 from, int squad, out Vector2 facing ) {
+    private WorldPoint Chase( ref Order order, WorldPoint from, int squad, out Vector2 facing ) {
         int faction = _squads[squad].Faction;
         int target = order.Enemy - 1;
         if ( !Alive( target ) || !IsHostile( faction, SideOf( target ) ) ) {
@@ -103,7 +103,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
             float nearest = MathF.Pow( SiteRadius + 20, 2 );
             for ( int enemy = 0; enemy < Count; ++enemy ) {
                 if ( !Alive( enemy ) || SideOf( enemy ) != 0 ) continue;
-                float threat = Vector2.DistanceSquared( _ships.Positions[enemy], Site );
+                float threat = WorldPoint.DistanceSquared( _ships.Positions[enemy], Site );
                 if ( threat >= nearest ) continue;
                 nearest = threat;
                 target = enemy;
@@ -159,7 +159,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
         for ( int i = 0; i < SquadCount; ++i ) ClearTarget( ref _squads[i].Order, _squads[i].Center );
         for ( int ship = 0; ship < Count; ++ship ) ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
 
-        void ClearTarget( ref Order order, Vector2 position ) {
+        void ClearTarget( ref Order order, WorldPoint position ) {
             if ( (uint)(order.Enemy - 1 - first) >= (uint)count ) return;
             order.Enemy = 0;
             order.Target = position;
@@ -169,7 +169,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
     private int ClosestHostile( int ship, int side, float range, bool combatOnly = false ) =>
         _weapons.ClosestHostile( ship, side, range, combatOnly );
 
-    private void Emit( Vector2 from, Vector2 to, int faction, bool burst, EffectStyle effect = EffectStyle.Pulse ) =>
+    private void Emit( WorldPoint from, WorldPoint to, int faction, bool burst, EffectStyle effect = EffectStyle.Pulse ) =>
         _effects.Add( from, to, Tick, faction, burst, effect );
 
     internal int FillEffects( Span<BattleEffect> output ) => _effects.Fill( output, Tick );

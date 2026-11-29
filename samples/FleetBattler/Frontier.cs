@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
         _nextGrowth[Homeworld] = ColonyGrowthInterval;
         Ore = 50;
         Energy = 25;
-        Vector2 home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
+        WorldPoint home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
         Park( AddSquad( 1, 0, home, HullRole.Scout ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, 5 ), HullRole.Miner ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, -5 ), HullRole.Miner ), Homeworld );
@@ -120,13 +120,13 @@ internal sealed partial class FleetSimulation {
             float distance = 24 * 24;
             for ( int ship = 0; ship < Count; ++ship ) {
                 if ( !Alive( ship ) || SideOf( ship ) != 0 ) continue;
-                float d = Vector2.DistanceSquared( _ships.Positions[ship], Center( i ) );
+                float d = WorldPoint.DistanceSquared( _ships.Positions[ship], Center( i ) );
                 if ( d >= distance ) continue;
                 distance = d;
                 target = ship;
             }
             if ( target >= 0 ) Attack( new( i ), target );
-            else if ( _squads[i].Order.Enemy != 0 || Vector2.DistanceSquared( _squads[i].Order.Target, destination ) > 100 ) Move( i, destination );
+            else if ( _squads[i].Order.Enemy != 0 || WorldPoint.DistanceSquared( _squads[i].Order.Target, destination ) > 100 ) Move( i, destination );
         }
     }
 
@@ -144,7 +144,7 @@ internal sealed partial class FleetSimulation {
         return 0;
     }
 
-    private Vector2 FirstMinePosition( ) {
+    private WorldPoint FirstMinePosition( ) {
         int body = FirstMineBody( beyondHome: FrontierProgression );
         if ( body == 0 ) return _bodyStore.Poses[Homeworld].Center;
         var facility = Remaining( _sites[PlanetFacility.Mine][body] ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
@@ -156,7 +156,7 @@ internal sealed partial class FleetSimulation {
         var origin = target + new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 );
         var design = new ShipDesign( incident == FrontierEvent.Counterattack ? WeaponKind.Rail : WeaponKind.Pulse, false );
         int faction = (int)(incident == FrontierEvent.Counterattack ? FactionId.Rival : FactionId.Raiders);
-        int squad = AddSquad( count, faction, Vector2.Clamp( origin, new( -NavigationRadius + 5 ), new( NavigationRadius - 5 ) ), design: design );
+        int squad = AddSquad( count, faction, origin.Clamp( NavigationRadius - 5 ), design: design );
         if ( faction == (int)FactionId.Raiders ) PlotPirateRaid( squad );
         else Move( squad, target );
         ++_raidsLaunched;

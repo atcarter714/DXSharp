@@ -44,12 +44,12 @@ internal sealed partial class FleetSimulation {
         return _ships.Hull[ship] < MaxHull( role ) || IsWarship( role ) && _ships.Armor[ship] < design.Armor;
     }
 
-    private int FindServiceYard( FleetSelection unit, Vector2 from ) {
+    private int FindServiceYard( FleetSelection unit, WorldPoint from ) {
         int result = -1;
         float distance = float.PositiveInfinity;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( YardAt( body ) != 0 || SiteIntegrity( body, PlanetFacility.Yard ) < 50 || !CanReach( unit, body ) ) continue;
-            float candidate = Vector2.DistanceSquared( from, YardAtPosition( body ) );
+            float candidate = WorldPoint.DistanceSquared( from, YardAtPosition( body ) );
             if ( candidate >= distance ) continue;
             result = body;
             distance = candidate;

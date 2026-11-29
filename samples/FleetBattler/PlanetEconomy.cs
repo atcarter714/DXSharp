@@ -37,10 +37,10 @@ internal sealed partial class FleetSimulation {
         }
     }
     internal int YardRemaining => YardBody is >= 0 and var body ? YardAt( body ) : -1;
-    internal Vector2 Shipyard => YardBody is >= 0 and var body ? YardPosition( body, Tick ) : default;
+    internal WorldPoint Shipyard => YardBody is >= 0 and var body ? YardPosition( body, Tick ) : default;
     internal int YardAt( int body ) => Remaining( _sites[PlanetFacility.Yard][body] );
     internal int DepotAt( int body ) => Remaining( _sites[PlanetFacility.Depot][body] );
-    internal Vector2 YardAtPosition( int body ) => YardPosition( body, Tick );
+    internal WorldPoint YardAtPosition( int body ) => YardPosition( body, Tick );
     internal int YardCount => _sites.OnlineCount( PlanetFacility.Yard, Tick );
     internal int DepotCount => _sites.OnlineCount( PlanetFacility.Depot, Tick );
     internal const int HabitatNavalCapacity = 4;
@@ -56,7 +56,7 @@ internal sealed partial class FleetSimulation {
     }
     internal int NavalReserved => Frontier ? _navalReserved : QueuedWings * WingSize;
 
-    private Vector2 YardPosition( int body, int tick ) =>
+    private WorldPoint YardPosition( int body, int tick ) =>
         SitePositionAt( body, PlanetFacility.Yard, tick, _bodyStore.Poses[body].Center );
     internal int QueuedWings { get; private set; }
     internal int WingRemaining => Remaining( _wingFinishTick );
@@ -251,7 +251,7 @@ internal sealed partial class FleetSimulation {
         var center = _bodyStore.Poses[body].Center;
         for ( int ship = first; ship < end; ++ship )
             if ( Alive( ship ) && (unit.IsShip || (!_ships.Orders[ship].Detached && !_ships.Orders[ship].Rejoining)) &&
-                 Vector2.DistanceSquared( _ships.Positions[ship], center ) <= radius * radius ) return true;
+                 WorldPoint.DistanceSquared( _ships.Positions[ship], center ) <= radius * radius ) return true;
         return false;
     }
 }

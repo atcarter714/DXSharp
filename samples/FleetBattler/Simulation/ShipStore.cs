@@ -7,7 +7,8 @@ namespace FleetBattler;
 // The store holds data only; the rules that change it live in the simulation's systems.
 internal sealed class ShipStore {
     // Motion. The previous columns hold last tick's values so frames can interpolate between ticks.
-    internal readonly Vector2[] Positions, PreviousPositions, Velocities, Headings, PreviousHeadings;
+    internal readonly WorldPoint[] Positions, PreviousPositions;
+    internal readonly Vector2[] Velocities, Headings, PreviousHeadings;
     // Each ship's slot in its squad's formation, relative to the squad anchor.
     internal readonly Vector2[] Offsets;
     internal readonly float[] Thrust;
@@ -25,8 +26,8 @@ internal sealed class ShipStore {
     internal readonly ShipDesign[] RefitDesigns;
 
     internal ShipStore( int capacity, bool refits ) {
-        Positions = new Vector2[capacity];
-        PreviousPositions = new Vector2[capacity];
+        Positions = new WorldPoint[capacity];
+        PreviousPositions = new WorldPoint[capacity];
         Velocities = new Vector2[capacity];
         Headings = new Vector2[capacity];
         PreviousHeadings = new Vector2[capacity];

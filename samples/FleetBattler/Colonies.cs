@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
             var order = EffectiveOrder( unit );
             if ( order.Settlement || order.Service != ServiceOrder.None || order.Enemy != 0 ) continue;
             if ( ship < selected.Length && selected[ship] ) return unit;
-            float distance = Vector2.DistanceSquared( _ships.Positions[ship], _bodyStore.Poses[body].Center );
+            float distance = WorldPoint.DistanceSquared( _ships.Positions[ship], _bodyStore.Poses[body].Center );
             if ( order.Body != body + 1 && distance > range * range || distance >= closest ) continue;
             closest = distance;
             nearby = unit;

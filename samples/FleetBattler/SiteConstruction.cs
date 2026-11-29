@@ -195,7 +195,7 @@ internal sealed partial class FleetSimulation {
         if ( order.Body == body + 1 && order.Construction == (int)facility + 1 ) order.Construction = 0;
     }
 
-    internal Vector2 SitePosition( int body, PlanetFacility facility, float interpolation ) =>
+    internal WorldPoint SitePosition( int body, PlanetFacility facility, float interpolation ) =>
         SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + interpolation ), VisualBody( body, interpolation ).Center );
 
     private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {
@@ -208,7 +208,7 @@ internal sealed partial class FleetSimulation {
         return new( OrbitRadius( body, 1 ) + 4, phase );
     }
 
-    private Vector2 SitePositionAt( int body, PlanetFacility facility, float tick, Vector2 center ) {
+    private WorldPoint SitePositionAt( int body, PlanetFacility facility, float tick, WorldPoint center ) {
         if ( Frontier && Facility( facility ).Layer == SiteLayer.Surface ) {
             float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
             var (surfaceY, surfaceX) = MathF.SinCos( offset + 0.003f * tick );

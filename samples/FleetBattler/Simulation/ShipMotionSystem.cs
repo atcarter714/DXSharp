@@ -20,7 +20,8 @@ internal enum MotionMode : byte {
 internal struct MotionPlan {
     internal MotionMode Mode;
     internal int Squad;
-    internal Vector2 Goal, Aim;
+    internal WorldPoint Goal;
+    internal Vector2 Aim;
     // Engine output the plan asks for on a coast (0 to 1).
     internal float Drive;
     // The contact's velocity when planning started, so an intercept never reads a velocity another thread is writing.
@@ -32,7 +33,7 @@ internal readonly record struct SquadFlight( float OrbitalTurn, float Speed, flo
 
 // What the integrator needs from the world without knowing about solar systems or bodies.
 internal interface IMotionField {
-    Vector2 GravityAt( Vector2 position );
+    Vector2 GravityAt( WorldPoint position );
     // Time compression for an intercept this far from its destination; 1 outside the Sun's system.
     float InterceptPace( float distance );
 }

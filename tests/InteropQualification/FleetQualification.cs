@@ -64,7 +64,7 @@ internal static class FleetQualification {
             Require( instance.Center == fleet.Positions[i] && MathF.Abs( instance.Heading.LengthSquared( ) - 1 ) < 1e-5f,
                 "instance data preserves position and a normalized heading" );
             if ( i < movedCount ) {
-                Require( MathF.Abs( Vector2.Distance( fleet.Positions[i], fleet.Positions[0] ) - Vector2.Distance( previous[i], previous[0] ) ) < 0.02f,
+                Require( MathF.Abs( WorldPoint.Distance( fleet.Positions[i], fleet.Positions[0] ) - WorldPoint.Distance( previous[i], previous[0] ) ) < 0.02f,
                     "the ordered squad preserves formation spacing" );
                 Require( instance.Tint.Z > instance.Tint.X && instance.Tint.W > 1.4f, "selected squad tint" );
             } else {
@@ -99,7 +99,7 @@ internal static class FleetQualification {
         fleet.FillInstances( shipData, selected );
         Require( shipData[0].Motion.X > 0.12f && shipData[1].Motion.X == 0 && shipData[0].Heading.Y > 0.12f,
             "individual steering turns and drives only the selected ship's thrusters" );
-        AdvanceUntil( fleet, () => Vector2.DistanceSquared( fleet.Positions[0], waypoint ) < 0.01f, "solo ship reaches its waypoint" );
+        AdvanceUntil( fleet, () => WorldPoint.DistanceSquared( fleet.Positions[0], waypoint ) < 0.01f, "solo ship reaches its waypoint" );
         Require( old.AsSpan( 1 ).SequenceEqual( fleet.Positions[1..] ), "remaining ships hold formation" );
 
         fleet.Orbit( selected, 1 );
@@ -111,14 +111,14 @@ internal static class FleetQualification {
         Require( fleet.Orbiting( selected ) && MathF.Abs( b.Length( ) - radius ) < 2.5f &&
             Vector2.Distance( a, b ) > 3, "ship tracks a moving body's orbit" );
         fleet.Rejoin( selected );
-        AdvanceUntil( fleet, () => Vector2.DistanceSquared( fleet.Positions[0], old[0] ) < 0.01f, "solo ship rejoins its slot" );
+        AdvanceUntil( fleet, () => WorldPoint.DistanceSquared( fleet.Positions[0], old[0] ) < 0.01f, "solo ship rejoins its slot" );
         Require( !fleet.Orbiting( selected ), "rejoin clears the orbit order" );
 
         var group = new FleetSelection( 0 );
         fleet.Orbit( group, 2 );
         for ( int i = 0; i < 600; ++i ) fleet.Step( );
         Require( fleet.Orbiting( group ) &&
-            MathF.Abs( Vector2.Distance( fleet.Center( group ), fleet.Bodies[2].Center ) - fleet.OrbitRadius( 2, fleet.ShipCount( 0 ) ) ) < 4,
+            MathF.Abs( WorldPoint.Distance( fleet.Center( group ), fleet.Bodies[2].Center ) - fleet.OrbitRadius( 2, fleet.ShipCount( 0 ) ) ) < 4,
             "squadron steers as a group around the ringed planet" );
     }
 
@@ -160,7 +160,7 @@ internal static class FleetQualification {
             if ( tick == 900 ) rival.Move( 1, rival.Site );
             if ( tick == 1_320 ) rival.Move( 3, rival.Site );
         }
-        Require( Vector2.DistanceSquared( rival.Center( 6 ), amberStart ) > 30 && rival.ShotsFired > 12 &&
+        Require( WorldPoint.DistanceSquared( rival.Center( 6 ), amberStart ) > 30 && rival.ShotsFired > 12 &&
             Enumerable.Range( 0, 36 ).Any( i => rival.Hull( i ) < FleetSimulation.HullCapacity ), "rival squad advances and lands damage" );
         Require( rival.Won && rival.WingsBuilt == FleetSimulation.WingGoal && rival.WeaponUpgrade && rival.ShipsLost > 0,
             "complete the default skirmish while developing a colony and fighting the rival" );
@@ -172,7 +172,7 @@ internal static class FleetQualification {
         var dimensions = new Vector2( 1_280, 800 );
         var matrix = Matrix4x4.CreateLookAt( new( 0, 145, 80 ), Vector3.Zero, Vector3.UnitY ) *
             Matrix4x4.CreateOrthographic( 250, 165, 0.1f, 380 );
-        var p = CommandSelection.Project( fleet.Positions[0], matrix, dimensions );
+        var p = CommandSelection.Project( fleet.Positions[0].ToVector2( ), matrix, dimensions );
         Require( CommandSelection.Hit( fleet, p, matrix, dimensions, 0 ) == 0, "point picking uses camera projection" );
         selection.Box( fleet, new( p.X - 2, p.Y - 2, p.X + 2, p.Y + 2 ), matrix, dimensions, SelectionMode.Replace );
         Require( selection.Count == 1 && selection.Primary == 0, "drag replaces selection" );
@@ -210,7 +210,7 @@ internal static class FleetQualification {
         Require( selection.SurveyUnit( fleet ) == new FleetSelection( 0, 0 ), "single ship is a survey unit" );
 
         fleet.Orbit( new( 2 ), body );
-        AdvanceUntil( fleet, () => Vector2.Distance( fleet.Center( 2 ), fleet.Bodies[body].Center ) < fleet.OrbitRadius( body, fleet.ShipCount( 2 ) ) + 2,
+        AdvanceUntil( fleet, () => WorldPoint.Distance( fleet.Center( 2 ), fleet.Bodies[body].Center ) < fleet.OrbitRadius( body, fleet.ShipCount( 2 ) ) + 2,
             "unassigned bystander arrives near the world" );
         Require( fleet.Planet( body ).Survey == 0, "orbiting alone earns no progress" );
 
@@ -338,7 +338,7 @@ internal static class FleetQualification {
 
         bool sawRaiders = false, sawRival = false, sawRailBypass = false, sawMovingIntercept = false;
         // Corvettes fly out to the mine and back to the yard, so the budget grows with that trip at true scale.
-        float trip = Vector2.Distance( fleet.VisualBody( home, 1 ).Center, fleet.VisualBody( prospect, 1 ).Center ) /
+        float trip = WorldPoint.Distance( fleet.VisualBody( home, 1 ).Center, fleet.VisualBody( prospect, 1 ).Center ) /
             (fleet.Flight( fleet.SquadronOf( corvette ) ).Cruise * (float)FleetSimulation.StepSeconds);
         int combatLimit = fleet.Tick + 10000 + 2 * (int)trip;
         while ( !fleet.Won && fleet.Tick < combatLimit ) {
@@ -469,7 +469,7 @@ internal static class FleetQualification {
         Require( fleet.RoutePhase( scout ) == NavigationPhase.Burn && fleet.CopyRoute( scout, route, out var endpoint ) &&
             route[0] == fleet.Center( scout ) && route[^1] == endpoint && fleet.Plan( scout ).Destination == endpoint,
             "displayed route and destination use the actual rendezvous calculation" );
-        Vector2 expected = fleet.Plan( scout ).Destination;
+        WorldPoint expected = fleet.Plan( scout ).Destination;
         var originalBelt = fleet.Bodies[belt].Center;
         bool sawCoast = false, sawBrake = false;
         Span<ShipInstance> visual = stackalloc ShipInstance[3];
@@ -490,11 +490,11 @@ internal static class FleetQualification {
             previousHeading = visual[0].Heading;
         }
         Require( sawCoast && sawBrake && fleet.RouteTicks( scout ) == 0 && fleet.RoutePhase( scout ) == NavigationPhase.Parked &&
-            Vector2.Distance( fleet.Center( scout ), expected ) < 0.01f && Vector2.DistanceSquared( fleet.Bodies[belt].Center, originalBelt ) > 1e-6f,
+            WorldPoint.Distance( fleet.Center( scout ), expected ) < 0.01f && WorldPoint.DistanceSquared( fleet.Bodies[belt].Center, originalBelt ) > 1e-6f,
             "burn, coast, brake and moving-body insertion match the forecast" );
-        float radius = Vector2.Distance( fleet.Center( scout ), fleet.Bodies[belt].Center );
+        float radius = WorldPoint.Distance( fleet.Center( scout ), fleet.Bodies[belt].Center );
         AdvanceUntil( fleet, () => fleet.HasDeposit( belt ), "survey completes from orbit" );
-        Require( fleet.DepositYield( belt ) == 20 && MathF.Abs( Vector2.Distance( fleet.Center( scout ), fleet.Bodies[belt].Center ) - radius ) < 0.01f &&
+        Require( fleet.DepositYield( belt ) == 20 && MathF.Abs( WorldPoint.Distance( fleet.Center( scout ), fleet.Bodies[belt].Center ) - radius ) < 0.01f &&
             fleet.Orbit( scout, FleetSimulation.Homeworld ), "scout remains in host-relative orbit and can plot a return" );
         Require( FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt ).Action == HudAction.Panel &&
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
@@ -547,7 +547,7 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site" );
         var site = fleet.SitePosition( moon, PlanetFacility.Skimmer, 1 );
         Require( fleet.SiteWorker( moon, PlanetFacility.Skimmer ) == miner &&
-            Vector2.Distance( site, fleet.Center( miner ) ) < 6 &&
+            WorldPoint.Distance( site, fleet.Center( miner ) ) < 6 &&
             fleet.CancelSite( moon, PlanetFacility.Skimmer ) && fleet.SiteWorker( moon, PlanetFacility.Skimmer ) is null &&
             fleet.Ore == originalOre && !fleet.CancelSite( moon, PlanetFacility.Skimmer ), "orbital extraction stays near its builder and can be canceled" );
         Require( fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "canceled extraction can be rebuilt" );
@@ -905,10 +905,10 @@ internal static class FleetQualification {
     private static void VerifySystemNavigator( ) {
         var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
         const int earth = FleetSimulation.Homeworld, moon = 3, mercury = 5, venus = 6, mars = 7, jupiter = 2, neptune = 10;
-        var atEarth = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( earth, 1 ).Center, 1 );
+        var atEarth = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( earth, 1 ).Center.ToVector2( ), 1 );
         Require( atEarth is { Current: earth, Previous: venus, Next: mars, Focused: false } && MathF.Abs( atEarth.DistanceAu - 1 ) < .05f,
             "the navigator names the major body nearest the camera's distance from the Sun, with its inner and outer neighbours" );
-        var star = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( 0, 1 ).Center, 1 );
+        var star = SystemNavigator.Resolve( fleet, -1, fleet.VisualBody( 0, 1 ).Center.ToVector2( ), 1 );
         var edge = SystemNavigator.Resolve( fleet, neptune, default, 1 );
         Require( star is { Current: 0, Previous: -1, Next: mercury } && edge is { Current: neptune, Next: -1, Focused: true },
             "the Sun has no inner neighbour and Neptune no outer one" );
@@ -944,7 +944,7 @@ internal static class FleetQualification {
         Require( fleet.TravelDistance( near ) == near && fleet.TravelDistance( far ) / fleet.TravelDistance( mid ) < far / mid * .6f &&
             fleet.TravelDistance( far ) > fleet.TravelDistance( mid ),
             "short hops keep real distance while long trips grow with its square root" );
-        Vector2 home = fleet.Bodies[FleetSimulation.Homeworld].Center, moon = fleet.Bodies[3].Center, mars = fleet.Bodies[7].Center;
+        WorldPoint home = fleet.Bodies[FleetSimulation.Homeworld].Center, moon = fleet.Bodies[3].Center, mars = fleet.Bodies[7].Center;
         Require( MathF.Abs( pace - MathF.Min( 1, SolarCatalog.PacingEarthOrbit / scale.EarthOrbit ) ) < 1e-6f &&
             fleet.PacedDistance( home, moon, 100 ) == 100 && MathF.Abs( fleet.PacedDistance( home, mars, 100 ) - 100 * pace ) < 1e-3f,
             "a wider earth-orbit spreads the planets without slowing interplanetary trips, and moon hops keep their drawn distance" );
@@ -964,7 +964,7 @@ internal static class FleetQualification {
             "scale.json rejects missing rows, out-of-range values, and a drive-free reach beyond the chart" );
         // A route straight across the Sun bends around it instead of flying through.
         var crossing = new FleetSimulation( 3, 37, battle: true, frontier: true );
-        var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center;
+        var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center.ToVector2( );
         int mover = -1;
         for ( int squad = 0; squad < crossing.SquadCount && mover < 0; ++squad )
             if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward * .9f ) ) mover = squad;
@@ -1059,7 +1059,7 @@ internal static class FleetQualification {
         var sol = new FleetSimulation( 3, 37, frontier: true );
         var campaign = new FleetCampaign( sol, 37 );
         var chart = campaign.System( proxima );
-        Vector2 unvisited = chart.Bodies[home].Center;
+        WorldPoint unvisited = chart.Bodies[home].Center;
         Require( sol.QueueShip( home, HullBlueprint.Scout ), "Earth can commission a fresh scout for the first crossing" );
         AdvanceUntil( sol, () => sol.ShipsLaunched == 1, "fresh scout launches" );
         int scout = sol.LastLaunch.Ship;
@@ -1094,7 +1094,7 @@ internal static class FleetQualification {
         SolarCatalog.Evaluate( 0, 100, atEpoch );
         SolarCatalog.Evaluate( SolarCatalog.EarthYearTicks, 100, oneYear );
         // The same relative tolerance at any earth-orbit: about three millionths of the orbit's radius.
-        Require( Vector2.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
+        Require( WorldPoint.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
             FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2184, 12, 31 ),
             "Earth completes one orbit in one displayed sidereal year" );
 
@@ -1241,7 +1241,7 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.WingsBuilt == 1, "first wing launches" );
         int firstWing = 12;
         Require( fleet.Count == 18 && fleet.ShipCount( firstWing ) == FleetSimulation.WingSize &&
-            Vector2.Distance( fleet.Center( firstWing ), fleet.Shipyard ) < 4.01f && fleet.QueuedWings == 1 &&
+            WorldPoint.Distance( fleet.Center( firstWing ), fleet.Shipyard ) < 4.01f && fleet.QueuedWings == 1 &&
             fleet.WingRemaining == FleetSimulation.ImprovedWingDuration && !fleet.Won, "wing launches from orbit before next job begins" );
 
         fleet.Move( 6, fleet.Site );
@@ -1288,7 +1288,7 @@ internal static class FleetQualification {
     }
 
     private sealed class FixedMotionField : IMotionField {
-        public Vector2 GravityAt( Vector2 position ) => -position * .001f;
+        public Vector2 GravityAt( WorldPoint position ) => -position.ToVector2( ) * .001f;
         public float InterceptPace( float distance ) => Math.Clamp( distance / 50, 1, 4 );
     }
 
@@ -1342,7 +1342,7 @@ internal static class FleetQualification {
             var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center;
             var route = new Vector2[129];
             for ( int squad = 0; squad < crossing.SquadCount; ++squad )
-                if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward * .9f ) ) {
+                if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward.ToVector2( ) * .9f ) ) {
                     crossing.CopyRoute( new FleetSelection( squad ), route, out _ );
                     break;
                 }
@@ -1428,7 +1428,7 @@ internal static class FleetQualification {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         var camera = new SystemCamera( fleet );
         var limits = CameraLimits.Current;
-        var home = fleet.Bodies[FleetSimulation.Homeworld].Center;
+        var home = fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( );
         Require( camera.TrackedBody == FleetSimulation.Homeworld && camera.Focus == home && camera.ViewFocus == home &&
             camera.Zoom == SystemCamera.DefaultZoom( fleet ) && camera.Tilt == limits.TiltDefault,
             "the solar camera starts on the homeworld at the default zoom and tilt" );
@@ -1467,7 +1467,7 @@ internal static class FleetQualification {
         var scout = new FleetSelection( 0 );
         if ( SystemCamera.ParkedBody( fleet, scout ) < 0 ) AdvanceUntil( fleet, () => SystemCamera.ParkedBody( fleet, scout ) >= 0, "the scout parks in orbit", 3000 );
         int parked = SystemCamera.ParkedBody( fleet, scout );
-        var body = fleet.VisualBody( parked, 1 ).Center;
+        var body = fleet.VisualBody( parked, 1 ).Center.ToVector2( );
         float orbit = Vector2.Distance( SystemCamera.UnitPosition( fleet, scout, 1 ), body );
         camera.TrackUnit( fleet, scout, 1 );
         float framed = camera.Zoom;

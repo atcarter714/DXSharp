@@ -23,13 +23,13 @@ internal static class SystemNavigator {
     }
 
     internal static float StarDistance( FleetSimulation fleet, int body, float interpolation ) =>
-        Vector2.Distance( fleet.VisualBody( body, interpolation ).Center, fleet.VisualBody( 0, interpolation ).Center );
+        WorldPoint.Distance( fleet.VisualBody( body, interpolation ).Center, fleet.VisualBody( 0, interpolation ).Center );
 
     internal static NavigatorView Resolve( FleetSimulation fleet, int focusBody, Vector2 focus, float interpolation ) {
         var star = fleet.VisualBody( 0, interpolation ).Center;
         bool focused = focusBody >= 0 && focusBody < fleet.Bodies.Length;
         int current = focused ? focusBody : -1;
-        float reference = focused ? StarDistance( fleet, Host( fleet, focusBody ), interpolation ) : Vector2.Distance( focus, star );
+        float reference = focused ? StarDistance( fleet, Host( fleet, focusBody ), interpolation ) : WorldPoint.Distance( focus, star );
         if ( !focused ) {
             float best = float.MaxValue;
             for ( int body = 0; body < fleet.Bodies.Length; ++body ) {

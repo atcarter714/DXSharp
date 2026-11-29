@@ -21,14 +21,14 @@ internal sealed class SpatialGrid {
     internal float CellSize { get; }
     internal int Side { get; }
 
-    internal (int X, int Y) Cell( Vector2 position ) =>
+    internal (int X, int Y) Cell( WorldPoint position ) =>
         (Math.Clamp( (int)((position.X + _offset) / CellSize ), 1, Side - 2 ),
          Math.Clamp( (int)((position.Y + _offset) / CellSize ), 1, Side - 2 ));
 
     internal void Clear( ) => _heads.Clear( );
 
     // Pushes an entry onto the front of its cell's list. Insert in descending order to read each cell ascending.
-    internal void Insert( int entry, Vector2 position ) {
+    internal void Insert( int entry, WorldPoint position ) {
         var cell = Cell( position );
         long index = (long)cell.Y * Side + cell.X;
         _next[entry] = _heads.GetValueOrDefault( index, -1 );

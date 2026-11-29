@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal readonly record struct BodyPose( Vector2 Center, float Radius );
+internal readonly record struct BodyPose( WorldPoint Center, float Radius );
 
 internal static class CelestialSystem {
     internal const int OuterBelt = 4, FrontierBodyCount = 5, BodyCount = 45;
