@@ -268,8 +268,8 @@ internal sealed class SystemView {
         var interpolation = scene.Interpolation;
         var viewProjection = scene.Camera.ViewProjection;
         MapHover hover = default;
-        if ( fleet.Frontier && _player.Menu is null && !_input.Gesturing && _input.Mouse is { } pointer &&
-             FleetHud.Hit( new( pointer.X, pointer.Y ), viewport.Width, viewport.Height, fleet, _player.Planet, commandTab: _player.CommandTab, yardInspector: _player.YardInspector, buildCatalog: _player.BuildCatalog, hasSelection: selection.Count != 0, dispatch: _player.Dispatch, researchBranch: _player.ResearchBranch, catalogLayer: _player.CatalogLayer, fleetScroll: _player.FleetScroll, briefing: _player.CurrentBriefing( ), shipDetails: _player.ShipDetails, yardPage: _player.YardPage ).Action == HudAction.None ) {
+        if ( fleet.Frontier && _player.Panels.Menu is null && !_input.Gesturing && _input.Mouse is { } pointer &&
+             FleetHud.Hit( new( pointer.X, pointer.Y ), viewport.Width, viewport.Height, fleet, _player.Planet, _player.Panels, selection.Count != 0, _player.CurrentBriefing( ) ).Action == HudAction.None ) {
             var pixel = new Vector2( pointer.X, pointer.Y );
             var dimensions = new Vector2( viewport.Width, viewport.Height );
             int ship = CommandSelection.Hit( fleet, pixel, viewProjection, dimensions, -1, interpolation );
@@ -306,27 +306,34 @@ internal sealed class SystemView {
                     viewProjection, new( viewport.Width, viewport.Height ) );
             }
         }
-        if ( _player.CommandTab == CommandTab.Research && _player.CurrentBriefing() is null && !_player.Galaxy ) {
+        if ( _player.Panels.CommandTab == CommandTab.Research && _player.CurrentBriefing() is null && !_player.Galaxy ) {
             _hud.ResearchStation( _player.ResearchDesk, fleet, viewport.Width, viewport.Height, frame.Commands, _assets.Hud, hudUpload );
             return false;
         }
         _assets.Bloom.Apply( frame, _view.ScreenBodies[0] );
         if ( !active.IsEmpty )
             BattleDraw.Record( frame.Commands, _assets.Markers, upload, (uint)active.Length, viewProjection, viewport.Width, viewport.Height, halfHeight, effects: false );
-        _hud.Record( frame.Commands, _assets.Hud, hudUpload, fleet, selected, viewport.Width, viewport.Height, _player.OreShort, _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ),
-            selection.Count, _player.Planet, null, drag,
-            fleet.Frontier ? null : CommandSelection.Project( fleet.Site.ToVector2( ), viewProjection, new( viewport.Width, viewport.Height ) ),
-            selection.Ships, _player.Speed, _player.Paused, unit, _player.Menu, yardPixel, _player.CommandTab, _player.Dispatch, _view.ScreenSites.AsSpan( 0, _view.SiteCount ), hover, _player.YardInspector, _player.BuildCatalog, _player.ResearchBranch, _player.CatalogLayer,
-            _player.Alerts.Banner( Environment.TickCount64 ), _player.FleetScroll, _player.Designer, _player.CurrentBriefing( ), fleet.Solar ? kuiperLabels : default, _player.ShipDetails, _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, _player.YardPage,
-            _input.Mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, _player.Notices, Environment.TickCount64, interpolation: interpolation, navigatorView: _view.Navigator,
-            depthPerPixel: 2 * halfHeight / viewport.Height / (2 * cameraFrame.EyeDistance + 3.17f * radius - 0.1f) );
+        var hudFrame = new FlightHudFrame {
+            Fleet = fleet, Width = viewport.Width, Height = viewport.Height,
+            Selected = selected, SelectionCount = selection.Count, SelectedShips = selection.Ships, SurveyUnit = unit, Planet = _player.Planet,
+            Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ),
+            Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site.ToVector2( ), viewProjection, new( viewport.Width, viewport.Height ) ),
+            Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.Solar ? kuiperLabels : default, Drag = drag,
+            DepthPerPixel = 2 * halfHeight / viewport.Height / (2 * cameraFrame.EyeDistance + 3.17f * radius - 0.1f), Interpolation = interpolation,
+            Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick,
+            HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,
+            Notices = _player.Notices, NoticeNow = Environment.TickCount64,
+            Pointer = _input.Mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, Hover = hover, NavigatorView = _view.Navigator,
+            Designer = _player.Designer, Briefing = _player.CurrentBriefing( )
+        };
+        _hud.Record( frame.Commands, _assets.Hud, hudUpload, hudFrame, _player.Panels );
         return true;
     }
 
     // The turning hull model in the ship designer's preview box.
     private void DrawDesignerPreview( DesktopFrame frame, Scene scene, GpuResource upload ) {
         var viewport = scene.Viewport;
-        if ( _player.CommandTab == CommandTab.Fleet && _player.CurrentBriefing() is null && _player.Menu is null && !_player.Designer.Dragging ) {
+        if ( _player.Panels.CommandTab == CommandTab.Fleet && _player.CurrentBriefing() is null && _player.Panels.Menu is null && !_player.Designer.Dragging ) {
             var box = FleetHud.DesignerPreview( viewport.Width, viewport.Height );
             if ( box.W > 0 ) {
                 int role = (int)FleetSimulation.BlueprintRole( _player.Designer.Hull );

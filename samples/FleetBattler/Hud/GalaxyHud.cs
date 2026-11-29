@@ -34,16 +34,16 @@ internal sealed partial class FleetHud {
         CommandSelection? selected = null, int rosterPage = 0, ReadOnlySpan<FleetTransit> transfers = default, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, FleetCampaign? campaign = null, GalaxyView chart = default, int hovered = -1 ) {
         if ( width < 350 || height < 240 ) return;
         _calendar = campaign?.Calendar ?? roster?.FrontierProgression ?? false;
-        Begin( width, height );
-        var layout = new Layout( width / _scale, height / _scale );
+        _canvas.Begin( width, height );
+        var layout = new Layout( width / _canvas.Scale, height / _canvas.Scale );
         PanelAt( 14, 12, layout.Width - 28, 41, SpaceDraw.Cyan );
         Icon( HudIcon.Chart, 24, 22, 16, SpaceDraw.Cyan );
-        Text( "GALAXY MAP", 47, 24, 1.45f, White );
-        if ( layout.Width >= 480 ) Text( $"{CelestialSystem.SystemCount} SYSTEMS / {(chart.Zoom > 1 ? $"ZOOM {chart.Zoom:F1}X" : "OVERVIEW")}", 47, 40, .85f, Label );
-        if ( layout.Width >= 720 ) FitText( "WHEEL ZOOM / MIDDLE DRAG PAN / HOME RESET", layout.Width - 327, 23, 220, .9f, Label );
+        _canvas.Text( "GALAXY MAP", 47, 24, 1.45f, White );
+        if ( layout.Width >= 480 ) _canvas.Text( $"{CelestialSystem.SystemCount} SYSTEMS / {(chart.Zoom > 1 ? $"ZOOM {chart.Zoom:F1}X" : "OVERVIEW")}", 47, 40, .85f, Label );
+        if ( layout.Width >= 720 ) _canvas.FitText( "WHEEL ZOOM / MIDDLE DRAG PAN / HOME RESET", layout.Width - 327, 23, 220, .9f, Label );
         ClockPanel( layout, campaignTick, speed, paused, "RETURN" );
         var map = ChartArea( layout, frontier );
-        Text( "REGIONAL CHART", map.X + 8, map.Y + 8, .9f, Label );
+        _canvas.Text( "REGIONAL CHART", map.X + 8, map.Y + 8, .9f, Label );
         if ( frontier ) {
             Span<(int Source, int Destination)> shown = stackalloc (int, int)[48];
             int shownCount = 0;
@@ -66,7 +66,7 @@ internal sealed partial class FleetHud {
             for ( int i = 1; i < 11; ++i ) {
                 var p = Vector2.Lerp( from, to, i / 11f );
                 if ( InsideChart( layout, frontier, p ) )
-                    Rect( p.X - 1, p.Y - 1, 2, 2, i / 11f < progress ? SpaceDraw.Cyan : Label );
+                    _canvas.Rect( p.X - 1, p.Y - 1, 2, 2, i / 11f < progress ? SpaceDraw.Cyan : Label );
             }
             if ( !flying ) return;
             var marker = Vector2.Lerp( from, to, Math.Clamp( progress, 0, 1 ) );
@@ -84,31 +84,31 @@ internal sealed partial class FleetHud {
                 new( .64f, .80f, 1, 1 ), Math.Clamp( (temperature - 3400) / 3100, 0, 1 ) );
             bool marker = featured || hasFleet || authored;
             float diameter = featured ? 17 : marker ? 11 : charted ? 8 : 7;
-            _glyphs[_count++] = new( new Vector4( center.X - diameter / 2, center.Y - diameter / 2, diameter, diameter ) * _scale,
-                tint, marker ? 1u : 0u, 0, 9, 0 );
+            _canvas.AddPixels( new Vector4( center.X - diameter / 2, center.Y - diameter / 2, diameter, diameter ) * _canvas.Scale,
+                tint, marker ? 1u : 0u, 0, GlyphKind.Disc );
 
             if ( featured || hasFleet || (authored && chart.Zoom >= 1.4f) ) {
                 string name = i == 0 && frontier ? "SOL" : CelestialSystem.Systems[i];
-                float textWidth = TextWidth( name.Length, .93f );
+                float textWidth = _canvas.TextWidth( name.Length, .93f );
                 float left = center.X - textWidth / 2;
-                Rect( left - 4, center.Y + 10, textWidth + 8, 14, Panel, 1 );
-                Text( name, left, center.Y + 13, .93f, featured ? White : Label );
+                _canvas.Rect( left - 4, center.Y + 10, textWidth + 8, 14, Panel, 1 );
+                _canvas.Text( name, left, center.Y + 13, .93f, featured ? White : Label );
             }
             if ( hasFleet ) DrawFleetBadge( i, center, hulls[i] );
         }
 
         void DrawFleetBadge( int i, Vector2 center, int hulls ) {
             var badge = GalaxyBadge( center );
-            Rect( badge.X, badge.Y, badge.Z, badge.W, route.Source == i ? Active : Well );
+            _canvas.Rect( badge.X, badge.Y, badge.Z, badge.W, route.Source == i ? Active : Well );
             Icon( HudIcon.Ship, badge.X + 4, badge.Y + 4, 12, SpaceDraw.Cyan );
             Span<char> count = stackalloc char[6];
             hulls.TryFormat( count, out int length );
-            Text( count[..length], badge.X + 20, badge.Y + 6, 1, White );
+            _canvas.Text( count[..length], badge.X + 20, badge.Y + 6, 1, White );
         }
         if ( frontier ) DrawGalaxyRoute( layout, route, campaign?.OccupiedSystem( route.Destination ) );
         else {
             PanelAt( 14, layout.Bottom, layout.Width - 28, 45, SpaceDraw.Cyan );
-            Text( "SELECT A STAR SYSTEM TO ENTER", 23, layout.Bottom + 14, 1, Label );
+            _canvas.Text( "SELECT A STAR SYSTEM TO ENTER", 23, layout.Bottom + 14, 1, Label );
         }
         if ( roster is not null && selected is not null ) {
             DrawGalaxyRoster( layout, roster, selected, rosterPage );
@@ -142,9 +142,9 @@ internal sealed partial class FleetHud {
     private void DrawGalaxyRoster( Layout layout, FleetSimulation roster, CommandSelection selected, int page ) {
         var area = RosterArea( layout );
         float x = area.X, y = area.Y;
-        _overlay = 1;
+        _canvas.Overlay = 1;
         PanelAt( x, y, area.Z, area.W, SpaceDraw.Cyan );
-        FitText( $"{roster.SystemName} / FLEET OUTLINER", x + 9, y + 9, 155, 1.15f, White );
+        _canvas.FitText( $"{roster.SystemName} / FLEET OUTLINER", x + 9, y + 9, 155, 1.15f, White );
         Button( x + 172, y + 4, 22, "X", true );
         Span<char> number = stackalloc char[6];
         for ( int row = 0; row < RosterRows; ++row ) {
@@ -158,17 +158,17 @@ internal sealed partial class FleetHud {
                 active |= selected.Ships[ship];
                 idle &= roster.TravelReady( ship );
             }
-            Rect( x + 7, top, 186, 20, active ? Active : Well );
+            _canvas.Rect( x + 7, top, 186, 20, active ? Active : Well );
             Icon( idle ? HudIcon.Ship : HudIcon.Orders, x + 12, top + 5, 10, idle ? SpaceDraw.Cyan : EnergyTint );
             var name = FleetOutlinerName( roster, squad );
-            FitText( name, x + 27, top + 7, 135, 1, White );
+            _canvas.FitText( name, x + 27, top + 7, 135, 1, White );
             roster.FleetStrength( squad ).TryFormat( number, out int length );
-            Text( number[..length], x + 167, top + 7, 1, Label );
+            _canvas.Text( number[..length], x + 167, top + 7, 1, Label );
         }
         Button( x + 9, y + 151, 28, "-", page > 0 );
         Button( x + 163, y + 151, 28, "+", (page + 1) * RosterRows < RosterSize( roster ) );
-        Text( "SHIFT ADD / CTRL TOGGLE", x + 39, y + 160, 0.9f, Label );
-        _overlay = 0;
+        _canvas.Text( "SHIFT ADD / CTRL TOGGLE", x + 39, y + 160, 0.9f, Label );
+        _canvas.Overlay = 0;
     }
 
     private static GalaxyHit HitGalaxyRoster( Layout layout, Vector2 p, FleetSimulation roster, int page ) {
@@ -198,12 +198,12 @@ internal sealed partial class FleetHud {
     }
 
     internal static Vector4 GalaxyAreaPixel( int width, int height, bool frontier ) {
-        float scale = HudScale( width, height );
+        float scale = HudCanvas.ScaleFor( width, height );
         return ChartArea( new( width / scale, height / scale ), frontier ) * scale;
     }
 
     internal static Vector2 GalaxyNodePixel( int index, int width, int height, bool frontier, GalaxyView chart = default ) {
-        float scale = HudScale( width, height );
+        float scale = HudCanvas.ScaleFor( width, height );
         return GalaxyNode( new( width / scale, height / scale ), index, frontier, chart ) * scale;
     }
 
@@ -224,30 +224,30 @@ internal sealed partial class FleetHud {
     private void DrawGalaxyRoute( Layout layout, GalaxyRoute route, FleetSimulation? colony ) {
         var panel = RouteArea( layout );
         float x = panel.X, y = panel.Y, w = panel.Z;
-        _overlay = 2;
+        _canvas.Overlay = 2;
         PanelAt( x, y, w, panel.W, SpaceDraw.Cyan );
         Icon( HudIcon.Chart, x + 10, y + 8, 16, SpaceDraw.Cyan );
         string destination = route.Destination == 0 ? "SOL" : CelestialSystem.Systems[route.Destination];
         string source = route.Source == 0 ? "SOL" : CelestialSystem.Systems[route.Source];
-        FitText( route.RallyCrew ? $"FIRST CROSSING / {destination}" : destination, x + 33, y + 10, w - 45, 1.5f, White );
+        _canvas.FitText( route.RallyCrew ? $"FIRST CROSSING / {destination}" : destination, x + 33, y + 10, w - 45, 1.5f, White );
         string summary = colony is not null && route.Source == route.Destination
             ? $"LOCAL / {colony.Ore} ORE   {colony.Energy} ENERGY   {colony.Science} SCI"
             : $"FROM {source} / {route.Selected} HULLS SELECTED";
-        FitText( summary, x + 10, y + 32, w - 20, .95f, Label );
+        _canvas.FitText( summary, x + 10, y + 32, w - 20, .95f, Label );
         if ( route.InTransit ) {
-            FitText( route.Status, x + 10, y + 52, w - 20, 1, Label );
+            _canvas.FitText( route.Status, x + 10, y + 52, w - 20, 1, Label );
             Progress( new( x + 10, y + 74 ), w - 20, route.Progress, SpaceDraw.Cyan );
         } else {
-            FitText( route.Quote ?? "LOCAL SYSTEM", x + 10, y + 50, w - 20, 1, EnergyTint );
-            WrapText( route.Block ?? "READY TO DEPART", x + 10, y + 68, w - 20, 22, 1, route.Block is null ? SpaceDraw.Cyan : Label );
-            if ( route.Readiness is { } readiness ) FitText( readiness, x + 10, y + 91, w - 20, .86f, Label );
+            _canvas.FitText( route.Quote ?? "LOCAL SYSTEM", x + 10, y + 50, w - 20, 1, EnergyTint );
+            _canvas.WrapText( route.Block ?? "READY TO DEPART", x + 10, y + 68, w - 20, 22, 1, route.Block is null ? SpaceDraw.Cyan : Label );
+            if ( route.Readiness is { } readiness ) _canvas.FitText( readiness, x + 10, y + 91, w - 20, .86f, Label );
             for ( int i = 0; i < 4; ++i ) {
                 var button = RouteButton( panel, i );
                 var action = RouteAction( route, i );
                 GalaxyButton( button.X, button.Y, button.Z, action, route.RallyCrew, action != GalaxyAction.Move || route.Block is null );
             }
         }
-        _overlay = 0;
+        _canvas.Overlay = 0;
     }
 
     private void GalaxyButton( float x, float y, float width, GalaxyAction action, bool rallyCrew, bool enabled ) {
@@ -260,7 +260,7 @@ internal sealed partial class FleetHud {
             _ => (HudIcon.Ship, "", "")
         };
         if ( label.Length == 0 ) return;
-        IconButton( x, y, width, icon, TextWidth( label.Length, 1 ) <= width - 22 ? label : narrow,
+        IconButton( x, y, width, icon, _canvas.TextWidth( label.Length, 1 ) <= width - 22 ? label : narrow,
             enabled: enabled, active: enabled && action == GalaxyAction.Move );
     }
 
@@ -275,7 +275,7 @@ internal sealed partial class FleetHud {
 
     internal static GalaxyHit HitGalaxy( Vector2 pixel, int width, int height, bool frontier, ReadOnlySpan<int> hulls, GalaxyRoute route, FleetSimulation? roster = null, int rosterPage = 0, GalaxyView chart = default ) {
         if ( width < 350 || height < 240 ) return default;
-        float scale = HudScale( width, height );
+        float scale = HudCanvas.ScaleFor( width, height );
         var layout = new Layout( width / scale, height / scale );
         var p = pixel / scale;
         var clock = HitClock( layout, p ).Action;

@@ -179,9 +179,9 @@ internal sealed class InputRouter {
             if ( e.Button == MouseButtons.Left && briefingHit.Action == HudAction.Briefing ) _player.ResolveBriefing( briefingHit.Index == 1 );
             return;
         }
-        if ( _player.CommandTab == CommandTab.Research && !_player.Galaxy ) {
+        if ( _player.Panels.CommandTab == CommandTab.Research && !_player.Galaxy ) {
             if ( e.Button == MouseButtons.Left && _hud.ResearchStation( _player.ResearchDesk, _player.Fleet, _view.Viewport.Width, _view.Viewport.Height, click: new( e.X, e.Y ) ) )
-                _player.CommandTab = CommandTab.Hidden;
+                _player.Panels.CommandTab = CommandTab.Hidden;
             return;
         }
         if ( _player.Galaxy ) {
@@ -194,25 +194,25 @@ internal sealed class InputRouter {
             return;
         }
         var pointer = new Vector2( e.X, e.Y );
-        if ( _player.CommandTab == CommandTab.Fleet ) {
+        if ( _player.Panels.CommandTab == CommandTab.Fleet ) {
             if ( e.Button != MouseButtons.Left ) return;
             var control = FleetHud.HitDesigner( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Designer );
-            if ( control.Control == DesignerControl.Close ) _player.CommandTab = CommandTab.Hidden;
+            if ( control.Control == DesignerControl.Close ) _player.Panels.CommandTab = CommandTab.Hidden;
             else {
                 _player.Designer.Click( _player.Fleet, control );
                 if ( _player.Designer.Dragging ) _window.Capture = true;
             }
             return;
         }
-        if ( _player.Briefings.Count == 0 && _player.Menu is { } popup ) {
-            var popupHit = FleetHud.Hit( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, popup );
-            _player.Menu = null;
+        if ( _player.Briefings.Count == 0 && _player.Panels.Menu is { } popup ) {
+            var popupHit = FleetHud.Hit( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels );
+            _player.Panels.Menu = null;
             if ( e.Button == MouseButtons.Left ) {
                 if ( popupHit.Action == HudAction.Context ) _player.PlanetOrder( (PlanetAction)popupHit.Index, popup.Body );
                 return;
             }
         }
-        var hit = FleetHud.Hit( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, commandTab: _player.CommandTab, yardInspector: _player.YardInspector, buildCatalog: _player.BuildCatalog, hasSelection: _player.Selection.Count != 0, dispatch: _player.Dispatch, researchBranch: _player.ResearchBranch, catalogLayer: _player.CatalogLayer, fleetScroll: _player.FleetScroll, briefing: _player.CurrentBriefing( ), shipDetails: _player.ShipDetails, yardPage: _player.YardPage, navigator: _view.Navigator is not null );
+        var hit = FleetHud.Hit( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ), navigator: _view.Navigator is not null );
         if ( hit.Action != HudAction.None ) {
             if ( e.Button == MouseButtons.Right && hit.Action == HudAction.Squad && _player.Fleet.Frontier ) {
                 _names.Rename( _window, true, hit.Index );
@@ -248,17 +248,17 @@ internal sealed class InputRouter {
                     case HudAction.Command: _player.Command( (CommandAction)hit.Index ); break;
                     case HudAction.Planet: _player.PlanetOrder( (PlanetAction)hit.Index, _player.Planet ); break;
                     case HudAction.OpenYard: _player.OpenYard( hit.Index ); break;
-                    case HudAction.CloseYard: _player.YardInspector = -1; break;
+                    case HudAction.CloseYard: _player.Panels.YardInspector = -1; break;
                     case HudAction.BuildShip:
                         var hull = (HullBlueprint)hit.Index;
-                        if ( _player.Fleet.QueueShip( _player.YardInspector, hull ) ) {
-                            _player.Notify( $"{_player.Fleet.Hull( hull ).Name} QUEUED / {_player.Fleet.BodyName( _player.YardInspector )}" );
-                            _audio.Cue( "order" );
+                        if ( _player.Fleet.QueueShip( _player.Panels.YardInspector, hull ) ) {
+                            _player.Notify( $"{_player.Fleet.Hull( hull ).Name} QUEUED / {_player.Fleet.BodyName( _player.Panels.YardInspector )}" );
+                            _audio.Cue( SoundCue.Order );
                         }
                         break;
-                    case HudAction.CancelShip: _player.CancelOrder( _player.Fleet.CancelShip( _player.YardInspector, hit.Index ) ); break;
-                    case HudAction.ToggleBuildCatalog: _player.BuildCatalog = !_player.BuildCatalog; _player.CatalogLayer = SiteLayer.Orbit; break;
-                    case HudAction.BuildLayer: _player.CatalogLayer = _player.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
+                    case HudAction.CancelShip: _player.CancelOrder( _player.Fleet.CancelShip( _player.Panels.YardInspector, hit.Index ) ); break;
+                    case HudAction.ToggleBuildCatalog: _player.Panels.BuildCatalog = !_player.Panels.BuildCatalog; _player.Panels.CatalogLayer = SiteLayer.Orbit; break;
+                    case HudAction.BuildLayer: _player.Panels.CatalogLayer = _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
                     case HudAction.Colonize: _player.Settle( hit.Index ); break;
                     case HudAction.Climate:
                         if ( _player.Fleet.ClimateBlock( hit.Index ) is { } climateBlock ) _player.Notify( climateBlock );
@@ -269,12 +269,12 @@ internal sealed class InputRouter {
                         break;
                     case HudAction.Stance: _player.CycleStance( ); break;
                     case HudAction.ShipService: _player.Service( (ServiceOrder)hit.Index ); break;
-                    case HudAction.YardPage: _player.YardPage = hit.Index; break;
+                    case HudAction.YardPage: _player.Panels.YardPage = hit.Index; break;
                     case HudAction.ShipDetails:
-                        if ( _player.Selection.Count > 0 ) _player.ShipDetails = !_player.ShipDetails;
+                        if ( _player.Selection.Count > 0 ) _player.Panels.ShipDetails = !_player.Panels.ShipDetails;
                         break;
-                    case HudAction.ScrollFleet: _player.FleetScroll = hit.Index; break;
-                    case HudAction.ResearchPage: _player.ResearchBranch = (ResearchBranch)hit.Index; break;
+                    case HudAction.ScrollFleet: _player.Panels.FleetScroll = hit.Index; break;
+                    case HudAction.ResearchPage: _player.Panels.ResearchBranch = (ResearchBranch)hit.Index; break;
                     case HudAction.ResearchStart:
                         var project = (ResearchTopic)hit.Index;
                         if ( _player.Fleet.StartResearch( project ) ) _player.Notify( $"{FleetSimulation.Tech( project ).Name} RESEARCH STARTED" );
@@ -282,7 +282,7 @@ internal sealed class InputRouter {
                     case HudAction.MerchantDecision:
                         if ( _player.Fleet.AcceptContract( (MerchantDecision)hit.Index ) ) {
                             _player.Notify( "MERCHANT CONTRACT CONFIRMED" );
-                            _audio.Cue( "dispatch" );
+                            _audio.Cue( SoundCue.Dispatch );
                         }
                         break;
                     case HudAction.UpgradeSite:
@@ -296,7 +296,7 @@ internal sealed class InputRouter {
                     case HudAction.SplitFleets: _player.OrganizeFleets( true ); break;
                     case HudAction.Squad when _player.Fleet.ShipCount( hit.Index ) > 0:
                         _player.Selection.Squadron( _player.Fleet, hit.Index, ModifierSelection( ) );
-                        _player.Planet = _player.YardInspector = -1;
+                        _player.Planet = _player.Panels.YardInspector = -1;
                         if ( e.Clicks >= 2 ) _camera.TrackUnit( _player.Fleet, new( hit.Index ), _view.Interpolation );
                         break;
                 }
@@ -324,14 +324,14 @@ internal sealed class InputRouter {
             _player.Notify( $"{_player.SelectionName( )} ATTACKING SHIP {enemy + 1:D2}" );
         } else if ( _view.PickBody( _player.Fleet, e.Location ) is >= 0 and var body ) {
             if ( _player.Fleet.ChartOnly ) { _player.Planet = body; return; }
-            _player.Menu = new( pointer, body );
+            _player.Panels.Menu = new( pointer, body );
             return;
         } else {
             if ( _player.Selection.Count == 0 || !_view.TryPick( e.Location, out var target ) ) return;
             if ( !_player.Selection.Issue( _player.Fleet, target ) ) { _player.Notify( "OUTSIDE ROUND TRIP RANGE / RESEARCH DRIVE" ); return; }
             _player.Notify( $"{_player.SelectionName( )} TRANSFER PLOTTED" );
         }
-        _audio.Cue( "order" );
+        _audio.Cue( SoundCue.Order );
     }
 
     private void OnMouseLeave( object? sender, EventArgs e ) => Mouse = null;
@@ -372,7 +372,7 @@ internal sealed class InputRouter {
 
     private void OnMouseUp( object? sender, MouseEventArgs e ) {
         if ( _flow.Screen != GameScreen.Flight ) return;
-        if ( _player.CommandTab == CommandTab.Fleet && _player.Designer.Dragging && e.Button == MouseButtons.Left ) {
+        if ( _player.Panels.CommandTab == CommandTab.Fleet && _player.Designer.Dragging && e.Button == MouseButtons.Left ) {
             _player.Designer.Release( _player.CurrentBriefing( ) is null
                 ? FleetHud.HitDesigner( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Designer ) : default );
             _window.Capture = false;
@@ -406,8 +406,8 @@ internal sealed class InputRouter {
                 _lastClickTime = now;
                 _lastClickPoint = e.Location;
                 _player.Planet = hitBody;
-                _player.YardInspector = -1;
-                _player.BuildCatalog = false;
+                _player.Panels.YardInspector = -1;
+                _player.Panels.BuildCatalog = false;
             }
             else {
                 _lastClickBody = -1;
@@ -435,10 +435,10 @@ internal sealed class InputRouter {
                 new( e.X / (float)_view.Viewport.Width, e.Y / (float)_view.Viewport.Height ), MathF.Pow( 1.24f, e.Delta / 120f ) );
             return;
         }
-        if ( _player.CommandTab == CommandTab.Research ) return;
-        if ( !_player.Galaxy && _player.Briefings.Count == 0 && _player.Menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), _view.Viewport.Width,
-            _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.FleetScroll ) ) return;
-        if ( _player.Galaxy || _player.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, commandTab: _player.CommandTab, yardInspector: _player.YardInspector, buildCatalog: _player.BuildCatalog, hasSelection: _player.Selection.Count != 0, dispatch: _player.Dispatch, researchBranch: _player.ResearchBranch, catalogLayer: _player.CatalogLayer, fleetScroll: _player.FleetScroll, briefing: _player.CurrentBriefing( ), shipDetails: _player.ShipDetails, yardPage: _player.YardPage ).Action != HudAction.None ) return;
+        if ( _player.Panels.CommandTab == CommandTab.Research ) return;
+        if ( !_player.Galaxy && _player.Briefings.Count == 0 && _player.Panels.Menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), _view.Viewport.Width,
+            _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll ) ) return;
+        if ( _player.Galaxy || _player.Panels.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ) ).Action != HudAction.None ) return;
         _camera.ZoomBy( _player.Fleet, e.Delta / 120f,
             !_camera.Tracking && _view.TryPick( e.Location, out var anchor ) ? anchor : null );
     }

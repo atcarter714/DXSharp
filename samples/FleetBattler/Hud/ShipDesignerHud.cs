@@ -88,7 +88,7 @@ internal sealed partial class FleetHud {
     }
 
     internal static Vector4 DesignerPreview( int width, int height ) {
-        float scale = HudScale( width, height );
+        float scale = HudCanvas.ScaleFor( width, height );
         var a = DesignerArea( new( width / scale, height / scale ) );
         float h = a.SlotY( 0 ) - a.Y - 61;
         return h >= 26 && a.Height >= 285 ? new Vector4( a.FitX, a.Y + 34, a.FitWidth, h ) * scale : default;
@@ -99,14 +99,14 @@ internal sealed partial class FleetHud {
         float x = a.X, y = a.Y;
         var draft = designer.Draft;
         var hull = fleet.Hull( designer.Hull, draft );
-        _overlay = 2;
+        _canvas.Overlay = 2;
         PanelAt( x, y, a.Width, a.Height, SpaceDraw.Cyan );
         Icon( HudIcon.Design, x + 12, y + 10, 16, SpaceDraw.Cyan );
-        Text( "SHIP DESIGNER", x + 36, y + 13, 1.45f, White );
+        _canvas.Text( "SHIP DESIGNER", x + 36, y + 13, 1.45f, White );
         Button( x + a.Width - 35, y + 7, 24, "X", true );
         if ( a.Height < 285 ) {
-            FitText( "ENLARGE THE WINDOW TO FIT MODULES", x + 13, y + 49, a.Width - 27, 1, Label );
-            _overlay = 0;
+            _canvas.FitText( "ENLARGE THE WINDOW TO FIT MODULES", x + 13, y + 49, a.Width - 27, 1, Label );
+            _canvas.Overlay = 0;
             return;
         }
         float side = x + 10;
@@ -116,37 +116,37 @@ internal sealed partial class FleetHud {
             var definition = GameCatalog.Hull( FleetSimulation.BlueprintRole( item ) );
             bool unlocked = definition.Requirement is not { } requirement || fleet.Researched( requirement );
             float row = y + 37 + i * 21;
-            Rect( side, row, a.HullWidth, 19, item == designer.Hull ? Active : Well );
-            FitText( definition.Name, side + 5, row + 6, a.HullWidth - 9, 1, unlocked ? White : Disabled );
+            _canvas.Rect( side, row, a.HullWidth, 19, item == designer.Hull ? Active : Well );
+            _canvas.FitText( definition.Name, side + 5, row + 6, a.HullWidth - 9, 1, unlocked ? White : Disabled );
         }
 
         float previewHeight = a.SlotY( 0 ) - y - 61;
         if ( previewHeight >= 26 ) {
-            Rect( a.FitX, y + 34, a.FitWidth, previewHeight, Well );
-            Rect( a.FitX, y + 34 + previewHeight, a.FitWidth, 17, Well );
-            FitText( hull.Name, a.FitX + 5, y + 38 + previewHeight, a.FitWidth - 10, 1, SpaceDraw.Cyan );
+            _canvas.Rect( a.FitX, y + 34, a.FitWidth, previewHeight, Well );
+            _canvas.Rect( a.FitX, y + 34 + previewHeight, a.FitWidth, 17, Well );
+            _canvas.FitText( hull.Name, a.FitX + 5, y + 38 + previewHeight, a.FitWidth - 10, 1, SpaceDraw.Cyan );
         }
 
         for ( int i = 0; i < (int)ModuleSlot.Count; ++i ) {
             var slot = (ModuleSlot)i;
             float row = a.SlotY( i );
-            Rect( a.FitX, row, a.FitWidth, 18, designer.Slot == slot ? Active : Well );
+            _canvas.Rect( a.FitX, row, a.FitWidth, 18, designer.Slot == slot ? Active : Well );
             float label = a.FitWidth >= 215 ? 78 : 58;
-            FitText( ModuleLabels[i], a.FitX + 5, row + 6, label - 6, 1, Label );
-            FitText( draft.Installed( slot ), a.FitX + label, row + 6, a.FitWidth - label - 5, 1, White );
+            _canvas.FitText( ModuleLabels[i], a.FitX + 5, row + 6, label - 6, 1, Label );
+            _canvas.FitText( draft.Installed( slot ), a.FitX + label, row + 6, a.FitWidth - label - 5, 1, White );
         }
 
         float stat = a.StatsX;
         float power = (float)draft.PowerUsed / Math.Max( 1, draft.PowerAvailable );
         var tint = draft.Valid ? ScienceTint : SpaceDraw.Amber;
-        FitText( $"POWER {draft.PowerUsed}/{draft.PowerAvailable}", stat, y + 44, a.StatsWidth, 1.1f, tint );
+        _canvas.FitText( $"POWER {draft.PowerUsed}/{draft.PowerAvailable}", stat, y + 44, a.StatsWidth, 1.1f, tint );
         Progress( new( stat, y + 61 ), a.StatsWidth - 4, Math.Clamp( power, 0, 1 ), tint );
         var motion = FleetSimulation.Flight( hull.Role, draft, fleet.DriveUpgrade );
-        FitText( $"HULL {FleetSimulation.MaxHull( hull.Role )}", stat, y + 78, a.StatsWidth, 1, Label );
-        FitText( $"ARMOR {draft.Armor}", stat, y + 95, a.StatsWidth, 1, Label );
-        FitText( $"SHIELD {draft.Shield}", stat, y + 112, a.StatsWidth, 1, Label );
-        FitText( $"DMG {draft.Damage} / RNG {draft.Range}", stat, y + 129, a.StatsWidth, 1, White );
-        FitText( $"CRUISE {motion.Cruise:F0}", stat, y + 146, a.StatsWidth, 1, White );
+        _canvas.FitText( $"HULL {FleetSimulation.MaxHull( hull.Role )}", stat, y + 78, a.StatsWidth, 1, Label );
+        _canvas.FitText( $"ARMOR {draft.Armor}", stat, y + 95, a.StatsWidth, 1, Label );
+        _canvas.FitText( $"SHIELD {draft.Shield}", stat, y + 112, a.StatsWidth, 1, Label );
+        _canvas.FitText( $"DMG {draft.Damage} / RNG {draft.Range}", stat, y + 129, a.StatsWidth, 1, White );
+        _canvas.FitText( $"CRUISE {motion.Cruise:F0}", stat, y + 146, a.StatsWidth, 1, White );
         Cost( hull.Cost, stat, y + 165 );
         Button( stat, a.ModuleY - 32, a.StatsWidth - 3, "SAVE DESIGN", draft.Valid );
         Button( stat, a.ModuleY - 56, a.StatsWidth - 3, "RESET FIT", true );
@@ -159,8 +159,8 @@ internal sealed partial class FleetHud {
             var option = options[offset + i];
             bool unlocked = option.Requirement is not { } requirement || fleet.Researched( requirement );
             float left = x + 12 + i * (cardWidth + 5);
-            Rect( left, a.ModuleY, cardWidth, 43, designer.Option == offset + i ? Active : Well );
-            FitText( option.Name, left + 4, a.ModuleY + 6, cardWidth - 8, 1, unlocked ? White : Disabled );
+            _canvas.Rect( left, a.ModuleY, cardWidth, 43, designer.Option == offset + i ? Active : Well );
+            _canvas.FitText( option.Name, left + 4, a.ModuleY + 6, cardWidth - 8, 1, unlocked ? White : Disabled );
             if ( unlocked ) {
                 string performance = designer.Slot switch {
                     ModuleSlot.Weapon => $"{option.Damage} DMG / {option.Range} RANGE",
@@ -169,23 +169,23 @@ internal sealed partial class FleetHud {
                     ModuleSlot.Drive => $"{option.Handling:P0} HANDLING",
                     _ => $"{option.Range:+0;-0;0} RANGE / {option.Reload:+0;-0;0} RELOAD"
                 };
-                FitText( performance, left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, ScienceTint );
-                FitText( $"{option.Draw} POWER DRAW", left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
-            } else FitText( FleetSimulation.Tech( option.Requirement!.Value ).Name, left + 4, a.ModuleY + 22, cardWidth - 8, 0.9f, Disabled );
+                _canvas.FitText( performance, left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, ScienceTint );
+                _canvas.FitText( $"{option.Draw} POWER DRAW", left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
+            } else _canvas.FitText( FleetSimulation.Tech( option.Requirement!.Value ).Name, left + 4, a.ModuleY + 22, cardWidth - 8, 0.9f, Disabled );
         }
         if ( options.Length > ShipDesigner.PageSize ) Button( x + a.Width - 99, a.ModuleY + 48, 86, "MORE MODULES", true );
-        FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 24, 1, draft.Valid ? Label : SpaceDraw.Amber );
+        _canvas.FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 24, 1, draft.Valid ? Label : SpaceDraw.Amber );
         if ( designer.Dragging && designer.Option >= 0 && pointer is { } pixel ) {
-            var point = Vector2.Clamp( pixel / _scale + new Vector2( 12, -14 ), new( 4, 54 ), new( layout.Width - 151, layout.Height - 28 ) );
-            _overlay = 3;
-            Rect( point.X, point.Y, 147, 21, Active );
-            FitText( GameCatalog.Module( designer.Slot, designer.Option ).Name, point.X + 5, point.Y + 7, 137, 1, White );
+            var point = Vector2.Clamp( pixel / _canvas.Scale + new Vector2( 12, -14 ), new( 4, 54 ), new( layout.Width - 151, layout.Height - 28 ) );
+            _canvas.Overlay = 3;
+            _canvas.Rect( point.X, point.Y, 147, 21, Active );
+            _canvas.FitText( GameCatalog.Module( designer.Slot, designer.Option ).Name, point.X + 5, point.Y + 7, 137, 1, White );
         }
-        _overlay = 0;
+        _canvas.Overlay = 0;
     }
 
     internal static DesignerHit HitDesigner( Vector2 pixel, int width, int height, ShipDesigner designer ) {
-        float scale = HudScale( width, height );
+        float scale = HudCanvas.ScaleFor( width, height );
         var p = pixel / scale;
         var a = DesignerArea( new( width / scale, height / scale ) );
         if ( Contains( p, a.X + a.Width - 35, a.Y + 7, 24, 21 ) ) return new( DesignerControl.Close );

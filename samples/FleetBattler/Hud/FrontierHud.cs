@@ -31,7 +31,7 @@ internal sealed partial class FleetHud {
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return;
 
         var (x, y) = CommandOrigin( layout );
-        _overlay = 1;
+        _canvas.Overlay = 1;
         PanelAt( x, y, OfficeWidth, CommandHeight( tab, fleet, researchBranch ), SpaceDraw.Cyan );
         for ( int i = 0; i < TabNames.Length; ++i )
             IconButton( x + 7 + i * 68, y + 8, 65, TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
@@ -39,30 +39,30 @@ internal sealed partial class FleetHud {
         int length;
         switch ( tab ) {
             case CommandTab.Economy:
-                Text( $"{fleet.SystemName} / LOCAL ECONOMY", x + 11, y + 42, 1.25f, White );
-                Text( "STOCKPILE AND INCOME PER CYCLE", x + 11, y + 62, 1, Label );
+                _canvas.Text( $"{fleet.SystemName} / LOCAL ECONOMY", x + 11, y + 42, 1.25f, White );
+                _canvas.Text( "STOCKPILE AND INCOME PER CYCLE", x + 11, y + 62, 1, Label );
                 Wallet( fleet, x + 11, y + 81, income: true );
                 if ( fleet.PiracyCycles > 0 )
-                    FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
-                else Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
-                Text( $"ENERGY / {fleet.EnergyUpkeep} UPKEEP PER CYCLE", x + 11, y + 119, 1, EnergyTint );
-                Text( "SCIENCE / RESEARCH PROJECTS", x + 11, y + 135, 1, ScienceTint );
+                    _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
+                else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
+                _canvas.Text( $"ENERGY / {fleet.EnergyUpkeep} UPKEEP PER CYCLE", x + 11, y + 119, 1, EnergyTint );
+                _canvas.Text( "SCIENCE / RESEARCH PROJECTS", x + 11, y + 135, 1, ScienceTint );
                 if ( fleet.Established || fleet.ExpeditionArrived ) {
                     var cap = fleet.ResourceCapacity;
                     label.TryWrite( $"CAP / {cap.Ore} ORE / {cap.Energy} ENERGY / {cap.Science} SCI", out int capLength );
-                    Text( label[..capLength], x + 11, y + 152, 1, White );
+                    _canvas.Text( label[..capLength], x + 11, y + 152, 1, White );
                     if ( fleet.MerchantAgreement == MerchantDecision.Trade )
-                        Text( "TRADE / 5 ENERGY FOR 12 ORE EVERY 5 CYCLES", x + 11, y + 170, 1, EnergyTint );
+                        _canvas.Text( "TRADE / 5 ENERGY FOR 12 ORE EVERY 5 CYCLES", x + 11, y + 170, 1, EnergyTint );
                     if ( fleet.Established ) IconButton( x + 10, y + 193, 328, HudIcon.Yard, "OPEN EARTH CIVILIAN DOCK", true );
-                } else Text( "NO SOL PRESENCE IN THIS SYSTEM", x + 11, y + 155, 1, Label );
+                } else _canvas.Text( "NO SOL PRESENCE IN THIS SYSTEM", x + 11, y + 155, 1, Label );
                 break;
             case CommandTab.Research:
                 ResearchPanel( x, y, fleet, speed, researchBranch );
                 break;
             case CommandTab.Orders:
-                Text( "PRODUCTION SITES", x + 11, y + 42, 1.25f, White );
+                _canvas.Text( "PRODUCTION SITES", x + 11, y + 42, 1.25f, White );
                 label.TryWrite( $"NAVAL {fleet.NavalUsed} ACTIVE  +{fleet.NavalReserved} QUEUED  /  {fleet.NavalCapacity}", out length );
-                Text( label[..length], x + 11, y + 61, 1, Label );
+                _canvas.Text( label[..length], x + 11, y + 61, 1, Label );
                 int row = 0;
                 for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
                     if ( !fleet.CanOpenYard( body ) ) continue;
@@ -71,12 +71,12 @@ internal sealed partial class FleetHud {
                     else label.TryWrite( $"{fleet.BodyName( body )}  /  {jobs} QUEUED  /  {TimeLeft( fleet.ShipRemaining( body ), speed )}", out length );
                     IconButton( x + 10, y + 77 + row++ * 21, 328, HudIcon.Yard, label[..length], true );
                 }
-                if ( row == 0 ) Text( "NO SOL PRODUCTION SITES", x + 11, y + 79, 1, Label );
+                if ( row == 0 ) _canvas.Text( "NO SOL PRODUCTION SITES", x + 11, y + 79, 1, Label );
                 break;
             case CommandTab.Events:
                 if ( fleet.DispatchCount == 0 ) {
-                    Text( "SYSTEM CONTACTS", x + 11, y + 43, 1.25f, White );
-                    Text( "NO SOL PRESENCE", x + 11, y + 64, 1, Label );
+                    _canvas.Text( "SYSTEM CONTACTS", x + 11, y + 43, 1.25f, White );
+                    _canvas.Text( "NO SOL PRESENCE", x + 11, y + 64, 1, Label );
                     int contactRow = 0;
                     for ( int side = (int)FactionId.Raiders; side < (int)FactionId.Count; ++side ) {
                         var faction = (FactionId)side;
@@ -94,25 +94,25 @@ internal sealed partial class FleetHud {
                     FrontierEvent.Distress or FrontierEvent.Raid or FrontierEvent.Counterattack or FrontierEvent.Interdiction => Tile.Corvette,
                     FrontierEvent.Secured => Tile.Yard, _ => Tile.Miner
                 }, x + 11, y + 42, 101, 66 );
-                Text( title, x + 121, y + 46, 1.23f, White );
-                FitText( incident == FrontierEvent.MerchantOffer ? "FREE MERCHANTS" : $"{fleet.PlayerFaction.Name} DISPATCH", x + 121, y + 68, OfficeWidth - 131, 1, Label );
-                Text( first, x + 11, y + 115, 1, Label );
-                Text( second, x + 11, y + 130, 1, Label );
+                _canvas.Text( title, x + 121, y + 46, 1.23f, White );
+                _canvas.FitText( incident == FrontierEvent.MerchantOffer ? "FREE MERCHANTS" : $"{fleet.PlayerFaction.Name} DISPATCH", x + 121, y + 68, OfficeWidth - 131, 1, Label );
+                _canvas.Text( first, x + 11, y + 115, 1, Label );
+                _canvas.Text( second, x + 11, y + 130, 1, Label );
                 if ( incident == FrontierEvent.MerchantOffer ) MerchantChoice( x, y, fleet );
                 Button( x + 10, y + 209, 74, "EARLIER", dispatch > 0 );
                 Button( x + 265, y + 209, 74, "LATER", dispatch + 1 < fleet.DispatchCount );
                 label.TryWrite( $"{dispatch + 1}/{fleet.DispatchCount}", out length );
-                Text( label[..length], x + 153, y + 216, 1, Label );
+                _canvas.Text( label[..length], x + 153, y + 216, 1, Label );
                 break;
         }
-        _overlay = 0;
+        _canvas.Overlay = 0;
     }
 
     private static readonly string[] ModuleLabels = ["WEAPON", "ARMOR", "SHIELD", "COMPUTER", "REACTOR", "DRIVE"];
 
     private void MerchantChoice( float x, float y, FleetSimulation fleet ) {
         if ( fleet.MerchantAgreement != MerchantDecision.Pending ) {
-            Text( fleet.MerchantAgreement == MerchantDecision.Trade ? "TRADE ROUTE ACTIVE / FREE MERCHANTS ALLIED"
+            _canvas.Text( fleet.MerchantAgreement == MerchantDecision.Trade ? "TRADE ROUTE ACTIVE / FREE MERCHANTS ALLIED"
                 : "SURVEY DATA ACQUIRED / FREE MERCHANTS NEUTRAL", x + 11, y + 165, 1, SpaceDraw.Cyan );
             return;
         }

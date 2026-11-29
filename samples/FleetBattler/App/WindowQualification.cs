@@ -79,7 +79,7 @@ internal sealed class WindowQualification {
                     _player.Designer.Open( _player.Fleet, HullBlueprint.Corvette );
                     break;
                 case 10:
-                    if ( _flow.Screen != GameScreen.Flight || _player.CommandTab != CommandTab.Fleet || _player.Designer.Hull != HullBlueprint.Corvette )
+                    if ( _flow.Screen != GameScreen.Flight || _player.Panels.CommandTab != CommandTab.Fleet || _player.Designer.Hull != HullBlueprint.Corvette )
                         throw new InvalidOperationException( "Designer launch failed." );
                     _player.Designer.Click( _player.Fleet, new( DesignerControl.Slot, (int)ModuleSlot.Power ) );
                     _player.Designer.Click( _player.Fleet, new( DesignerControl.Module, 2 ) );
@@ -106,8 +106,8 @@ internal sealed class WindowQualification {
                     throw new InvalidOperationException( "View qualification could not place the civilian dock order." );
             }
             if ( result.Frames == 7 ) {
-                _player.YardInspector = -1;
-                _player.CommandTab = CommandTab.Hidden;
+                _player.Panels.YardInspector = -1;
+                _player.Panels.CommandTab = CommandTab.Hidden;
                 float scale = Math.Clamp( MathF.Min( _view.Viewport.Height / 500f, _view.Viewport.Width / 660f ), 0.8f, 2.5f );
                 ClickWindow( new( (int)(40 * scale), (int)(114 * scale) ) );
                 if ( _player.Selection.Count == 0 )
@@ -127,9 +127,9 @@ internal sealed class WindowQualification {
                 }
                 static nint EncodePoint( Point point ) => (point.Y << 16) | (point.X & 0xffff);
             }
-            if ( result.Frames == 8 ) { _player.SelectTab( CommandTab.Hidden ); _player.BuildCatalog = true; }
+            if ( result.Frames == 8 ) { _player.SelectTab( CommandTab.Hidden ); _player.Panels.BuildCatalog = true; }
             if ( result.Frames == 9 ) {
-                _player.BuildCatalog = false;
+                _player.Panels.BuildCatalog = false;
                 _player.SelectTab( CommandTab.Fleet );
                 _player.Designer.Open( _player.Fleet, HullBlueprint.Frigate );
             }
@@ -140,12 +140,12 @@ internal sealed class WindowQualification {
                 int scanWindow = _player.Fleet.RouteTicks( scout ) + _player.Fleet.Planet( 3 ).SurveyRequired + 2;
                 for ( int i = 0; i < scanWindow && !_player.Fleet.HasMerchantOffer; ++i ) _player.Fleet.Step( );
                 if ( !_player.Fleet.HasMerchantOffer ) throw new InvalidOperationException( "View qualification did not reach the merchant offer." );
-                _player.Dispatch = _player.Fleet.DispatchCount - 1;
+                _player.Panels.Dispatch = _player.Fleet.DispatchCount - 1;
                 _player.SelectTab( CommandTab.Events );
             }
             if ( result.Frames == 11 ) {
                 _player.SelectTab( CommandTab.Hidden );
-                _player.Menu = new( new( _view.Viewport.Width - 5, _view.Viewport.Height - 5 ), 3 );
+                _player.Panels.Menu = new( new( _view.Viewport.Width - 5, _view.Viewport.Height - 5 ), 3 );
             }
             if ( result.Frames == 13 ) {
                 _player.Galaxy = true;
@@ -167,9 +167,9 @@ internal sealed class WindowQualification {
                     "Receiver World is in sensor range.", ContentArt.Receiver, "FOCUS ARRIVAL", "KEEP CURRENT VIEW" ), null, null) );
             }
             if ( result.Frames == 12 ) {
-                _player.Menu = null;
-                _player.BuildCatalog = true;
-                _player.CatalogLayer = SiteLayer.Surface;
+                _player.Panels.Menu = null;
+                _player.Panels.BuildCatalog = true;
+                _player.Panels.CatalogLayer = SiteLayer.Surface;
                 _player.Planet = FleetSimulation.Homeworld;
                 _names.Rename( window, forceFleet: false );
                 if ( _names.Editor is not { Modal: false, Visible: true } || _player.Paused )
@@ -181,7 +181,7 @@ internal sealed class WindowQualification {
                 _names.Editor.Close( );
                 _player.Galaxy = false;
                 _player.Briefings.Clear();
-                _player.BuildCatalog = false;
+                _player.Panels.BuildCatalog = false;
                 _player.Planet = 0;
                 _camera.LookAt( _player.Fleet, _player.Fleet.Bodies[0].Center.ToVector2( ) );
                 _camera.Zoom = .28f;

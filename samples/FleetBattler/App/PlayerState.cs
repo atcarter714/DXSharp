@@ -2,11 +2,6 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-// Sound cues that player commands and simulation reports trigger. FleetAudio plays them; tests can record them.
-internal interface IAudioCues {
-    void Cue( string name );
-}
-
 // One player's view of a campaign: the system they are looking at, what they have selected, which panels are open, the
 // briefings waiting on them, recent notices and the game clock. Its methods turn player commands into simulation orders
 // and the simulation's reports into notices and sound cues.
@@ -35,12 +30,8 @@ internal sealed class PlayerState {
 
     // System view panels.
     internal int Planet;
-    internal BodyMenu? Menu;
-    internal CommandTab CommandTab = CommandTab.Hidden;
-    internal int Dispatch, FleetScroll, YardInspector = -1, YardPage;
-    internal bool ShipDetails, BuildCatalog, OreShort;
-    internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
-    internal SiteLayer CatalogLayer = SiteLayer.Orbit;
+    internal readonly HudPanels Panels = new( );
+    internal bool OreShort;
     internal ShipDesigner Designer { get; private set; } = new( );
     internal ResearchDesk ResearchDesk { get; private set; } = new( );
 
@@ -93,7 +84,7 @@ internal sealed class PlayerState {
         GalaxyView = GalaxyView.Overview;
         RouteTarget = FleetSimulation.Proxima;
         RouteNotice = null;
-        RosterPage = YardPage = 0;
+        RosterPage = Panels.YardPage = 0;
         Enter( 0 );
         Designer.Open( Fleet, HullBlueprint.Corvette );
     }
@@ -103,7 +94,7 @@ internal sealed class PlayerState {
         Galaxy = !Galaxy;
         GalaxyRoster = Galaxy && Fleet.CyanCount > 0;
         RouteNotice = null;
-        Menu = null;
+        Panels.Menu = null;
         GalaxyToggled?.Invoke( );
     }
 
@@ -113,7 +104,7 @@ internal sealed class PlayerState {
         if ( Fleet.QueueWing( ) ) {
             OreShort = false;
             Notify( $"CORVETTE WING QUEUED / {Fleet.QueuedWings} IN PRODUCTION" );
-            _cues.Cue( "order" );
+            _cues.Cue( SoundCue.Order );
             return;
         }
         OreShort = Fleet.Ore < Fleet.CurrentWingCost;
@@ -144,12 +135,12 @@ internal sealed class PlayerState {
                         "OPEN RESEARCH", "DISMISS", tech.Benefit ), () => {
                         if ( Fleet != system ) Enter( system.SystemIndex );
                         Galaxy = false;
-                        ResearchBranch = ResearchCatalog.Current.PageOf( entry.Technology );
+                        Panels.ResearchBranch = ResearchCatalog.Current.PageOf( entry.Technology );
                         ResearchDesk.Select( entry.Technology );
-                        YardInspector = -1;
-                        CommandTab = CommandTab.Research;
+                        Panels.YardInspector = -1;
+                        Panels.CommandTab = CommandTab.Research;
                     }, null) );
-                    _cues.Cue( "launch" );
+                    _cues.Cue( SoundCue.Launch );
                     break;
                 case CampaignEventKind.EconomicCharter:
                     Briefings.Enqueue( (new( "THE FRONTIER CHARTER", $"{system.PlayerFaction.Name} / FIRST SURVEY",
@@ -178,7 +169,7 @@ internal sealed class PlayerState {
                     Briefings.Enqueue( (new( "EXPEDITION ARRIVED", "PROXIMA / FLIGHT OPERATIONS",
                         "The first crossing is complete. Other star routes are open. Survey Receiver World and send a constructor to establish an orbital lab and restore the transmitter.",
                         ContentArt.Receiver, "FOCUS ARRIVAL", "KEEP CURRENT VIEW" ), () => Enter( system.SystemIndex ), null) );
-                    _cues.Cue( "launch" );
+                    _cues.Cue( SoundCue.Launch );
                     break;
                 case CampaignEventKind.ReceiverDecision:
                     bool canClaim = system.CanClaimReceiver;
@@ -287,7 +278,7 @@ internal sealed class PlayerState {
             case GalaxyAction.FusionResearch:
                 Galaxy = false;
                 SelectTab( CommandTab.Research );
-                ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
+                Panels.ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
                 ResearchDesk.Select( ResearchTopic.Fusion );
                 break;
             case GalaxyAction.Move: IssueTravel( survey: false ); break;
@@ -304,12 +295,10 @@ internal sealed class PlayerState {
         }
         if ( RouteNotice is not null || !Campaign.Travel( Fleet, RouteTarget, Selection.Ships, survey ) ) return;
         Selection.Prune( Fleet );
-        _cues.Cue( "launch" );
+        _cues.Cue( SoundCue.Launch );
     }
 
     internal void Enter( int index ) {
-        FleetScroll = 0;
-        ShipDetails = false;
         Fleet = Campaign.System( index );
         if ( Selections[index] is not { } activeSelection ) {
             Selections[index] = activeSelection = new CommandSelection( Fleet.Capacity );
@@ -319,14 +308,8 @@ internal sealed class PlayerState {
         Selection.Prune( Fleet );
         GalaxyRoster = false;
         Planet = Fleet.Established ? FleetSimulation.Homeworld : -1;
-        YardInspector = -1;
         Alerts.Reset( Fleet );
-        CatalogLayer = SiteLayer.Orbit;
-        BuildCatalog = false;
-        ResearchBranch = ResearchBranch.Industry;
-        CommandTab = CommandTab.Hidden;
-        Dispatch = Math.Max( 0, Alerts.DispatchesSeen - 1 );
-        Menu = null;
+        Panels.Reset( Math.Max( 0, Alerts.DispatchesSeen - 1 ) );
         OreShort = Galaxy = false;
         if ( !Home.Frontier ) Clock.Reset( );
         SystemEntered?.Invoke( );
@@ -346,7 +329,7 @@ internal sealed class PlayerState {
     internal void Command( CommandAction action ) {
         switch ( action ) {
             case CommandAction.Toggle:
-                SelectTab( CommandTab == CommandTab.Hidden ? CommandTab.Economy : CommandTab );
+                SelectTab( Panels.CommandTab == CommandTab.Hidden ? CommandTab.Economy : Panels.CommandTab );
                 break;
             case CommandAction.Economy: SelectTab( CommandTab.Economy ); break;
             case CommandAction.Fleet: SelectTab( CommandTab.Fleet ); break;
@@ -354,23 +337,23 @@ internal sealed class PlayerState {
             case CommandAction.Events: SelectTab( CommandTab.Events ); break;
             case CommandAction.Research: SelectTab( CommandTab.Research ); break;
             case CommandAction.CancelResearch: CancelOrder( Fleet.CancelResearch( ) ); break;
-            case CommandAction.Earlier: Dispatch = Math.Max( 0, Dispatch - 1 ); break;
-            case CommandAction.Later: Dispatch = Math.Clamp( Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
+            case CommandAction.Earlier: Panels.Dispatch = Math.Max( 0, Panels.Dispatch - 1 ); break;
+            case CommandAction.Later: Panels.Dispatch = Math.Clamp( Panels.Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
         }
     }
 
     internal void SelectTab( CommandTab tab ) {
-        YardInspector = -1;
-        CommandTab = CommandTab == tab ? CommandTab.Hidden : tab;
-        if ( CommandTab == CommandTab.Fleet ) Designer.Open( Fleet, Designer.Hull );
+        Panels.YardInspector = -1;
+        Panels.CommandTab = Panels.CommandTab == tab ? CommandTab.Hidden : tab;
+        if ( Panels.CommandTab == CommandTab.Fleet ) Designer.Open( Fleet, Designer.Hull );
     }
 
     internal void OpenYard( int body ) {
         if ( !Fleet.CanOpenYard( body ) ) return;
-        YardInspector = Planet = body;
-        YardPage = 0;
-        BuildCatalog = false;
-        CommandTab = CommandTab.Hidden;
+        Panels.YardInspector = Planet = body;
+        Panels.YardPage = 0;
+        Panels.BuildCatalog = false;
+        Panels.CommandTab = CommandTab.Hidden;
     }
 
     internal void CycleStance( ) {
@@ -392,7 +375,7 @@ internal sealed class PlayerState {
             return;
         }
         Notify( $"{sent} SHIP(S) / {order.ToString().ToUpperInvariant()} ORDERED" );
-        _cues.Cue( "order" );
+        _cues.Cue( SoundCue.Order );
     }
 
     internal void Settle( int body ) {
@@ -400,7 +383,7 @@ internal sealed class PlayerState {
         if ( Fleet.ColonyBlock( body, unit ) is { } reason ) { Notify( reason ); return; }
         if ( unit is { } selected && Fleet.BeginColony( body, selected ) ) {
             Notify( $"COLONY SHIP DISPATCHED / {Fleet.BodyName( body )}" );
-            _cues.Cue( "order" );
+            _cues.Cue( SoundCue.Order );
         }
     }
 
@@ -408,24 +391,24 @@ internal sealed class PlayerState {
         bool changed = split ? Fleet.SplitFleets( Selection.Ships ) : Fleet.MergeFleets( Selection.Ships );
         Notify( split ? changed ? "FLEET SPLIT INTO INDEPENDENT UNITS" : "SELECT SHIPS IN A MERGED FLEET"
             : changed ? "COMBAT GROUPS MERGED" : "SELECT TWO OR MORE COMBAT GROUPS" );
-        if ( changed ) _cues.Cue( "order" );
+        if ( changed ) _cues.Cue( SoundCue.Order );
     }
 
     internal void BuildProject( int body, PlanetFacility facility ) {
         var builder = Selection.SurveyUnit( Fleet );
         if ( Fleet.ConstructionBlock( body, facility, builder ) is { } reason ) { Notify( reason ); return; }
         if ( Fleet.BuildFacility( body, facility, builder ) ) {
-            BuildCatalog = false;
+            Panels.BuildCatalog = false;
             string crew = FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface ? "LOCAL CREW WORKING"
                 : $"{UnitName( builder!.Value )} DISPATCHED";
             Notify( $"{crew} / {FleetHud.SiteName( facility )}" );
-            _cues.Cue( "order" );
+            _cues.Cue( SoundCue.Order );
         }
     }
     internal void CancelOrder( bool canceled ) {
         if ( !canceled ) return;
         Notify( "ORDER CANCELED / COST RETURNED" );
-        _cues.Cue( "order" );
+        _cues.Cue( SoundCue.Order );
     }
 
     internal void Notify( string text ) {
@@ -441,12 +424,12 @@ internal sealed class PlayerState {
     internal void PlanetOrder( PlanetAction action, int body ) {
         if ( action is PlanetAction.Inspect or PlanetAction.Construction ) {
             Planet = body;
-            YardInspector = -1;
-            BuildCatalog = action == PlanetAction.Construction;
-            CatalogLayer = SiteLayer.Orbit;
+            Panels.YardInspector = -1;
+            Panels.BuildCatalog = action == PlanetAction.Construction;
+            Panels.CatalogLayer = SiteLayer.Orbit;
             return;
         }
-        if ( action == PlanetAction.Close ) { Planet = -1; YardInspector = -1; BuildCatalog = false; return; }
+        if ( action == PlanetAction.Close ) { Planet = -1; Panels.YardInspector = -1; Panels.BuildCatalog = false; return; }
         if ( Fleet.Frontier && action is PlanetAction.Research or PlanetAction.Industry or PlanetAction.Drive ) {
             SelectTab( CommandTab.Research );
             return;
@@ -463,14 +446,14 @@ internal sealed class PlayerState {
             if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS FOR A FLYBY" ); return; }
             if ( !Selection.Issue( Fleet, default, flyby: body ) ) { Notify( "NO FLYBY SOLUTION WITH CURRENT DRIVE" ); return; }
             Notify( $"VIA {Fleet.BodyName( body )} TO {Fleet.BodyName( Fleet.FlybyDestination( body ) )}" );
-            _cues.Cue( "order" );
+            _cues.Cue( SoundCue.Order );
             return;
         }
         if ( action == PlanetAction.Orbit ) {
             if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS TO ORBIT" ); return; }
             if ( !Selection.Issue( Fleet, default, orbit: body ) ) { Notify( "OUTER BELT REQUIRES LONG BURN DRIVE" ); return; }
             Notify( $"{SelectionName( )} TRANSFER TO {Fleet.BodyName( body )}" );
-            _cues.Cue( "order" );
+            _cues.Cue( SoundCue.Order );
             return;
         }
         if ( action == PlanetAction.Research ) {
@@ -481,7 +464,7 @@ internal sealed class PlayerState {
             if ( Fleet.IndustryUpgrade ) { Notify( "INDUSTRY UPGRADE ACTIVE" ); return; }
             if ( !Fleet.ResearchIndustry( ) ) { Notify( "INDUSTRY RESEARCH NEEDS 24 SCIENCE" ); return; }
             Notify( "INDUSTRY UPGRADED / NEW WINGS 42 ORE" );
-            _cues.Cue( "launch" );
+            _cues.Cue( SoundCue.Launch );
             return;
         }
         if ( body <= 0 ) { Notify( "SELECT A PLANET OR MOON" ); return; }
@@ -490,7 +473,7 @@ internal sealed class PlayerState {
         if ( action == PlanetAction.CancelSurvey ) {
             if ( Fleet.CancelSurvey( body ) ) {
                 Notify( "SURVEY CANCELED / ORBIT RETAINED" );
-                _cues.Cue( "order" );
+                _cues.Cue( SoundCue.Order );
             }
             return;
         }
@@ -503,13 +486,13 @@ internal sealed class PlayerState {
                 return;
             }
             Notify( $"{UnitName( unit )} SURVEYING {Fleet.BodyName( body )}" );
-            _cues.Cue( "survey-assign" );
+            _cues.Cue( SoundCue.SurveyAssign );
             return;
         }
         if ( action == PlanetAction.Yard ) {
             if ( Fleet.BuildYard( body ) ) {
                 Notify( "ORBITAL SHIPYARD UNDER CONSTRUCTION" );
-                _cues.Cue( "order" );
+                _cues.Cue( SoundCue.Order );
             } else Notify( (Fleet.Frontier ? Fleet.YardAt( body ) >= 0 : Fleet.YardBody >= 0) ? "SHIPYARD ALREADY ASSIGNED" : "SHIPYARD NEEDS A SURVEY AND 55 ORE" );
             return;
         }
@@ -524,6 +507,6 @@ internal sealed class PlayerState {
             : !status.Surveyed ? "SURVEY THIS BODY BEFORE BUILDING"
             : Fleet.Ore < cost ? "INSUFFICIENT ORE FOR CONSTRUCTION"
             : facility == PlanetFacility.Mine && Fleet.Frontier ? "SELECT AN AVAILABLE MINER AT A DEPOSIT" : "CONSTRUCTION SLOT UNAVAILABLE" );
-        if ( started ) _cues.Cue( "launch" );
+        if ( started ) _cues.Cue( SoundCue.Launch );
     }
 }

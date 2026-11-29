@@ -1,0 +1,129 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace FleetBattler;
+
+// What a glyph is, which picks how HudRenderer's pixel shader fills it and how far forward it sits.
+internal enum GlyphKind : uint {
+    // A 5x7 bitmap cell, such as a letter: the set bits are drawn in the tint.
+    Bitmap = 0,
+    // Solid rectangles at three depths: a panel's backing, a fill on it, and an accent drawn over both.
+    Backing = 1, Fill = 2, Accent = 3,
+    // A tile of the 3x3 art atlas.
+    AtlasTile = 4,
+    // A shaded planet sprite, with rings, spin and the Sun's direction packed into its bits.
+    Body = 6,
+    // A 7x7 bitmap icon.
+    Icon = 7,
+    // One half of a full-screen artwork texture.
+    Artwork = 8,
+    // A shaded disc, optionally with a ring, for map markers.
+    Disc = 9
+}
+
+// One instanced quad of the HUD, in screen pixels: 48 bytes, the layout HudRenderer's vertex shader reads.
+[StructLayout( LayoutKind.Sequential )]
+internal readonly record struct HudGlyph( Vector4 Rectangle, Vector4 Tint, uint Low, uint High, GlyphKind Kind, uint Overlay );
+
+// The HUD's draw list for one frame. Callers draw in HUD units, a resolution-independent space about 660 by 500 units at
+// any window size, and the canvas scales each glyph to whole screen pixels so text stays crisp. It knows nothing about the
+// game, which FleetHud draws on it, or about the GPU, which HudRenderer feeds from Glyphs.
+internal sealed class HudCanvas {
+    internal const int Capacity = 4096;
+
+    private readonly HudGlyph[] _glyphs = new HudGlyph[Capacity];
+    private int _count;
+    // Labels placed this frame; a later label that would overlap one of them is left out.
+    private readonly Vector4[] _labels = new Vector4[96];
+    private int _labelCount;
+
+    // Screen pixels per HUD unit.
+    internal float Scale { get; private set; } = 1;
+    // Which stacked layer new glyphs belong to: 0 for the base HUD, and 1 to 3 for popups that must cover it, each drawn
+    // in front of the one below.
+    internal uint Overlay { get; set; }
+    // Depth change per screen pixel of sphere bulge, so body sprites sit among the ships; zero draws them as flat HUD art.
+    internal float DepthPerPixel { get; set; }
+
+    internal ReadOnlySpan<HudGlyph> Glyphs => _glyphs.AsSpan( 0, _count );
+
+    // Starts a frame for a window of this size in pixels.
+    internal void Begin( int width, int height ) {
+        _count = 0;
+        _labelCount = 0;
+        Overlay = 0;
+        DepthPerPixel = 0;
+        Scale = ScaleFor( width, height );
+    }
+
+    internal static float ScaleFor( int width, int height ) => Math.Clamp( MathF.Min( height / 500f, width / 660f ), 0.8f, 2.5f );
+
+    // A glyph whose rectangle is in HUD units; the canvas scales it and stamps the current overlay.
+    internal void Add( Vector4 rectangle, Vector4 tint, uint low, uint high, GlyphKind kind ) =>
+        AddPixels( rectangle * Scale, tint, low, high, kind, Overlay );
+
+    // A glyph whose rectangle is already in screen pixels, such as a planet sprite placed by the camera.
+    internal void AddPixels( Vector4 rectangle, Vector4 tint, uint low, uint high, GlyphKind kind, uint overlay = 0 ) {
+        if ( _count < _glyphs.Length ) _glyphs[_count++] = new( rectangle, tint, low, high, kind, overlay );
+    }
+
+    // A solid rectangle at depth 1 (backing), 2 (fill) or 3 (accent).
+    internal void Rect( float x, float y, float width, float height, Vector4 color, uint layer = 2 ) =>
+        Add( new( x, y, width, height ), color, uint.MaxValue, 7, (GlyphKind)layer );
+
+    // The size of one bitmap cell in whole screen pixels for text of this size.
+    internal float GlyphPitch( float size ) => MathF.Max( 1, MathF.Round( size * Scale ) );
+    internal float TextWidth( int count, float size ) => count * 6 * GlyphPitch( size ) / Scale;
+
+    internal void Text( ReadOnlySpan<char> text, float x, float y, float size, Vector4 tint ) {
+        // Align each bitmap cell to complete screen pixels, including at fractional HUD scales.
+        float pitch = GlyphPitch( size );
+        float pixelX = MathF.Round( x * Scale ), pixelY = MathF.Round( y * Scale );
+        foreach ( char value in text ) {
+            if ( HudFont.Glyph( value ) is { } bits )
+                AddPixels( new( pixelX, pixelY, 5 * pitch, 7 * pitch ), tint, (uint)bits, (uint)(bits >> 32), GlyphKind.Bitmap, Overlay );
+            pixelX += 6 * pitch;
+        }
+    }
+
+    // Text cut to the characters that fit width.
+    internal void FitText( ReadOnlySpan<char> text, float x, float y, float width, float size, Vector4 tint ) {
+        int cells = Math.Max( 0, (int)(width / TextWidth( 1, size )) );
+        Text( text[..Math.Min( cells, text.Length )], x, y, size, tint );
+    }
+
+    // Text broken into lines at spaces and newlines to fit width, and cut at height.
+    internal void WrapText( ReadOnlySpan<char> text, float x, float y, float width, float height, float size, Vector4 tint ) {
+        int cells = Math.Max( 1, (int)(width / TextWidth( 1, size )) );
+        float line = 7 * GlyphPitch( size ) / Scale + 4;
+        for ( float row = 0; row + line <= height && !text.IsEmpty; row += line ) {
+            int hardBreak = text.IndexOf( '\n' );
+            if ( hardBreak < 0 ) hardBreak = text.Length;
+            int count = Math.Min( cells, hardBreak );
+            if ( hardBreak > cells && text[..count].LastIndexOf( ' ' ) is > 0 and var word ) count = word;
+            Text( text[..count], x, y + row, size, tint );
+            text = text[(count == hardBreak && count < text.Length ? count + 1 : count)..].TrimStart( ' ' );
+        }
+    }
+
+    // A single bitmap glyph from seven rows of five bits, the leftmost pixel in the low bit.
+    internal void Bitmap( ReadOnlySpan<uint> rows, float x, float y, float size, Vector4 tint ) {
+        float pitch = GlyphPitch( size );
+        ulong bits = HudFont.Pack( rows );
+        AddPixels( new( MathF.Round( x * Scale ), MathF.Round( y * Scale ), 5 * pitch, 7 * pitch ), tint, (uint)bits, (uint)(bits >> 32), GlyphKind.Bitmap, Overlay );
+    }
+
+    // A 7x7 icon, its 49 bits packed in reading order.
+    internal void Icon( ulong bits, float x, float y, float size, Vector4 tint ) =>
+        Add( new( x, y, size, size ), tint, (uint)bits, (uint)(bits >> 32), GlyphKind.Icon );
+
+    // Claims a label's box for this frame, or reports that an earlier label already covers part of it.
+    internal bool PlaceLabel( Vector4 box ) {
+        for ( int i = 0; i < _labelCount; ++i ) {
+            var other = _labels[i];
+            if ( box.X < other.X + other.Z && other.X < box.X + box.Z && box.Y < other.Y + other.W && other.Y < box.Y + box.W ) return false;
+        }
+        if ( _labelCount < _labels.Length ) _labels[_labelCount++] = box;
+        return true;
+    }
+}

@@ -24,15 +24,14 @@ internal sealed partial class FleetHud {
     ];
 
     private void Icon( HudIcon icon, float x, float y, float size, Vector4 tint ) {
-        ulong bits = Icons[(int)icon];
-        _glyphs[_count++] = new( new Vector4( x, y, size, size ) * _scale, tint, (uint)bits, (uint)(bits >> 32), 7, _overlay );
+        _canvas.Icon( Icons[(int)icon], x, y, size, tint );
     }
 
     private void IconButton( float x, float y, float width, HudIcon icon, ReadOnlySpan<char> title, bool enabled, bool active = false ) {
-        Rect( x, y, width, 21, active ? Active : Well );
+        _canvas.Rect( x, y, width, 21, active ? Active : Well );
         Vector4 tint = active ? White : enabled ? SpaceDraw.Cyan : Disabled;
         Icon( icon, x + 4, y + 5, 11, tint );
-        FitText( title, x + 19, y + 7, width - 22, 1, tint );
+        _canvas.FitText( title, x + 19, y + 7, width - 22, 1, tint );
     }
 
     private void Wallet( FleetSimulation fleet, float x, float y, bool income = false ) {
@@ -46,7 +45,7 @@ internal sealed partial class FleetHud {
             int length;
             if ( income ) line.TryWrite( $"{balance}  {rate:+0;-0;0}", out length );
             else line.TryWrite( $"{balance}", out length );
-            Text( line[..length], left + 14, y + 1, 1, tint );
+            _canvas.Text( line[..length], left + 14, y + 1, 1, tint );
         }
     }
 
@@ -57,16 +56,16 @@ internal sealed partial class FleetHud {
 
     private void DrawShipyard( Layout layout, FleetSimulation fleet, int body, float speed, int page ) {
         float x = YardLeft( layout ), y = YardTop;
-        _overlay = 2;
+        _canvas.Overlay = 2;
         PanelAt( x, y, YardWidth, YardHeight, EnergyTint );
         Icon( HudIcon.Yard, x + 11, y + 10, 16, EnergyTint );
-        Text( fleet.YardAt( body ) == 0 ? "ORBITAL SHIPYARD" : "CIVILIAN DOCK", x + 35, y + 10, 1.45f, White );
-        Text( fleet.BodyName( body ), x + 35, y + 32, 1, Label );
+        _canvas.Text( fleet.YardAt( body ) == 0 ? "ORBITAL SHIPYARD" : "CIVILIAN DOCK", x + 35, y + 10, 1.45f, White );
+        _canvas.Text( fleet.BodyName( body ), x + 35, y + 32, 1, Label );
         Button( x + 390, y + 8, 22, "X", true );
         Wallet( fleet, x + 216, y + 31 );
-        Rect( x + 220, y + 59, 1, 163, Well );
-        Text( "SHIP DESIGNS", x + 11, y + 60, 1.15f, White );
-        Text( "BUILD QUEUE", x + 233, y + 60, 1.15f, White );
+        _canvas.Rect( x + 220, y + 59, 1, 163, Well );
+        _canvas.Text( "SHIP DESIGNS", x + 11, y + 60, 1.15f, White );
+        _canvas.Text( "BUILD QUEUE", x + 233, y + 60, 1.15f, White );
 
         Span<char> label = stackalloc char[44];
         int length;
@@ -75,38 +74,38 @@ internal sealed partial class FleetHud {
             var blueprint = (HullBlueprint)(start + i);
             var hull = fleet.Hull( blueprint );
             float row = y + 80 + i * 45;
-            Rect( x + 10, row, 202, 41, Well );
+            _canvas.Rect( x + 10, row, 202, 41, Well );
             Art( HullArt( hull.Role ), x + 11, row + 2, 34, 33 );
-            Text( hull.Name, x + 50, row + 5, 1, White );
+            _canvas.Text( hull.Name, x + 50, row + 5, 1, White );
             string? block = fleet.ShipOrderBlock( body, blueprint );
             Cost( hull.Cost, x + 50, row + 17 );
             if ( block is null ) label.TryWrite( $"{TimeLeft( hull.Duration, speed )}", out length );
             else length = CopyStatus( block, label );
-            Text( label[..length], x + 50, row + 29, 1, block is null ? Label : Disabled );
+            _canvas.Text( label[..length], x + 50, row + 29, 1, block is null ? Label : Disabled );
             if ( block is null ) Button( x + 170, row + 13, 37, "ADD", true );
         }
 
         var orders = fleet.YardQueue( body );
         for ( int i = 0; i < FleetSimulation.YardQueueLimit; ++i ) {
             float row = y + 80 + i * 33;
-            Rect( x + 232, row, 179, 30, i == 0 && !orders.IsEmpty ? Active : Well );
+            _canvas.Rect( x + 232, row, 179, 30, i == 0 && !orders.IsEmpty ? Active : Well );
             if ( i >= orders.Length ) {
-                Text( i == 0 ? "IDLE" : "OPEN", x + 240, row + 8, 1, Label );
+                _canvas.Text( i == 0 ? "IDLE" : "OPEN", x + 240, row + 8, 1, Label );
                 continue;
             }
             var order = orders[i];
-            FitText( fleet.Hull( order.Hull ).Name, x + 239, row + 4, 139, 1, White );
+            _canvas.FitText( fleet.Hull( order.Hull ).Name, x + 239, row + 4, 139, 1, White );
             int remaining = fleet.ShipRemaining( body );
             if ( i == 0 ) label.TryWrite( $"BUILDING / {TimeLeft( remaining, speed )}", out length );
             else length = CopyStatus( "WAITING", label );
-            Text( label[..length], x + 239, row + 15, 1, Label );
+            _canvas.Text( label[..length], x + 239, row + 15, 1, Label );
             if ( i == 0 ) Progress( new( x + 239, row + 25 ), 128, 1f - (float)remaining / order.Duration, EnergyTint );
             Button( x + 386, row + 4, 20, "X", true );
         }
         Button( x + 10, y + 304, 24, "-", page > 0 );
         Button( x + 186, y + 304, 24, "+", page + 1 < YardPages );
-        Text( $"HULL CATALOG {page + 1}/{YardPages}", x + 42, y + 311, 1, Label );
-        _overlay = 0;
+        _canvas.Text( $"HULL CATALOG {page + 1}/{YardPages}", x + 42, y + 311, 1, Label );
+        _canvas.Overlay = 0;
     }
 
     private static HudHit HitShipyard( Layout layout, Vector2 p, FleetSimulation fleet, int body, int page ) {
@@ -133,7 +132,7 @@ internal sealed partial class FleetHud {
             Icon( icon, x, y, 9, tint );
             Span<char> text = stackalloc char[10];
             text.TryWrite( $"{amount}", out int length );
-            Text( text[..length], x + 12, y + 1, 1, tint );
+            _canvas.Text( text[..length], x + 12, y + 1, 1, tint );
         }
     }
 
@@ -143,10 +142,10 @@ internal sealed partial class FleetHud {
         for ( int i = 0; i < ResearchLabels.Length; ++i )
             IconButton( x + 10 + i % 3 * 110, y + 39 + i / 3 * 23, 106, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count );
         Span<char> line = stackalloc char[64];
-        if ( fleet.ResearchRate == 0 ) Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
+        if ( fleet.ResearchRate == 0 ) _canvas.Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
         else {
             line.TryWrite( $"LAB THROUGHPUT {fleet.ResearchRate}X / {fleet.ScienceIncome} SCI PER CYCLE", out int n );
-            Text( line[..n], x + 11, y + 94, 1, Label );
+            _canvas.Text( line[..n], x + 11, y + 94, 1, Label );
         }
         int pages = ResearchCatalog.Current.PageCount( branch );
         if ( pages > 1 ) Button( x + 254, y + 87, 85, $"PAGE {(int)branch / (int)ResearchBranch.Count + 1}/{pages} >", true );
@@ -157,29 +156,29 @@ internal sealed partial class FleetHud {
             float row = y + 112 + i * 54;
             float inset = tech.Requires.Length == 0 ? 0 : 14;
             if ( inset > 0 ) {
-                Rect( x + 11 + inset - 7, row - 5, 1, 19, Label );
-                Rect( x + 11 + inset - 7, row + 14, 7, 1, Label );
+                _canvas.Rect( x + 11 + inset - 7, row - 5, 1, 19, Label );
+                _canvas.Rect( x + 11 + inset - 7, row + 14, 7, 1, Label );
             }
-            Rect( x + 10 + inset, row, 330 - inset, 49, fleet.ActiveResearch == topic ? Active : Well );
+            _canvas.Rect( x + 10 + inset, row, 330 - inset, 49, fleet.ActiveResearch == topic ? Active : Well );
             Art( (Tile)tech.Artwork, x + 14 + inset, row + 4, 28, 27 );
-            FitText( tech.Name, x + 47 + inset, row + 6, 278 - inset, 1.1f, White );
-            FitText( tech.Benefit, x + 47 + inset, row + 20, 278 - inset, 1, tech.Exclusive is null ? Label : EnergyTint );
+            _canvas.FitText( tech.Name, x + 47 + inset, row + 6, 278 - inset, 1.1f, White );
+            _canvas.FitText( tech.Benefit, x + 47 + inset, row + 20, 278 - inset, 1, tech.Exclusive is null ? Label : EnergyTint );
             if ( fleet.Researched( topic ) ) {
-                Text( "COMPLETE", x + 17 + inset, row + 34, 1, SpaceDraw.Cyan );
+                _canvas.Text( "COMPLETE", x + 17 + inset, row + 34, 1, SpaceDraw.Cyan );
                 continue;
             }
             if ( fleet.ActiveResearch == topic ) {
                 line.TryWrite( $"{TimeLeft( fleet.ResearchRemaining, speed )} LEFT", out int length );
-                Text( line[..length], x + 17 + inset, row + 33, 1, ScienceTint );
+                _canvas.Text( line[..length], x + 17 + inset, row + 33, 1, ScienceTint );
                 Progress( new( x + 145, row + 36 ), 105, fleet.ResearchProgress, ScienceTint );
                 Button( x + 270, row + 25, 64, "CANCEL", true );
             } else if ( fleet.ResearchBlock( topic ) is { } block && block != "INSUFFICIENT RESOURCES" ) {
                 line.TryWrite( $"REQUIRES / {block}", out int length );
-                FitText( line[..length], x + 17 + inset, row + 34, 310 - inset, 1, Disabled );
+                _canvas.FitText( line[..length], x + 17 + inset, row + 34, 310 - inset, 1, Disabled );
             } else {
                 Cost( tech.Cost, x + 17 + inset, row + 33 );
                 line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out int length );
-                Text( line[..length], x + 139 + inset, row + 34, 1, Label );
+                _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
                 Button( x + 270, row + 25, 64, "START", fleet.CanResearch( topic ) );
             }
         }
