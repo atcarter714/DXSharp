@@ -9,7 +9,7 @@ internal enum MotionMode : byte {
     Idle,
     // Formation steering toward a goal with separation from nearby ships.
     Steer,
-    // Riding an orbit or transfer coast: snaps to the planned point and turns toward the planned aim.
+    // Riding an orbit or transfer: burns to follow the planned course, under gravity and within the hull's thrust.
     OnCourse,
     // Frontier combat: matches the contact's velocity at stand-off under gravity.
     Intercept,
@@ -20,10 +20,10 @@ internal enum MotionMode : byte {
 internal struct MotionPlan {
     internal MotionMode Mode;
     internal int Squad;
+    // Where the ship should be at the end of the tick. On a course this is the next point of the planned orbit or transfer.
     internal WorldPoint Goal;
+    // Which way the ship should face when it isn't burning hard, such as along a transfer's cruise or its orbit.
     internal Vector2 Aim;
-    // Engine output the plan asks for on a coast (0 to 1).
-    internal float Drive;
     // The contact's velocity when planning started, so an intercept never reads a velocity another thread is writing.
     internal Vector2 ContactVelocity;
 }
@@ -44,15 +44,36 @@ internal interface IMotionField {
 //
 // Every mode keeps clear of the bodies (see BodyClearance): steering and intercepts bend their course around a body, and
 // every ship, coasting ones included, is held outside every body's surface.
+//
+// On the frontier a ship's velocity only changes by gravity and by its own engines, held to the hull's acceleration. A
+// ship on course follows its planned orbit or transfer the way a pilot flies one: it reads the course's velocity and
+// acceleration off the planned points, burns for the difference from what gravity already gives, and corrects any drift
+// with a burn that never asks for more than the drive can brake. So a ship joining an orbit slows into it with a burn,
+// and one that falls behind its course catches up the same way, never by moving to the planned point.
 internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMotionField field, BodyClearance clearance, int shipCapacity,
     int squadCapacity ) {
     internal const float AvoidRadius = 2.55f;
     private const float ApproachGain = 1.8f, Dt = (float)FleetSimulation.StepSeconds;
+    // How hard a ship on course corrects drift: velocity error falls with rate VelocityGain, and the wanted closing speed is
+    // PositionGain per unit of distance off course, which together damp critically at three radians a second.
+    private const float VelocityGain = 6, PositionGain = 1.5f;
+    // The share of full thrust that attitude thrusters and drive gimbals give whichever way the ship faces. The rest comes
+    // from the main drive only as the ship turns to face the burn.
+    private const float Vernier = 0.25f;
+    // A burn above this share of full thrust turns the ship to face it.
+    private const float FaceBurn = 0.2f;
     // Ships per batch. Large enough that scheduling costs little next to the work, small enough to share among workers.
     private const int BatchSize = 128;
 
     private readonly MotionPlan[] _plans = new MotionPlan[shipCapacity];
     private readonly SquadFlight[] _flights = new SquadFlight[squadCapacity];
+    // Each ship's course as of the last tick it flew one: the planned point, the course velocity read from it, and how many
+    // points in a row it has followed (0 to 2). Settled is where this system left the ship, so a ship that anything else
+    // moves, such as a new ship or one parked in orbit, starts its course afresh instead of reading a jump as a velocity.
+    private readonly WorldPoint[] _courseGoal = new WorldPoint[shipCapacity];
+    private readonly Vector2[] _courseVelocity = new Vector2[shipCapacity];
+    private readonly WorldPoint[] _settled = new WorldPoint[shipCapacity];
+    private readonly byte[] _courseDepth = new byte[shipCapacity];
     private int _count;
 
     // Clears every plan to Idle before a new round of planning.
@@ -74,6 +95,7 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
     private void Move( WorkRange range ) {
         for ( int ship = range.Start; ship < range.End; ++ship ) {
             ref readonly var plan = ref _plans[ship];
+            if ( plan.Mode != MotionMode.OnCourse ) _courseDepth[ship] = 0;
             switch ( plan.Mode ) {
                 case MotionMode.Steer: Steer( ship, plan, _flights[plan.Squad] ); break;
                 case MotionMode.OnCourse: Coast( ship, plan, _flights[plan.Squad] ); break;
@@ -83,14 +105,51 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
     }
 
     private void Coast( int ship, in MotionPlan plan, in SquadFlight flight ) {
-        var position = plan.Goal;
-        var velocity = (position - ships.Positions[ship]) / Dt;
+        var position = ships.Positions[ship];
+        var velocity = ships.Velocities[ship];
+        // Where the course is now and how fast it moves, and the velocity and acceleration that take it to the planned
+        // point by the end of the tick, read off its last three points. With the integrator below, a ship already on the
+        // course stays on it exactly by burning for that acceleration less gravity. A new course assumes the ship already
+        // moves with it, and gets its acceleration from the next tick on.
+        int depth = position == _settled[ship] ? _courseDepth[ship] : 0;
+        var now = depth > 0 ? _courseGoal[ship] : position;
+        var nowVelocity = depth > 1 ? _courseVelocity[ship] : velocity;
+        var nextVelocity = depth > 0 ? (plan.Goal - now) / Dt : velocity;
+        var courseAcceleration = depth > 1 ? (nextVelocity - nowVelocity) / Dt : Vector2.Zero;
+        _courseGoal[ship] = plan.Goal;
+        _courseVelocity[ship] = nextVelocity;
+        _courseDepth[ship] = (byte)Math.Min( depth + 1, 2 );
+
+        float limit = MathF.Max( flight.Flight.Acceleration, 1 );
+        var gravity = field.GravityAt( position );
+        var burn = CourseBurn( now - position, nowVelocity - velocity, courseAcceleration, gravity, limit );
+        float wanted = burn.Length( );
+        var direction = wanted > 1e-5f ? burn / wanted : Vector2.Zero;
+        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], wanted > limit * FaceBurn ? direction : plan.Aim, flight.OrbitalTurn );
+        float aligned = MathF.Max( 0, Vector2.Dot( ships.Headings[ship], direction ) );
+        float available = limit * (Vernier + (1 - Vernier) * aligned * aligned);
+        if ( wanted > available ) {
+            burn *= available / wanted;
+            wanted = available;
+        }
+        velocity += (burn + gravity) * Dt;
+        position += velocity * Dt;
         clearance.Constrain( ref position, ref velocity );
         ships.Velocities[ship] = velocity;
-        ships.Positions[ship] = position;
-        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], plan.Aim, flight.OrbitalTurn );
-        float aligned = MathF.Max( 0, Vector2.Dot( ships.Headings[ship], plan.Aim ) );
-        ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], plan.Drive * aligned * aligned, 0.18f );
+        ships.Positions[ship] = _settled[ship] = position;
+        // The plume shows the main drive, so a burn the ship faces lights it and a small correction barely does.
+        ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], wanted / limit * aligned, 0.18f );
+    }
+
+    // The thrust that keeps a ship on its course: the course's own acceleration, less what gravity already supplies, plus
+    // a correction toward the course. The correction asks for a closing speed the drive can still brake from within the
+    // remaining distance, so a ship far off course closes without overshooting it. Error is how far the course is ahead of
+    // the ship, and slip how much faster the course moves.
+    internal static Vector2 CourseBurn( Vector2 error, Vector2 slip, Vector2 courseAcceleration, Vector2 gravity, float limit ) {
+        float gap = error.Length( );
+        float closing = MathF.Min( gap * PositionGain, MathF.Sqrt( limit * gap ) );
+        var approach = gap > 1e-6f ? error * (closing / gap) : Vector2.Zero;
+        return courseAcceleration + (slip + approach) * VelocityGain - gravity;
     }
 
     private void Steer( int ship, in MotionPlan plan, in SquadFlight flight ) {
@@ -106,6 +165,12 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
             desired *= 0.22f + 0.78f * MathF.Max( Vector2.Dot( ships.Headings[ship], wish ), 0 );
         }
         var velocity = Steering.Mix( ships.Velocities[ship], desired, flight.Response );
+        // On the frontier the change in velocity is held to what the hull's engines can give in a tick.
+        if ( flight.Flight.Acceleration > 0 ) {
+            var change = velocity - ships.Velocities[ship];
+            float most = flight.Flight.Acceleration * Dt;
+            if ( change.LengthSquared( ) > most * most ) velocity = ships.Velocities[ship] + change * (most / change.Length( ));
+        }
         if ( error.LengthSquared( ) < 0.0001f && velocity.LengthSquared( ) < 0.0001f && avoid == Vector2.Zero ) {
             ships.Positions[ship] = goal;
             velocity = Vector2.Zero;

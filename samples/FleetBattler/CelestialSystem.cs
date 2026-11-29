@@ -6,7 +6,9 @@ internal readonly record struct BodyPose( WorldPoint Center, float Radius );
 
 internal static class CelestialSystem {
     internal const int OuterBelt = 4, FrontierBodyCount = 5, BodyCount = 45;
-    internal const float FrontierBodyDisplayScale = 1.4f;
+    // Campaign bodies are this much larger than their catalog size, so they read at system scale. The scale is part of
+    // each body's radius, so what is drawn is what ships orbit and steer around.
+    internal const float CampaignBodyScale = 1.4f;
     internal const float BeltAxis = 1.72f;
     internal const float RockyAxis = 0.45f, GiantAxis = 0.91f, MoonAxis = 0.145f;
     internal const float RockyEccentricity = 0.16f, GiantEccentricity = 0.12f, MoonEccentricity = 0.08f;
@@ -51,6 +53,12 @@ internal static class CelestialSystem {
 
     // moonOffsetDays lengthens every satellite period, so fast moons stay readable on the campaign calendar.
     internal static void Evaluate( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign = false, double moonOffsetDays = 0 ) {
+        EvaluateCatalog( system, tick, radius, bodies, campaign, moonOffsetDays );
+        if ( !campaign ) return;
+        for ( int i = 0; i < bodies.Length; ++i ) bodies[i] = bodies[i] with { Radius = bodies[i].Radius * CampaignBodyScale };
+    }
+
+    private static void EvaluateCatalog( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign, double moonOffsetDays ) {
         if ( system == 0 && bodies.Length == BodyCount ) {
             SolarCatalog.Evaluate( tick, radius, bodies, moonOffsetDays );
             return;
