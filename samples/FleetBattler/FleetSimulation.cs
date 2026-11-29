@@ -96,6 +96,7 @@ internal sealed partial class FleetSimulation {
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
         BoardRadius = MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
         _grid = new SpatialGrid( capacity, NavigationRadius, AvoidRadius );
+        _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;

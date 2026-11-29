@@ -1447,6 +1447,36 @@ internal static class FleetQualification {
             squads.ShipsOf( (int)FactionId.Sol ) == 4, "losing ships updates the squad and its faction total" );
         squads.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, Count = 2, Alive = 2 } );
         Require( squads.Count == 2 && squads.ShipsOf( (int)FactionId.Sol ) == 6, "a retired squad's slot is reused without growing the store" );
+
+        // The weapon system runs on its stores and a rules object alone, without a FleetSimulation.
+        var ships = new ShipStore( 2, refits: false );
+        var crews = new SquadStore( 2 );
+        crews.Place( 0, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, First = 0, Count = 1, Alive = 1 } );
+        crews.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Rival, First = 1, Count = 1, Alive = 1 } );
+        ships.SquadOf[1] = 1;
+        ships.Positions[1] = new Vector2( 6, 0 );
+        ships.Hull[0] = ships.Hull[1] = FleetSimulation.HullCapacity;
+        var cells = new SpatialGrid( 2, navigationRadius: 20, cellSize: 2.55f );
+        cells.Insert( 1, ships.Positions[1] );
+        cells.Insert( 0, ships.Positions[0] );
+        var shots = new EffectLog( 8 );
+        var weapons = new WeaponSystem( ships, crews, cells, shots, new FixedCombatRules( ), frontier: false );
+        Require( weapons.ClosestHostile( 0, (int)FactionId.Sol, 16 ) == 1 && weapons.ClosestHostile( 0, (int)FactionId.Sol, 5 ) == -1,
+            "target search finds the hostile ship only within range" );
+        weapons.Resolve( fire: true );
+        Require( weapons.ShotsFired == 1 && weapons.ShipsLost == 1 && !weapons.Alive( 1 ) && weapons.Alive( 0 ) &&
+            crews.ShipsOf( (int)FactionId.Rival ) == 0 && crews.ShipsOf( (int)FactionId.Sol ) == 1, "a lethal volley destroys only its target" );
+        Require( shots.Fill( effects, 0 ) == 2 && ships.NextShot[0] == 38 && ships.Incoming[1] == 0,
+            "the volley logs a shot and a burst, reloads the gun and clears incoming damage" );
+    }
+
+    private sealed class FixedCombatRules : ICombatRules {
+        public int Tick => 0;
+        public int SlotsInUse => 2;
+        public bool IsHostile( int faction, int toward ) => faction != toward;
+        public bool CanAutoFire( int ship ) => true;
+        public WeaponProfile Weapon( int ship ) => new( WeaponKind.Pulse, 16, 80, 38, EffectStyle.Pulse );
+        public void SquadDestroyed( int squad ) => throw new InvalidOperationException( "only frontier squads report destruction" );
     }
 
     private static void VerifyPlayerState( ) {
