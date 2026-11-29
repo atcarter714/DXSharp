@@ -253,7 +253,7 @@ internal sealed class InputRouter {
                         var hull = (HullBlueprint)hit.Index;
                         if ( _player.Fleet.QueueShip( _player.Panels.YardInspector, hull ) ) {
                             _player.Notify( $"{_player.Fleet.Hull( hull ).Name} QUEUED / {_player.Fleet.BodyName( _player.Panels.YardInspector )}" );
-                            _audio.Cue( "order" );
+                            _audio.Cue( SoundCue.Order );
                         }
                         break;
                     case HudAction.CancelShip: _player.CancelOrder( _player.Fleet.CancelShip( _player.Panels.YardInspector, hit.Index ) ); break;
@@ -282,7 +282,7 @@ internal sealed class InputRouter {
                     case HudAction.MerchantDecision:
                         if ( _player.Fleet.AcceptContract( (MerchantDecision)hit.Index ) ) {
                             _player.Notify( "MERCHANT CONTRACT CONFIRMED" );
-                            _audio.Cue( "dispatch" );
+                            _audio.Cue( SoundCue.Dispatch );
                         }
                         break;
                     case HudAction.UpgradeSite:
@@ -331,7 +331,7 @@ internal sealed class InputRouter {
             if ( !_player.Selection.Issue( _player.Fleet, target ) ) { _player.Notify( "OUTSIDE ROUND TRIP RANGE / RESEARCH DRIVE" ); return; }
             _player.Notify( $"{_player.SelectionName( )} TRANSFER PLOTTED" );
         }
-        _audio.Cue( "order" );
+        _audio.Cue( SoundCue.Order );
     }
 
     private void OnMouseLeave( object? sender, EventArgs e ) => Mouse = null;

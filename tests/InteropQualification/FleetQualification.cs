@@ -1238,6 +1238,25 @@ internal static class FleetQualification {
                 System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian( data[40..] ) == data.Length - 44 &&
                 data[44..].IndexOfAnyExcept( (byte)0 ) >= 0, "procedural cue or track is a non-silent PCM WAV" );
         }
+        foreach ( var cue in Enum.GetValues<SoundCue>( ) ) {
+            using var stream = new MemoryStream( );
+            SynthAudio.WriteWave( stream, SynthAudio.Name( cue ) );
+            Require( stream.Length > 44 && stream.GetBuffer( ).AsSpan( 44, (int)stream.Length - 44 ).IndexOfAnyExcept( (byte)0 ) >= 0,
+                "every sound cue has a procedural sound" );
+        }
+
+        var contact = new CombatContact( );
+        const long start = 10_000;
+        bool skirmish = contact.Update( 2, true, false, start ) | contact.Update( 2, true, false, start + 1_000 );
+        bool fighting = contact.Update( 2, true, false, start + CombatContact.OnsetMs );
+        bool lull = contact.Update( 2, false, false, start + 5_000 ) &&
+            contact.Update( 2, false, false, start + 5_000 + CombatContact.QuietMs - 1 );
+        bool calm = !contact.Update( 2, false, false, start + 5_000 + CombatContact.QuietMs );
+        contact.Update( 2, true, false, start + 40_000 );
+        bool again = contact.Update( 2, true, false, start + 40_000 + CombatContact.OnsetMs );
+        bool moved = !contact.Update( 3, true, false, start + 42_000 );
+        Require( !skirmish && fighting && lull && calm && again && moved,
+            "battle music starts after a sustained fight, outlasts a lull, ends after a long quiet and resets in a new system" );
     }
 
     private static void VerifyEconomy( ) {
@@ -1532,8 +1551,8 @@ internal static class FleetQualification {
     }
 
     private sealed class RecordedCues : IAudioCues {
-        internal readonly List<string> Names = [];
-        public void Cue( string name ) => Names.Add( name );
+        internal readonly List<SoundCue> Names = [];
+        public void Cue( SoundCue cue ) => Names.Add( cue );
     }
 
     private static void VerifyWorldPoints( ) {
@@ -1680,14 +1699,14 @@ internal static class FleetQualification {
         const int target = 3;
         player.PlanetOrder( PlanetAction.Survey, target );
         var scout = home.Planet( target ).SurveyUnit;
-        Require( scout is not null && cues.Names.SequenceEqual( ["survey-assign"] ) && player.Notices[0].Text!.Contains( "SURVEYING" ),
+        Require( scout is not null && cues.Names.SequenceEqual( [SoundCue.SurveyAssign] ) && player.Notices[0].Text!.Contains( "SURVEYING" ),
             "a survey order goes to the selected unit with a notice and a cue" );
         int window = home.RouteTicks( scout!.Value ) + home.Planet( target ).SurveyRequired + 2;
         for ( int i = 0; i < window && !home.Planet( target ).Surveyed; ++i ) home.Step( );
         player.Alerts.Update( );
         string surveyed = $"SURVEYED {home.BodyName( target )}";
         Require( home.Planet( target ).Surveyed && player.Notices.Count( n => n.Text?.EndsWith( surveyed ) == true ) == 1 &&
-            cues.Names.Count( name => name == "survey-complete" ) == 1, "a finished survey is reported as one notice and one cue" );
+            cues.Names.Count( name => name == SoundCue.SurveyComplete ) == 1, "a finished survey is reported as one notice and one cue" );
         int heard = cues.Names.Count;
         player.Alerts.Update( );
         Require( cues.Names.Count == heard, "a report is not repeated on the next frame" );

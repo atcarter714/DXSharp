@@ -1,5 +1,6 @@
 namespace FleetBattler;
 
+// Builds the game's built-in sounds as 16-bit mono WAV files: four procedural music themes and the cues.
 internal static class SynthAudio {
     internal const int SampleRate = 22_050;
     private static readonly int[][] Motifs = [
@@ -9,6 +10,18 @@ internal static class SynthAudio {
         [48, 55, 60, 64, 67, 72, 67, 64]
     ];
 
+    // The WAV file for a cue, built on first use.
+    internal static string PathFor( SoundCue cue ) => PathFor( Name( cue ) );
+
+    internal static string Name( SoundCue cue ) => cue switch {
+        SoundCue.Order => "order", SoundCue.Launch => "launch", SoundCue.Dispatch => "dispatch", SoundCue.Capture => "capture",
+        SoundCue.Laser => "laser", SoundCue.Burst => "burst", SoundCue.Scan => "scan", SoundCue.SurveyAssign => "survey-assign",
+        SoundCue.SurveyComplete => "survey-complete", SoundCue.Piracy => "piracy", SoundCue.Hostile => "hostile",
+        _ => throw new ArgumentOutOfRangeException( nameof(cue) )
+    };
+
+    // The WAV file for a procedural track or cue by name ("survey" for the system theme, "order" for a cue), built and
+    // cached under local app data on first use.
     internal static string PathFor( string name ) {
         int track = Track( name );
         string folder = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData ),

@@ -43,6 +43,7 @@
     <Compile Include="../../samples/FleetBattler/Frontier.cs" Link="Frontier.cs" />
     <Compile Include="../../samples/FleetBattler/FleetSimulation.cs" Link="FleetSimulation.cs" />
     <Compile Include="../../samples/FleetBattler/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)" />
+    <Compile Include="../../samples/FleetBattler/Audio/*.cs" Exclude="../../samples/FleetBattler/Audio/FleetAudio.cs;../../samples/FleetBattler/Audio/MusicPlayer.cs;../../samples/FleetBattler/Audio/CuePlayer.cs" Link="Audio/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/Hud/*.cs" Exclude="../../samples/FleetBattler/Hud/GameMenu.cs" Link="Hud/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/FleetDraw.cs" Link="FleetDraw.cs" />
     <Compile Include="../../samples/FleetBattler/SpaceDraw.cs" Link="SpaceDraw.cs" />
@@ -51,11 +52,8 @@
     <Compile Include="../../samples/FleetBattler/SolarCatalog.cs" Link="SolarCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/CelestialSystem.cs" Link="CelestialSystem.cs" />
     <Compile Include="../../samples/FleetBattler/ComputeTraffic.cs" Link="ComputeTraffic.cs" />
-    <Compile Include="../../samples/FleetBattler/Jukebox.cs" Link="Jukebox.cs" />
-    <Compile Include="../../samples/FleetBattler/VorbisTrack.cs" Link="VorbisTrack.cs" />
     <PackageReference Include="NVorbis" />
     <None Update="Audio/TestTone.ogg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Compile Include="../../samples/FleetBattler/SynthAudio.cs" Link="SynthAudio.cs" />
     <Compile Include="../../samples/FleetBattler/FleetCombat.cs" Link="FleetCombat.cs" />
     <Compile Include="../../samples/FleetBattler/PlanetEconomy.cs" Link="PlanetEconomy.cs" />
     <Compile Include="../../samples/FleetBattler/CommandSelection.cs" Link="CommandSelection.cs" />
