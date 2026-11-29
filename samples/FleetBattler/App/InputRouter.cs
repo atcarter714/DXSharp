@@ -317,7 +317,7 @@ internal sealed class InputRouter {
         }
         if ( e.Button != MouseButtons.Right ) return;
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
-        int enemy = _player.Selection.Count == 0 ? -1 : CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, dimensions, -2, _view.Interpolation );
+        int enemy = _player.Selection.Count == 0 ? -1 : CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, _view.Origin, dimensions, -2, _view.Interpolation );
         if ( enemy >= 0 ) {
             if ( _player.Fleet.Frontier && !_player.HasArmedSelection( ) ) { _player.Notify( "SELECT A WARSHIP TO ATTACK" ); return; }
             _player.Selection.Issue( _player.Fleet, default, hostile: enemy );
@@ -356,7 +356,7 @@ internal sealed class InputRouter {
             _camera.Orbit( e.X - previous.X, e.Y - previous.Y );
         } else if ( _view.TryPick( previous, out var from ) &&
              _view.TryPick( e.Location, out var to ) )
-            _camera.LookAt( _player.Fleet, _camera.Focus + from - to );
+            _camera.LookAt( _player.Fleet, _camera.Focus + (from - to) );
         _panStart = e.Location;
     }
 
@@ -384,11 +384,11 @@ internal sealed class InputRouter {
         _window.Capture = false;
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
         if ( IsDrag( start, e.Location ) ) {
-            _player.Selection.Box( _player.Fleet, DragRect( start, e.Location ), _view.ViewProjection, dimensions, _dragMode, _view.Interpolation );
+            _player.Selection.Box( _player.Fleet, DragRect( start, e.Location ), _view.ViewProjection, _view.Origin, dimensions, _dragMode, _view.Interpolation );
             _player.Planet = -1;
             _lastClickShip = -1;
         } else {
-            int ship = CommandSelection.Hit( _player.Fleet, new( e.X, e.Y ), _view.ViewProjection, dimensions, 0, _view.Interpolation );
+            int ship = CommandSelection.Hit( _player.Fleet, new( e.X, e.Y ), _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
             int hitSite = _player.Fleet.Frontier ? _view.PickSite( new( e.X, e.Y ) ) : -1;
             if ( hitSite >= 0 && _view.ScreenSites[hitSite] is { Facility: PlanetFacility.Yard } yard && _player.Fleet.CanOpenYard( yard.Body ) ) {
                 _player.OpenYard( yard.Body );

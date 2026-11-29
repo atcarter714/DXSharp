@@ -234,43 +234,46 @@ internal static class BattleDraw {
         }
     }
 
-    internal static int FillSolarTracks( FleetSimulation fleet, Span<BattleEffect> output, float interpolation = 1 ) {
+    // The Fill methods write effects relative to origin, the render origin of the frame drawing them (see CameraFrame).
+    internal static int FillSolarTracks( FleetSimulation fleet, Span<BattleEffect> output, WorldPoint origin, float interpolation = 1 ) {
         if ( !fleet.Solar ) return 0;
         float scale = fleet.BoardRadius;
         int next = 0;
         for ( int i = 0; i < SolarTracks.Length; i += OrbitSegments + 1 ) {
             int body = CelestialSystem.FrontierBodyCount + i / (OrbitSegments + 1);
-            var origin = body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center.ToVector2( ) : Vector2.Zero;
+            var parent = (body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center : default) - origin;
             for ( int j = 0; j < OrbitSegments; ++j ) {
-                var from = origin + SolarTracks[i + j] * scale;
-                var to = origin + SolarTracks[i + j + 1] * scale;
+                var from = parent + SolarTracks[i + j] * scale;
+                var to = parent + SolarTracks[i + j + 1] * scale;
                 output[next++] = new( new( from.X, from.Y, to.X, to.Y ), new( 0, 0, 5, 0 ) );
             }
         }
         return next;
     }
 
-    internal static int FillRepairs( FleetSimulation fleet, Span<BattleEffect> output, float interpolation ) {
+    internal static int FillRepairs( FleetSimulation fleet, Span<BattleEffect> output, WorldPoint origin, float interpolation ) {
         int count = 0;
         for ( int ship = 0; ship < fleet.Count; ++ship ) {
             if ( !fleet.RepairingAtYard( ship ) ) continue;
-            var point = fleet.VisualPosition( ship, interpolation );
+            var point = fleet.VisualPosition( ship, interpolation ) - origin;
             output[count++] = new( new( point.X, point.Y, point.X, point.Y ), new( 0, 0, 9, 0 ) );
         }
         return count;
     }
 
-    internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, float interpolation ) {
-        Span<Vector2> points = stackalloc Vector2[RouteSegments + 1];
-        if ( !fleet.CopyRoute( unit, points, out var destination, interpolation ) ) return 0;
+    internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, WorldPoint origin, float interpolation ) {
+        Span<WorldPoint> points = stackalloc WorldPoint[RouteSegments + 1];
+        if ( !fleet.CopyRoute( unit, points, out var routeEnd, interpolation ) ) return 0;
+        var destination = routeEnd - origin;
         int count = 0;
         for ( int i = 0; i < RouteSegments; ++i ) {
-            var start = points[i];
-            var end = points[i + 1];
+            var start = points[i] - origin;
+            var end = points[i + 1] - origin;
             if ( Vector2.DistanceSquared( start, end ) > 1e-6f )
                 output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( 0, 0, 2, 0 ) );
         }
-        if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } target ) {
+        if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } tracked ) {
+            var target = tracked - origin;
             if ( Vector2.DistanceSquared( destination, target ) > 0.05f )
                 output[count++] = new( new( destination.X, destination.Y, target.X, target.Y ), new( 0, 0, 7, 0 ) );
             output[count++] = new( new( target.X, target.Y, target.X, target.Y ), new( 0, 0, 8, 0 ) );

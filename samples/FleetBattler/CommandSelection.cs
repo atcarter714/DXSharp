@@ -74,18 +74,18 @@ internal sealed class CommandSelection {
         Prune( fleet );
     }
 
-    internal void Box( FleetSimulation fleet, Vector4 rectangle, Matrix4x4 viewProjection, Vector2 dimensions, SelectionMode mode, float interpolation = 1 ) {
+    internal void Box( FleetSimulation fleet, Vector4 rectangle, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions, SelectionMode mode, float interpolation = 1 ) {
         if ( mode == SelectionMode.Replace ) Clear( );
         for ( int i = 0; i < fleet.Count; ++i ) {
             if ( !fleet.Alive( i ) || fleet.SideOf( i ) != 0 ) continue;
-            var pixel = Project( fleet.VisualPosition( i, interpolation ), viewProjection, dimensions );
+            var pixel = Project( fleet.VisualPosition( i, interpolation ), origin, viewProjection, dimensions );
             if ( pixel.X >= rectangle.X && pixel.X <= rectangle.Z && pixel.Y >= rectangle.Y && pixel.Y <= rectangle.W )
                 Include( fleet, i, mode );
         }
         Prune( fleet );
     }
 
-    internal static int Hit( FleetSimulation fleet, Vector2 pixel, Matrix4x4 viewProjection, Vector2 dimensions, int faction, float interpolation = 1 ) {
+    internal static int Hit( FleetSimulation fleet, Vector2 pixel, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions, int faction, float interpolation = 1 ) {
         if ( !fleet.CanSeeContacts ) return -1;
         float best = MathF.Pow( MathF.Max( 11, dimensions.Y * 0.013f ), 2 );
         int result = -1;
@@ -93,7 +93,7 @@ internal sealed class CommandSelection {
             if ( !fleet.Alive( i ) ) continue;
             int side = fleet.SideOf( i );
             if ( faction == -2 ? !fleet.IsHostile( (int)FactionId.Sol, side ) : faction >= 0 && side != faction ) continue;
-            float distance = Vector2.DistanceSquared( pixel, Project( fleet.VisualPosition( i, interpolation ), viewProjection, dimensions ) );
+            float distance = Vector2.DistanceSquared( pixel, Project( fleet.VisualPosition( i, interpolation ), origin, viewProjection, dimensions ) );
             if ( distance >= best ) continue;
             best = distance;
             result = i;
@@ -144,6 +144,11 @@ internal sealed class CommandSelection {
         _generations[ship] = fleet.ShipGeneration( ship );
     }
 
+    // A world point in pixels, for a matrix built around origin (see CameraFrame).
+    internal static Vector2 Project( WorldPoint world, WorldPoint origin, Matrix4x4 matrix, Vector2 dimensions ) =>
+        Project( world - origin, matrix, dimensions );
+
+    // A point already relative to the matrix's origin, in pixels.
     internal static Vector2 Project( Vector2 world, Matrix4x4 matrix, Vector2 dimensions ) {
         var clip = Vector4.Transform( new Vector4( world.X, 0.1f, world.Y, 1 ), matrix );
         return (new Vector2( clip.X, -clip.Y ) / clip.W + Vector2.One) * dimensions * 0.5f;

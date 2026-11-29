@@ -179,16 +179,16 @@ internal static class FleetQualification {
         var dimensions = new Vector2( 1_280, 800 );
         var matrix = Matrix4x4.CreateLookAt( new( 0, 145, 80 ), Vector3.Zero, Vector3.UnitY ) *
             Matrix4x4.CreateOrthographic( 250, 165, 0.1f, 380 );
-        var p = CommandSelection.Project( fleet.Positions[0].ToVector2( ), matrix, dimensions );
-        Require( CommandSelection.Hit( fleet, p, matrix, dimensions, 0 ) == 0, "point picking uses camera projection" );
-        selection.Box( fleet, new( p.X - 2, p.Y - 2, p.X + 2, p.Y + 2 ), matrix, dimensions, SelectionMode.Replace );
+        var p = CommandSelection.Project( fleet.Positions[0], default, matrix, dimensions );
+        Require( CommandSelection.Hit( fleet, p, matrix, default, dimensions, 0 ) == 0, "point picking uses camera projection" );
+        selection.Box( fleet, new( p.X - 2, p.Y - 2, p.X + 2, p.Y + 2 ), matrix, default, dimensions, SelectionMode.Replace );
         Require( selection.Count == 1 && selection.Primary == 0, "drag replaces selection" );
         selection.Click( fleet, 1, false, SelectionMode.Add );
         selection.Click( fleet, 0, false, SelectionMode.Toggle );
         Require( selection.Count == 1 && selection.Primary == 1, "shift adds and control toggles" );
         selection.Click( fleet, 1, true, SelectionMode.Replace );
         Require( selection.Count == 6 && selection.Focus( fleet ).Squad == 0, "double click selects a squad" );
-        selection.Box( fleet, new( 0, 0, dimensions.X, dimensions.Y ), matrix, dimensions, SelectionMode.Add );
+        selection.Box( fleet, new( 0, 0, dimensions.X, dimensions.Y ), matrix, default, dimensions, SelectionMode.Add );
         Require( selection.Count == fleet.CyanCount, "box selection excludes hostile units" );
         Require( FleetHud.Hit( new( 510, 179 ), 640, 400, fleet, 1 ) == new HudHit( HudAction.Planet, (int)PlanetAction.Mine ) &&
             FleetHud.Hit( new( 30, 94 ), 640, 400, fleet, 1 ) == new HudHit( HudAction.Squad, 0 ) &&
@@ -621,9 +621,9 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.DriveUpgrade, "long-burn drive finishes research", 1800 );
         Require( fleet.BeginSurvey( scout, belt ), "long-burn drive unlocks belt rendezvous" );
         int end = fleet.Tick + fleet.RouteTicks( scout );
-        Span<Vector2> route = stackalloc Vector2[17];
+        Span<WorldPoint> route = stackalloc WorldPoint[17];
         Require( fleet.RoutePhase( scout ) == NavigationPhase.Burn && fleet.CopyRoute( scout, route, out var endpoint ) &&
-            route[0] == fleet.Center( scout ).ToVector2( ) && route[^1] == endpoint && fleet.Plan( scout ).Destination.ToVector2( ) == endpoint,
+            route[0] == fleet.Center( scout ) && route[^1] == endpoint && fleet.Plan( scout ).Destination == endpoint,
             "displayed route and destination use the actual rendezvous calculation" );
         WorldPoint expected = fleet.Plan( scout ).Destination;
         var originalBelt = fleet.Bodies[belt].Center;
@@ -632,7 +632,7 @@ internal static class FleetQualification {
         Span<BattleEffect> preview = stackalloc BattleEffect[BattleDraw.RouteCapacity];
         fleet.FillInstances( visual, scout );
         Vector2 previousHeading = visual[0].Heading;
-        int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, 1 );
+        int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, default, 1 );
         Require( initialSegments == BattleDraw.RouteCapacity && preview[initialSegments - 1].Segment.X == (float)expected.X &&
             preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == (float)originalBelt.X,
             "rendered route distinguishes the moving host from the predicted rendezvous" );
@@ -1124,10 +1124,10 @@ internal static class FleetQualification {
         int mover = -1;
         for ( int squad = 0; squad < crossing.SquadCount && mover < 0; ++squad )
             if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward * .9f ) ) mover = squad;
-        Span<Vector2> route = stackalloc Vector2[129];
+        Span<WorldPoint> route = stackalloc WorldPoint[129];
         float closest = float.PositiveInfinity;
         if ( mover >= 0 && crossing.CopyRoute( new FleetSelection( mover ), route, out _ ) )
-            foreach ( var point in route ) closest = MathF.Min( closest, point.Length( ) );
+            foreach ( var point in route ) closest = MathF.Min( closest, WorldPoint.Distance( point, default ) );
         Require( mover >= 0 && closest > crossing.Bodies[0].Radius * 1.15f && closest < sunward.Length( ) * .5f,
             "a transfer across the Sun curves around it with clearance instead of passing through" );
         var camera = CameraLimits.Current;
@@ -1519,10 +1519,10 @@ internal static class FleetQualification {
         Require( surfaced && inlineSurfaced, "a failing job rethrows its own exception where its work is completed" );
 
         // Route planning reads body poses through the scheduler; a threaded system plots the same route bit for bit.
-        static Vector2[] Route( IWorkScheduler scheduler ) {
+        static WorldPoint[] Route( IWorkScheduler scheduler ) {
             var crossing = new FleetSimulation( 3, 37, battle: true, frontier: true ) { Scheduler = scheduler };
             var sunward = crossing.Bodies[FleetSimulation.Homeworld].Center;
-            var route = new Vector2[129];
+            var route = new WorldPoint[129];
             for ( int squad = 0; squad < crossing.SquadCount; ++squad )
                 if ( crossing.ShipCount( squad ) > 0 && crossing.Move( new FleetSelection( squad ), -sunward.ToVector2( ) * .9f ) ) {
                     crossing.CopyRoute( new FleetSelection( squad ), route, out _ );
@@ -1622,7 +1622,7 @@ internal static class FleetQualification {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         var camera = new SystemCamera( fleet );
         var limits = CameraLimits.Current;
-        var home = fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( );
+        var home = fleet.Bodies[FleetSimulation.Homeworld].Center;
         Require( camera.TrackedBody == FleetSimulation.Homeworld && camera.Focus == home && camera.ViewFocus == home &&
             camera.Zoom == SystemCamera.DefaultZoom( fleet ) && camera.Tilt == limits.TiltDefault,
             "the solar camera starts on the homeworld at the default zoom and tilt" );
@@ -1633,7 +1633,7 @@ internal static class FleetQualification {
         camera.LookAt( fleet, new( float.NaN, 0 ) );
         bool recovered = camera.Focus == home && !camera.Tracking;
         camera.LookAt( fleet, new( 1e9f, -1e9f ) );
-        Require( recovered && camera.Focus == new Vector2( fleet.NavigationRadius, -fleet.NavigationRadius ),
+        Require( recovered && camera.Focus == new WorldPoint( fleet.NavigationRadius, -fleet.NavigationRadius ),
             "looking at an invalid point returns home and a far point stays inside the chart" );
         camera.LookAt( fleet, home );
         camera.ZoomBy( fleet, 1000, null );
@@ -1645,14 +1645,15 @@ internal static class FleetQualification {
         var cursor = home + new Vector2( 50, 0 );
         camera.ZoomBy( fleet, 1, cursor );
         float kept = 1 - camera.Zoom / before;
-        Require( Vector2.Distance( camera.Focus, home + (cursor - home) * kept ) < 1e-3f,
+        Require( WorldPoint.Distance( camera.Focus, home + (cursor - home) * kept ) < 1e-3f,
             "zooming without a target keeps the point under the cursor in place" );
         camera.LookAt( fleet, home + new Vector2( 400, 0 ) );
         for ( int i = 0; i < 120; ++i ) camera.Update( fleet, 1, .05f );
         var frame = camera.Frame( fleet.BoardRadius, 16f / 9 );
-        var center = Vector4.Transform( new Vector4( camera.ViewFocus.X, 0, camera.ViewFocus.Y, 1 ), frame.ViewProjection );
+        var local = frame.Local( camera.ViewFocus );
+        var center = Vector4.Transform( new Vector4( local.X, 0, local.Y, 1 ), frame.ViewProjection );
         var identity = frame.ViewProjection * frame.InverseViewProjection;
-        Require( Vector2.Distance( camera.ViewFocus, camera.Focus ) < .01f && MathF.Abs( center.X / center.W ) < 1e-4f &&
+        Require( WorldPoint.Distance( camera.ViewFocus, camera.Focus ) < .01f && MathF.Abs( center.X / center.W ) < 1e-4f &&
             MathF.Abs( center.Y / center.W ) < 1e-4f && MathF.Abs( identity.M11 - 1 ) < 1e-3f && MathF.Abs( identity.M44 - 1 ) < 1e-3f &&
             frame.HalfHeight > 0 && frame.EyeDistance >= 1.83f * fleet.BoardRadius,
             "the view glides onto its focus and the frame centers it on screen" );
@@ -1661,8 +1662,8 @@ internal static class FleetQualification {
         var scout = new FleetSelection( 0 );
         if ( SystemCamera.ParkedBody( fleet, scout ) < 0 ) AdvanceUntil( fleet, () => SystemCamera.ParkedBody( fleet, scout ) >= 0, "the scout parks in orbit", 3000 );
         int parked = SystemCamera.ParkedBody( fleet, scout );
-        var body = fleet.VisualBody( parked, 1 ).Center.ToVector2( );
-        float orbit = Vector2.Distance( SystemCamera.UnitPosition( fleet, scout, 1 ), body );
+        var body = fleet.VisualBody( parked, 1 ).Center;
+        float orbit = WorldPoint.Distance( SystemCamera.UnitPosition( fleet, scout, 1 ), body );
         camera.TrackUnit( fleet, scout, 1 );
         float framed = camera.Zoom;
         camera.Update( fleet, 1, .016f );
@@ -1678,6 +1679,35 @@ internal static class FleetQualification {
         Require( MathF.Abs( framed - Math.Clamp( orbit * 1.7f / fleet.BoardRadius, SystemCamera.ClosestZoom( fleet ), SystemCamera.OverviewZoom( fleet ) ) ) < 1e-5f &&
             heldBody && keptBody && fresh.FollowAnchor == -1 && fresh.Focus == SystemCamera.UnitPosition( fleet, scout, 1 ),
             "a parked unit is framed with its body, held on it inside the margin, and followed when zoomed in" );
+
+        // Near Neptune a float steps about 0.016 units, several pixels at the closest zoom. The frame draws around its own
+        // origin, so a ship there moves smoothly on screen however small its step, and a click lands where it should.
+        int neptune = -1;
+        for ( int i = 0; i < fleet.Bodies.Length && neptune < 0; ++i ) if ( SolarCatalog.Get( i ).Name == "NEPTUNE" ) neptune = i;
+        var far = fleet.VisualBody( neptune, 1 ).Center;
+        var steady = new SystemCamera( fleet );
+        steady.LookAt( fleet, far );
+        steady.ZoomBy( fleet, 1000, null );
+        for ( int i = 0; i < 200; ++i ) steady.Update( fleet, 1, .05f );
+        var near = steady.Frame( fleet.BoardRadius, 16f / 9 );
+        var screen = new Vector2( 1_600, 900 );
+        var ship = far + new Vector2( .37f, -.21f );
+        var shown = CommandSelection.Project( ship, near.Origin, near.ViewProjection, screen );
+        var moved = CommandSelection.Project( ship + new Vector2( .004f, 0 ), near.Origin, near.ViewProjection, screen );
+        float pixelsPerUnit = screen.Y / (2 * near.HalfHeight);
+        // Project the ship's point on the plane, unproject that pixel as a click does, and add the frame's origin back.
+        var onPlane = near.Local( ship );
+        var clip = Vector4.Transform( new Vector4( onPlane.X, 0, onPlane.Y, 1 ), near.ViewProjection );
+        var ndc = new Vector2( clip.X, clip.Y ) / clip.W;
+        var nearPoint = Vector4.Transform( new Vector4( ndc, 0, 1 ), near.InverseViewProjection );
+        var farPoint = Vector4.Transform( new Vector4( ndc, 1, 1 ), near.InverseViewProjection );
+        var from = new Vector3( nearPoint.X, nearPoint.Y, nearPoint.Z ) / nearPoint.W;
+        var ray = new Vector3( farPoint.X, farPoint.Y, farPoint.Z ) / farPoint.W - from;
+        var plane = from - ray * (from.Y / ray.Y);
+        var hit = near.Origin + new Vector2( plane.X, plane.Z );
+        Require( neptune > 0 && (float)far.X != far.X + .004 && MathF.Abs( (moved - shown).Length( ) / (.004f * pixelsPerUnit) - 1 ) < .02f &&
+            WorldPoint.Distance( hit, ship ) < .05f / pixelsPerUnit,
+            "near Neptune a 0.004-unit step moves a ship on screen by the right amount, and a click there lands on it" );
     }
 
     private sealed class RecordedCues : IAudioCues {

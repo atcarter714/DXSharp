@@ -20,6 +20,8 @@ internal static class SpaceDraw {
         Texture2D<float4> MoonMap : register(t0);
         SamplerState MoonSampler : register(s0);
         cbuffer Scene : register(b0) {
+            // An orthographic inverse: only each row's xyz is ever used, so _14 and _24 carry the render origin's x and y,
+            // the point every position here is relative to.
             row_major float4x4 InverseViewProjection;
             float4 Viewport;
             float4 Star;
@@ -168,7 +170,8 @@ internal static class SpaceDraw {
             depth = min(depth, bodyDepth);
             // Plane markings (selection ring, route, site marker) hide where a body stands in front of the plane.
             float planeVisible = bodyDepth < -nearPoint.y / ray.y ? 0 : 1;
-            float2 field = world * .0095;
+            // The nebula is fixed to the plane itself, so it is sampled at absolute positions.
+            float2 field = (world + float2(InverseViewProjection._14, InverseViewProjection._24)) * .0095;
             float distortion = Noise(field*.47 + 2.6);
             float clouds = Noise(field*1.9 + distortion*2.3)*.58 + Noise(field*5.7-distortion)*.29 + Noise(field*16)*.13;
             float filament = smoothstep(.43,.82,clouds)*exp(-abs(field.y + field.x*.28)*.17);
@@ -247,25 +250,29 @@ internal static class SpaceDraw {
     }
 
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, SampledTexture2D moon, bool useMoonMap, FleetSimulation fleet, FleetSelection selected,
-        Matrix4x4 viewProjection, Matrix4x4 inverse, int width, int height, float halfHeight, bool showSelection = true, float interpolation = 1 ) {
+        Matrix4x4 viewProjection, Matrix4x4 inverse, int width, int height, float halfHeight, bool showSelection = true, float interpolation = 1,
+        WorldPoint origin = default ) {
+        // Every position the shader sees is relative to origin, the point the matrices were built around.
         float r = fleet.BoardRadius;
         float seconds = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
         var bodies = fleet.Bodies;
         float worldPerPixel = halfHeight * 2 / height;
-        var center = fleet.VisualCenter( selected, interpolation );
+        var center = fleet.VisualCenter( selected, interpolation ) - origin;
         var plan = fleet.Plan( selected );
-        var target = plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination;
+        var target = (plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination) - origin;
         int side = fleet.Capturing >= 0 ? fleet.Capturing : fleet.Owner;
         var tint = side switch { 0 => Cyan, 1 => Amber, _ => Neutral };
         float progress = fleet.CaptureTicks > 0 ? (float)fleet.CaptureTicks / FleetSimulation.CaptureDuration : fleet.Owner >= 0 ? 1 : 0;
         Span<Vector4> values = stackalloc Vector4[16];
         MemoryMarshal.CreateReadOnlySpan( ref inverse, 1 ).CopyTo( MemoryMarshal.Cast<Vector4, Matrix4x4>( values[..4] ) );
+        values[0].W = (float)origin.X;
+        values[1].W = (float)origin.Y;
         values[4] = new( width, height, seconds, worldPerPixel );
         var towardEye = -Vector3.Normalize( Vector3.TransformNormal( Vector3.UnitZ, inverse ) );
         var star = fleet.VisualBody( 0, interpolation ).Center;
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
-            var projected = CelestialSystem.Project( pose, r, viewProjection, width, height, halfHeight,
+            var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
                 fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
             var direction = star - pose.Center;
             projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z) / worldPerPixel;
@@ -275,12 +282,14 @@ internal static class SpaceDraw {
                 ? Exoplanets.Get( fleet.SystemIndex ).Temperature + SurfaceCatalog.SystemSeed( fleet.SystemIndex ) : 5772;
             values[5 + i] = projected;
         }
-        values[9] = new( (float)bodies[0].Center.X, (float)bodies[0].Center.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
-        var earth = fleet.VisualBody( 1, interpolation );
-        values[10] = new( (float)earth.Center.X, (float)earth.Center.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
-        values[11] = new( (float)fleet.Site.X, (float)fleet.Site.Y, fleet.SiteRadius, progress );
+        var sun = bodies[0].Center - origin;
+        values[9] = new( sun.X, sun.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
+        var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
+        values[10] = new( earth.X, earth.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
+        var site = fleet.Site - origin;
+        values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
-            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), r, viewProjection, width, height, halfHeight,
+            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight,
                 fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
@@ -292,7 +301,7 @@ internal static class SpaceDraw {
         values[13] = new( center.X, center.Y, selected.IsShip ? 2.8f : 3.5f + MathF.Sqrt( fleet.ShipCount( selected.Squad ) ) * 2.3f, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
-        values[14] = new( (float)target.X, (float)target.Y, orderMode, (float)plan.Order );
+        values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );
         values[15] = new( Spin( 1, 26 ), Spin( 2, 12 ), Spin( 3, 936 ), 0 );
         Draw( commands, pipeline, moon, values );
 
