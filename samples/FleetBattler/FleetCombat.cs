@@ -9,15 +9,14 @@ internal readonly record struct BattleEffect( Vector4 Segment, Vector4 Style );
 internal sealed partial class FleetSimulation {
     internal const int HullCapacity = 72, EffectCapacity = 512;
     private readonly bool _battle;
-    private readonly int[] _factionCount = new int[(int)FactionId.Count];
     private readonly EffectLog _effects = new( EffectCapacity );
 
     internal int ActiveCount => CyanCount + AmberCount + MerchantCount;
-    internal int CyanCount => _factionCount[0];
-    internal int AmberCount => _factionCount[(int)FactionId.Raiders] + _factionCount[(int)FactionId.Rival] + _factionCount[(int)FactionId.Veyran];
-    internal int MerchantCount => _factionCount[(int)FactionId.Merchants] + _factionCount[(int)FactionId.Compact] +
-        _factionCount[(int)FactionId.Consortium] + _factionCount[(int)FactionId.Asteri];
-    internal int FactionCount( FactionId faction ) => _factionCount[(int)faction];
+    internal int CyanCount => _squads.ShipsOf( 0 );
+    internal int AmberCount => _squads.ShipsOf( (int)FactionId.Raiders ) + _squads.ShipsOf( (int)FactionId.Rival ) + _squads.ShipsOf( (int)FactionId.Veyran );
+    internal int MerchantCount => _squads.ShipsOf( (int)FactionId.Merchants ) + _squads.ShipsOf( (int)FactionId.Compact ) +
+        _squads.ShipsOf( (int)FactionId.Consortium ) + _squads.ShipsOf( (int)FactionId.Asteri );
+    internal int FactionCount( FactionId faction ) => _squads.ShipsOf( (int)faction );
     internal FactionId FactionOf( int ship ) => (FactionId)SideOf( ship );
     internal bool IsHostile( int from, int toward ) => Relationship( (FactionId)from, (FactionId)toward ) == Disposition.Hostile;
     internal int ShotsFired { get; private set; }
@@ -213,8 +212,7 @@ internal sealed partial class FleetSimulation {
         _ships.Hull[ship] = (byte)Math.Max( 0, _ships.Hull[ship] - damage );
         if ( Alive( ship ) ) return;
         ref var squad = ref _squads[_ships.SquadOf[ship]];
-        --squad.Alive;
-        --_factionCount[squad.Faction];
+        _squads.LoseShip( _ships.SquadOf[ship] );
         ++ShipsLost;
         if ( Frontier && squad.Alive == 0 ) ReleaseFleetName( SquadronOf( ship ) );
         Emit( _ships.Positions[ship], _ships.Positions[ship], squad.Faction, burst: true );

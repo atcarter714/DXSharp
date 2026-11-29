@@ -120,8 +120,7 @@ internal sealed partial class FleetSimulation {
             hulls.Add( new( state.Role, state.Design, _ships.Hull[ship], _ships.Shield[ship], _ships.Armor[ship], state.Stance,
                 ShipName( ship ), state.FleetId, FleetName( squad ) ) );
             _ships.Hull[ship] = 0;
-            --state.Alive;
-            --_factionCount[(int)FactionId.Sol];
+            _squads.LoseShip( squad );
             ReleaseFleetName( squad );
         }
         return hulls.ToArray( );

@@ -112,8 +112,7 @@ internal sealed partial class FleetSimulation {
             for ( int ship = raider.First; ship < raider.First + raider.Count; ++ship ) {
                 if ( !Alive( ship ) ) continue;
                 _ships.Hull[ship] = 0;
-                --raider.Alive;
-                --_factionCount[(int)FactionId.Raiders];
+                _squads.LoseShip( squad );
             }
         } else if ( raider.Order.Enemy != 0 || Vector2.DistanceSquared( raider.Order.Target, target ) > 144 )
             Move( squad, target );

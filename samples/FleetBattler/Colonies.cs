@@ -137,8 +137,7 @@ internal sealed partial class FleetSimulation {
                 _colonyShips[body] = null;
                 int ship = unit.IsShip ? unit.Ship : _squads[unit.Squad].First;
                 _ships.Hull[ship] = 0;
-                --_squads[unit.Squad].Alive;
-                --_factionCount[(int)FactionId.Sol];
+                _squads.LoseShip( unit.Squad );
                 ReleaseFleetName( unit.Squad );
                 _population[body] = ColonyLandingPopulation;
                 _nextGrowth[body] = Tick + ColonyGrowthInterval;

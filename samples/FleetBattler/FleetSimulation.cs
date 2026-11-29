@@ -54,13 +54,13 @@ internal sealed partial class FleetSimulation {
     private readonly SpatialGrid _grid;
     private readonly ShipStore _ships;
     private readonly BodyStore _bodyStore;
-    private readonly Squad[] _squads;
+    private readonly SquadStore _squads;
     private readonly bool _rivalPatrol;
     private readonly float _targetLimit;
     private int _amberFirst, _incomeTicks;
     private uint _seed;
 
-    private struct Squad {
+    internal struct Squad {
         internal int First, Count, Faction, Alive, FleetId;
         internal HullRole Role;
         internal FleetStance Stance;
@@ -88,7 +88,7 @@ internal sealed partial class FleetSimulation {
         _seed = seed;
         _rivalPatrol = rivalPatrol;
         int capacity = frontier ? FrontierCapacity : ships + WingGoal * WingSize;
-        _squads = new Squad[frontier ? FrontierCapacity : 2 * SquadsPerFaction + WingGoal];
+        _squads = new SquadStore( frontier ? FrontierCapacity : 2 * SquadsPerFaction + WingGoal );
         _battle = battle;
         _ships = new ShipStore( capacity, refits: frontier );
         int cyan = frontier ? 3 : (ships + 1) / 2;
@@ -181,7 +181,7 @@ internal sealed partial class FleetSimulation {
     internal float SiteRadius { get; }
     internal int Count { get; private set; }
     internal int Capacity => _ships.Positions.Length;
-    internal int SquadCount { get; private set; }
+    internal int SquadCount => _squads.Count;
     internal int Tick { get; private set; }
     internal int Owner { get; private set; } = -1;
     internal int Capturing { get; private set; } = -1;
@@ -655,13 +655,9 @@ internal sealed partial class FleetSimulation {
             _ships.Armor[i] = Frontier && IsWarship( role ) ? (byte)design.Armor : (byte)0;
             _ships.PreviousHeadings[i] = _ships.Headings[i] = heading;
         }
-        _squads[squadIndex] = new( ) { First = first, Count = count, Alive = count, Faction = faction, Home = center, Center = center,
-            FleetId = ++_nextFleetId, Role = role, Design = design, Anchor = center, Direction = heading, Order = new Order { Target = center } };
-        if ( squadIndex == SquadCount ) {
-            ++SquadCount;
-            Count += count;
-        }
-        _factionCount[faction] += count;
+        if ( squadIndex == SquadCount ) Count += count;
+        _squads.Place( squadIndex, new Squad { First = first, Count = count, Alive = count, Faction = faction, Home = center, Center = center,
+            FleetId = ++_nextFleetId, Role = role, Design = design, Anchor = center, Direction = heading, Order = new Order { Target = center } } );
         return squadIndex;
     }
 
