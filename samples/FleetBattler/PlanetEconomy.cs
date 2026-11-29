@@ -6,9 +6,14 @@ internal enum PlanetFacility { Mine, Lab, Depot, Yard, Solar, Habitat, Observato
 internal readonly record struct WingOrder( int Body, ShipDesign Design, int Duration, int Cost );
 internal readonly record struct SiteOrder( int Body, PlanetFacility Facility );
 
-internal readonly record struct PlanetStatus( int Survey, int MineRemaining, int LabRemaining, FleetSelection? SurveyUnit, int SurveyRequired ) {
+// SurveyOrbits is how many orbits the survey needs on the frontier (0 where surveys are timed instead), and Find what
+// the completed survey turned up, if anything.
+internal readonly record struct PlanetStatus( int Survey, int MineRemaining, int LabRemaining, FleetSelection? SurveyUnit, int SurveyRequired,
+    int SurveyOrbits = 0, SurveyFind? Find = null ) {
     internal bool Surveyed => Survey >= SurveyRequired;
     internal float SurveyProgress => (float)Survey / SurveyRequired;
+    // The orbit the survey is on, counting from 1, or 0 for a timed survey.
+    internal int SurveyOrbit => SurveyOrbits == 0 ? 0 : Math.Min( SurveyOrbits, 1 + (int)(SurveyProgress * SurveyOrbits) );
 }
 
 internal sealed partial class FleetSimulation {
@@ -74,7 +79,34 @@ internal sealed partial class FleetSimulation {
     internal FleetSelection LastSurveyUnit { get; private set; }
 
     internal PlanetStatus Planet( int body ) =>
-        new( _sites.Survey[body], ExtractionRemaining( body ), Remaining( _sites[PlanetFacility.Lab][body] ), _sites.SurveyUnits[body], SurveyRequired );
+        new( _sites.Survey[body], ExtractionRemaining( body ), Remaining( _sites[PlanetFacility.Lab][body] ), _sites.SurveyUnits[body], SurveyRequired,
+            SurveyOrbits( body ), Found( body ) );
+
+    // The find a completed survey of body turned up.
+    private SurveyFind? Found( int body ) => _sites.Finds[body] == 0 ? null : SurveyProfile( body ).Finds[_sites.Finds[body] - 1];
+
+    private SurveyProfile SurveyProfile( int body ) => SurveyCatalog.Current[BodyClassOf( body )];
+
+    // On the campaign calendar a survey maps the body over whole orbits, so it takes as long as the orbits do: a scout
+    // with a faster scanner needs fewer of them. Skirmish and sandbox scenarios keep their timed surveys, as they keep
+    // every other tactical timing. Returns 0 where surveys are timed or the body is the star.
+    internal int SurveyOrbits( int body ) {
+        if ( !FrontierProgression || body <= 0 || body >= _bodyStore.Poses.Length ) return 0;
+        int rate = _sites.SurveyUnits[body] is { } unit ? ScanRate( unit ) : ScoutScanRate;
+        return SurveyProfile( body ).OrbitsAt( rate );
+    }
+
+    private int ScanRate( FleetSelection unit ) => IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
+
+    // How many more ticks an orbital survey of body needs once its unit is in its survey orbit, or the timed survey's
+    // remaining ticks at a scan rate of 1.
+    internal int SurveyTicksLeft( int body ) {
+        if ( SurveyOrbits( body ) is not ( > 0 and var orbits ) ) return Math.Max( 0, SurveyRequired - _sites.Survey[body] );
+        float radius = _sites.SurveyUnits[body] is { } unit && EffectiveOrder( unit ) is { Body: var host } order && host == body + 1 ? order.Radius
+            : OrbitRadius( body, 1 );
+        float left = MathF.Max( 0, orbits * MathF.Tau - _sites.SurveySweep[body] );
+        return (int)MathF.Ceiling( left / OrbitRate( body, radius ) );
+    }
 
     private int SurveyRequired => !Frontier ? SurveyDuration : FrontierProgression ? Pacing.Table.SurveyTicks : FrontierSurveyDuration;
 
@@ -205,13 +237,16 @@ internal sealed partial class FleetSimulation {
         bool production = (Tick + 1) % EconomyInterval == 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
-                int rate = IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
                 if ( _sites.Survey[body] == 0 ) ++StartedScans;
-                _sites.Survey[body] = Math.Min( SurveyRequired, _sites.Survey[body] + rate );
+                if ( FrontierProgression ) AdvanceOrbitalSurvey( body, unit );
+                else _sites.Survey[body] = Math.Min( SurveyRequired, _sites.Survey[body] + ScanRate( unit ) );
                 if ( _sites.Survey[body] == SurveyRequired ) {
                     Ore = Math.Min( ResourceCapacity.Ore, Ore + (Frontier ? 10 + PlayerFaction.Survey + (Researched( ResearchTopic.WideSearch ) ? Tech( ResearchTopic.WideSearch ).SurveyBonus : 0) +
                         (Researched( ResearchTopic.Occultation ) ? Tech( ResearchTopic.Occultation ).SurveyBonus : 0) : 40) );
-                    if ( Frontier ) RevealProspect( body );
+                    if ( Frontier ) {
+                        RecordFind( body );
+                        RevealProspect( body );
+                    }
                     ++CompletedSurveys;
                     LastSurveyBody = body;
                     LastSurveyUnit = unit;
@@ -234,6 +269,32 @@ internal sealed partial class FleetSimulation {
         }
         if ( extraction > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + AfterRoyalty( extraction ) );
     }
+
+    // One tick of an orbital survey: the unit sweeps the angle its berth turns through this tick, and progress is the
+    // share of the needed orbits swept so far. It reads full only when the last orbit closes.
+    private void AdvanceOrbitalSurvey( int body, FleetSelection unit ) {
+        float needed = SurveyOrbits( body ) * MathF.Tau;
+        float sweep = _sites.SurveySweep[body] += OrbitRate( body, EffectiveOrder( unit ).Radius );
+        _sites.Survey[body] = sweep >= needed ? SurveyRequired
+            : Math.Clamp( (int)MathF.Ceiling( SurveyRequired * (sweep / needed) ), 1, SurveyRequired - 1 );
+    }
+
+    // Draws what the completed survey of body found and adds its reward to stores. The draw depends only on the system,
+    // the body and the tick, so a replay finds the same things and no other random sequence moves.
+    private void RecordFind( int body ) {
+        var profile = SurveyProfile( body );
+        ulong bits = (ulong)(uint)SystemIndex << 40 ^ (ulong)(uint)body << 32 ^ (uint)Tick;
+        bits = (bits ^ (bits >> 30)) * 0xBF58476D1CE4E5B9ul;
+        bits = (bits ^ (bits >> 27)) * 0x94D049BB133111EBul;
+        bits ^= bits >> 31;
+        int find = profile.Draw( (bits >> 11) * (1.0 / (1ul << 53)) );
+        _sites.Finds[body] = (byte)(find + 1);
+        Refund( profile.Finds[find].Reward );
+        LastSurveyFind = profile.Finds[find];
+    }
+
+    // What the latest completed survey found, for the notice that reports it.
+    internal SurveyFind? LastSurveyFind { get; private set; }
 
     private void MarkSite( int body, PlanetFacility facility, int deadline ) {
         if ( deadline != Tick + 1 ) return;

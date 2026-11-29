@@ -98,7 +98,7 @@ internal sealed partial class FleetHud {
         }
         else if ( status.SurveyUnit is { } scout ) {
             var name = scout.IsShip ? fleet.ShipName( scout.Ship ) : fleet.FirstShipName( scout.Squad );
-            text.TryWrite( $"{name ?? "SCOUT"} / {(fleet.SurveyWorking( body ) ? "SCANNING" : "EN ROUTE")} {(int)(status.SurveyProgress * 100)} PCT", out length );
+            text.TryWrite( $"{name ?? "SCOUT"} / {SurveyPhase( fleet, body, status )} {(int)(status.SurveyProgress * 100)} PCT", out length );
             Progress( new( x + 10, y + 56 ), width - 20, status.SurveyProgress, ScienceTint );
         } else length = CopyStatus( fleet.RequiresDrive( body ) && !fleet.DriveUpgrade ? "OUT OF RANGE / RESEARCH DRIVE" : "UNSURVEYED / ASSIGN SCOUT", text );
         if ( fleet.IsPirateControlled( body ) )

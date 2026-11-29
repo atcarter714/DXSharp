@@ -68,9 +68,10 @@ internal sealed partial class FleetHud {
                 if ( body == 0 ) detailLength = CopyStatus( "SYSTEM PRIMARY", detail );
                 else if ( fleet.RequiresDrive( body ) && !fleet.DriveUpgrade ) detailLength = CopyStatus( "REQUIRES LONG BURN DRIVE", detail );
                 else if ( status.SurveyUnit is not null )
-                    detail.TryWrite( $"SURVEY {(int)(status.SurveyProgress * 100)} PCT", out detailLength );
+                    detail.TryWrite( $"SURVEY {(status.SurveyOrbits > 0 && fleet.SurveyWorking( body ) ? $"ORBIT {status.SurveyOrbit}/{status.SurveyOrbits} " : "")}{(int)(status.SurveyProgress * 100)} PCT", out detailLength );
                 else if ( fleet.HasDeposit( body ) )
                     detail.TryWrite( $"DEPOSIT  {fleet.DepositYield( body )} ORE PER CYCLE", out detailLength );
+                else if ( status.Find is { } find ) detail.TryWrite( $"SURVEYED / {find.Name}", out detailLength );
                 else detailLength = CopyStatus( status.Surveyed ? "SURVEYED / CLICK TO INSPECT" : "UNSURVEYED / SELECT A SCOUT", detail );
                 break;
         }

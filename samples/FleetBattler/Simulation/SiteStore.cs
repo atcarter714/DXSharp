@@ -11,6 +11,10 @@ internal sealed class SiteStore {
     // Survey progress per body, and the squad or ship assigned to survey it.
     internal readonly int[] Survey;
     internal readonly FleetSelection?[] SurveyUnits;
+    // On the frontier: the orbital angle in radians the survey unit has swept around each body, and the find each
+    // completed survey turned up, as one more than its index in the body class's survey profile (0 for none).
+    internal readonly float[] SurveySweep;
+    internal readonly byte[] Finds;
     internal readonly ConstructionSite[] Construction;
     // Tick an upgrade finishes, and damage taken (0 to 100) per site.
     internal readonly int[] Upgrades;
@@ -21,6 +25,8 @@ internal sealed class SiteStore {
         for ( int facility = 0; facility < FacilityCount; ++facility ) _deadlines[facility] = new int[bodies];
         Survey = new int[bodies];
         SurveyUnits = new FleetSelection?[bodies];
+        SurveySweep = new float[bodies];
+        Finds = new byte[bodies];
         Construction = new ConstructionSite[bodies * FacilityCount];
         Upgrades = new int[bodies * FacilityCount];
         Damage = new byte[bodies * FacilityCount];

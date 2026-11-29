@@ -11,7 +11,7 @@
     { "id": "transit.frontier.radiator-logistics", "factor": 0.9, "note": "Radiator logistics keeps the drive at full power for longer." },
     { "id": "in-system-transfer", "factor": 3, "note": "Multiplier on the cruise part of an in-system transfer, so planet-to-planet trips take weeks to months." },
 
-    { "id": "survey", "days": 45, "note": "Orbital survey of one body at a scan rate of 1. Scouts with better sensors finish sooner." },
+    { "id": "survey", "days": 45, "note": "The scale survey progress is counted in. How long a survey takes is the orbits it needs, set per class of body in surveys.json; scouts with better sensors need fewer." },
     { "id": "structure-scale", "factor": 30, "note": "Multiplier on structures.json build ticks: a 180-tick mine takes 90 days and a 360-tick yard 180 days." },
     { "id": "build.Habitat", "days": 540, "note": "Orbital habitats take about 18 months." },
     { "id": "build.Soletta", "days": 1460, "note": "The orbital mirror is a four-year project." },
