@@ -168,7 +168,7 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    private Order PlotTransfer( FleetSelection unit, int host, bool survey, WorldPoint? waypoint = null, WorldPoint? fixedBerth = null,
+    private Order PlotTransfer( FleetSelection unit, int host, bool survey, WorldPoint? waypoint = null, Vector2? fixedBerth = null,
         int? departureTick = null, WorldPoint? departurePosition = null, Vector2? departureVelocity = null ) {
         int start = departureTick ?? Tick;
         var from = departurePosition ?? Center( unit );

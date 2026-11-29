@@ -304,7 +304,7 @@ internal sealed partial class FleetSimulation {
     internal void Move( int squad, WorldPoint destination ) => Move( new FleetSelection( squad ), destination );
 
     internal bool Move( FleetSelection selected, WorldPoint destination ) {
-        if ( !float.IsFinite( destination.X ) || !float.IsFinite( destination.Y ) )
+        if ( !double.IsFinite( destination.X ) || !double.IsFinite( destination.Y ) )
             throw new ArgumentOutOfRangeException( nameof(destination) );
         var target = destination.Clamp( _targetLimit );
         if ( !CanReach( selected, target ) ) return false;
@@ -559,7 +559,15 @@ internal sealed partial class FleetSimulation {
             Append( order.Body ); Append( order.Detached ? 1u : 0u ); Append( order.Survey ? 1u : 0u ); Append( (uint)order.Enemy );
         }
 
-        void AppendPoint( WorldPoint value ) => AppendVector( value.ToVector2( ) );
+        void AppendPoint( WorldPoint value ) {
+            AppendDouble( value.X );
+            AppendDouble( value.Y );
+        }
+        void AppendDouble( double value ) {
+            ulong bits = BitConverter.DoubleToUInt64Bits( value );
+            Append( (uint)bits );
+            Append( (uint)(bits >> 32) );
+        }
         void AppendVector( Vector2 value ) {
             Append( BitConverter.SingleToUInt32Bits( value.X ) );
             Append( BitConverter.SingleToUInt32Bits( value.Y ) );

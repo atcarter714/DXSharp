@@ -38,6 +38,7 @@ internal static class FleetQualification {
         VerifySystemCamera( );
         VerifyPlayerState( );
         VerifySimulationStores( );
+        VerifyWorldPoints( );
         VerifySystemNavigator( );
         VerifyCampaignHud( );
         VerifyGalaxyTravelAndDesign( );
@@ -61,7 +62,7 @@ internal static class FleetQualification {
         Require( moved.X > 35, "move order advances only the selected squad" );
         for ( int i = 0; i < fleet.Count; ++i ) {
             var instance = instances[i];
-            Require( instance.Center == fleet.Positions[i] && MathF.Abs( instance.Heading.LengthSquared( ) - 1 ) < 1e-5f,
+            Require( instance.Center == fleet.Positions[i].ToVector2( ) && MathF.Abs( instance.Heading.LengthSquared( ) - 1 ) < 1e-5f,
                 "instance data preserves position and a normalized heading" );
             if ( i < movedCount ) {
                 Require( MathF.Abs( WorldPoint.Distance( fleet.Positions[i], fleet.Positions[0] ) - WorldPoint.Distance( previous[i], previous[0] ) ) < 0.02f,
@@ -76,7 +77,7 @@ internal static class FleetQualification {
         Require( corvettes == fleet.Count - fleet.ShipCount( 0 ) - fleet.ShipCount( 3 ) &&
             instances.Take( corvettes ).All( item => item.Motion.Z == 1 ) &&
             instances.Skip( corvettes ).All( item => item.Motion.Z == 0.75f ) &&
-            instances[corvettes].Center == fleet.Positions[0], "contiguous class batches preserve ship positions" );
+            instances[corvettes].Center == fleet.Positions[0].ToVector2( ), "contiguous class batches preserve ship positions" );
 
         long start = GC.GetAllocatedBytesForCurrentThread( );
         for ( int i = 0; i < 120; ++i ) {
@@ -467,7 +468,7 @@ internal static class FleetQualification {
         int end = fleet.Tick + fleet.RouteTicks( scout );
         Span<Vector2> route = stackalloc Vector2[17];
         Require( fleet.RoutePhase( scout ) == NavigationPhase.Burn && fleet.CopyRoute( scout, route, out var endpoint ) &&
-            route[0] == fleet.Center( scout ) && route[^1] == endpoint && fleet.Plan( scout ).Destination == endpoint,
+            route[0] == fleet.Center( scout ).ToVector2( ) && route[^1] == endpoint && fleet.Plan( scout ).Destination.ToVector2( ) == endpoint,
             "displayed route and destination use the actual rendezvous calculation" );
         WorldPoint expected = fleet.Plan( scout ).Destination;
         var originalBelt = fleet.Bodies[belt].Center;
@@ -477,8 +478,8 @@ internal static class FleetQualification {
         fleet.FillInstances( visual, scout );
         Vector2 previousHeading = visual[0].Heading;
         int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, 1 );
-        Require( initialSegments == BattleDraw.RouteCapacity && preview[initialSegments - 1].Segment.X == expected.X &&
-            preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == originalBelt.X,
+        Require( initialSegments == BattleDraw.RouteCapacity && preview[initialSegments - 1].Segment.X == (float)expected.X &&
+            preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == (float)originalBelt.X,
             "rendered route distinguishes the moving host from the predicted rendezvous" );
         for ( ; fleet.Tick < end; fleet.Step( ) ) {
             sawCoast |= fleet.RoutePhase( scout ) is NavigationPhase.Coast or NavigationPhase.Correction;
@@ -999,7 +1000,7 @@ internal static class FleetQualification {
             SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis > SolarCatalog.Axis( SolarCatalog.KuiperInnerAu ) &&
             SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis < SolarCatalog.Axis( SolarCatalog.KuiperOuterAu ) &&
             fleet.BodyName( SolarCatalog.Vesta ) == "VESTA" && fleet.BodyName( SolarCatalog.Pluto ) == "PLUTO" &&
-            fleet.BodyName( SolarCatalog.Halley ) == "HALLEY" && SolarCatalog.TrackOffset( SolarCatalog.Halley, 0 ).Length( ) > SolarCatalog.Get( 0 ).Radius,
+            fleet.BodyName( SolarCatalog.Halley ) == "HALLEY" && Length( SolarCatalog.TrackOffset( SolarCatalog.Halley, 0 ) ) > SolarCatalog.Get( 0 ).Radius,
             "the extended catalog names small bodies and the comet clears the Sun" );
         Require( FleetHud.Hit( new( 180, 366 ), 660, 500, fleet, -1,
             briefing: new( "TITLE", "SOURCE", "TEXT", ContentArt.Scout, "ACCEPT", "DISMISS" ) ) == new HudHit( HudAction.Briefing, 1 ),
@@ -1287,6 +1288,8 @@ internal static class FleetQualification {
         return (checkpoint, fleet.StateHash( ));
     }
 
+    private static double Length( (double X, double Y) offset ) => Math.Sqrt( offset.X * offset.X + offset.Y * offset.Y );
+
     private sealed class FixedMotionField : IMotionField {
         public Vector2 GravityAt( WorldPoint position ) => -position.ToVector2( ) * .001f;
         public float InterceptPace( float distance ) => Math.Clamp( distance / 50, 1, 4 );
@@ -1378,7 +1381,7 @@ internal static class FleetQualification {
 
         // The integrator alone, with every motion mode mixed through the same batches: steering with crowded separation,
         // coasts and gravity intercepts. A fixed field stands in for the solar system.
-        static float[] Integrate( IWorkScheduler scheduler ) {
+        static double[] Integrate( IWorkScheduler scheduler ) {
             const int ships = 3000, squads = 3;
             var store = new ShipStore( ships, refits: false );
             var grid = new SpatialGrid( ships, 120, ShipMotionSystem.AvoidRadius );
@@ -1409,7 +1412,7 @@ internal static class FleetQualification {
                 }
                 motion.Run( scheduler );
             }
-            var state = new float[ships * 7];
+            var state = new double[ships * 7];
             for ( int ship = 0; ship < ships; ++ship ) {
                 int at = ship * 7;
                 (state[at], state[at + 1]) = (store.Positions[ship].X, store.Positions[ship].Y);
@@ -1489,6 +1492,24 @@ internal static class FleetQualification {
     private sealed class RecordedCues : IAudioCues {
         internal readonly List<string> Names = [];
         public void Cue( string name ) => Names.Add( name );
+    }
+
+    private static void VerifyWorldPoints( ) {
+        // Neptune's distance on the true-scale chart, where a float steps about four thousandths of a unit.
+        var far = new WorldPoint( 45_000, -30_000 );
+        var floatFar = new Vector2( 45_000, -30_000 );
+        var nudge = new Vector2( 0.0005f, -0.0003f );
+        var moved = far + nudge;
+        var step = moved - far;
+        Require( floatFar + nudge == floatFar && MathF.Abs( step.X - nudge.X ) < 1e-7f && MathF.Abs( step.Y - nudge.Y ) < 1e-7f &&
+            moved != far && moved - nudge == far,
+            "a world point keeps a sub-millimetre step far from the Sun where a float would drop it" );
+        var sum = new WorldSum( );
+        for ( int i = 0; i < 4; ++i ) sum.Add( far + new Vector2( i * 0.001f, 0 ) );
+        var mean = sum.Mean( 4 );
+        Require( MathF.Abs( (mean - far).X - 0.0015f ) < 1e-6f && WorldPoint.Distance( mean, far ) < 0.0016f &&
+            new WorldPoint( 50, -70 ).Clamp( 60 ) == new WorldPoint( 50, -60 ) && far.ToVector2( ) == floatFar,
+            "squad centres, clamps and narrowing keep the far coordinates" );
     }
 
     private static void VerifySimulationStores( ) {

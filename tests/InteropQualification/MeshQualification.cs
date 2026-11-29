@@ -295,7 +295,7 @@ internal static unsafe class MeshQualification {
         bodyResults.Read<Vector4>( bodies );
         for ( int i = 0; i < ComputeTraffic.PrimaryBodies; ++i ) {
             var body = fleet.VisualBody( i, 0.75f );
-            if ( bodies[i] != new Vector4( body.Center.X, body.Center.Y, body.Radius, 0 ) )
+            if ( bodies[i] != new Vector4( (float)body.Center.X, (float)body.Center.Y, body.Radius, 0 ) )
                 throw new InvalidOperationException( $"Compute body {i} disagrees with the tactical body catalog." );
         }
         int moving = 0;

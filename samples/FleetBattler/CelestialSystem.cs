@@ -60,40 +60,51 @@ internal static class CelestialSystem {
             var primary = new Vector2( -.18f, -.13f ) * radius;
             double campaignDays = SolarCatalog.CalendarDays( tick );
             bodies[0] = new( primary, profile.StarRadius * radius );
-            bodies[1] = new( primary + OrbitPoint( profile.InnerAxis * radius, profile.Eccentricity, profile.Phase + campaignDays / profile.InnerPeriod ), profile.InnerRadius * radius );
-            bodies[2] = new( primary + OrbitPoint( profile.OuterAxis * radius, GiantEccentricity, profile.Phase + .43 + campaignDays / profile.OuterPeriod ), profile.OuterRadius * radius );
-            bodies[3] = new( bodies[1].Center + OrbitPoint( MoonAxis * radius, MoonEccentricity, profile.Phase + campaignDays / (39 + moonOffsetDays) ), .022f * radius );
+            bodies[1] = new( Around( primary, profile.InnerAxis * radius, profile.Eccentricity, profile.Phase + campaignDays / profile.InnerPeriod ), profile.InnerRadius * radius );
+            bodies[2] = new( Around( primary, profile.OuterAxis * radius, GiantEccentricity, profile.Phase + .43 + campaignDays / profile.OuterPeriod ), profile.OuterRadius * radius );
+            bodies[3] = new( Around( bodies[1].Center, MoonAxis * radius, MoonEccentricity, profile.Phase + campaignDays / (39 + moonOffsetDays) ), .022f * radius );
             if ( bodies.Length > OuterBelt )
-                bodies[OuterBelt] = new( primary + OrbitPoint( BeltAxis * radius, .06f, profile.Phase + campaignDays / 1100 ), .028f * radius );
+                bodies[OuterBelt] = new( Around( primary, BeltAxis * radius, .06f, profile.Phase + campaignDays / 1100 ), .028f * radius );
             return;
         }
         double days = campaign || bodies.Length == BodyCount ? SolarCatalog.CalendarDays( tick ) : tick * FleetSimulation.StepSeconds;
         var sun = new Vector2( -0.31f + system * 0.045f, -0.33f + system * 0.07f ) * radius;
-        var rocky = sun + OrbitPoint( RockyAxis * radius, RockyEccentricity, 0.24 + system * 0.25 + days / 115 );
-        var giant = sun + OrbitPoint( GiantAxis * radius, GiantEccentricity, 0.98 + system * 0.16 + days / 310 );
-        var moon = rocky + OrbitPoint( MoonAxis * radius, MoonEccentricity, 0.21 + system * 0.21 + days / (39 + moonOffsetDays) );
+        var rocky = Around( sun, RockyAxis * radius, RockyEccentricity, 0.24 + system * 0.25 + days / 115 );
+        var giant = Around( sun, GiantAxis * radius, GiantEccentricity, 0.98 + system * 0.16 + days / 310 );
+        var moon = Around( rocky, MoonAxis * radius, MoonEccentricity, 0.21 + system * 0.21 + days / (39 + moonOffsetDays) );
         bodies[0] = new( sun, 0.117f * radius );
         bodies[1] = new( rocky, 0.064f * radius );
         bodies[2] = new( giant, 0.103f * radius );
         bodies[3] = new( moon, 0.026f * radius );
         if ( bodies.Length > OuterBelt )
-            bodies[OuterBelt] = new( sun + OrbitPoint( BeltAxis * radius, 0.06f, 0.09 + system * 0.15 + days / 860 ), 0.033f * radius );
+            bodies[OuterBelt] = new( Around( sun, BeltAxis * radius, 0.06f, 0.09 + system * 0.15 + days / 860 ), 0.033f * radius );
     }
 
+    // The place on an orbit around focus at this phase (0 to 1 is one lap), kept in doubles so a far planet keeps its
+    // precision.
+    internal static WorldPoint Around( WorldPoint focus, double axis, double eccentricity, double phase ) =>
+        focus.Offset( OrbitOffset( axis, eccentricity, phase ) );
+
+    // The same place as an offset from the focus, narrowed for drawing and shape checks.
     internal static Vector2 OrbitPoint( float axis, float eccentricity, double phase ) {
+        var (x, y) = OrbitOffset( axis, eccentricity, phase );
+        return new( (float)x, (float)y );
+    }
+
+    // Solves Kepler's equation for the eccentric anomaly and returns the offset from the focus.
+    internal static (double X, double Y) OrbitOffset( double axis, double eccentricity, double phase ) {
         double mean = (phase - Math.Floor( phase )) * Math.Tau;
         double anomaly = eccentricity > 0.8 ? Math.PI : mean;
         int iterations = eccentricity > 0.8 ? 12 : 5;
         for ( int i = 0; i < iterations; ++i )
             anomaly -= (anomaly - eccentricity * Math.Sin( anomaly ) - mean) / (1 - eccentricity * Math.Cos( anomaly ));
-        return new( (float)(axis * (Math.Cos( anomaly ) - eccentricity)),
-            (float)(axis * Math.Sqrt( 1 - eccentricity * eccentricity ) * Math.Sin( anomaly )) );
+        return (axis * (Math.Cos( anomaly ) - eccentricity), axis * Math.Sqrt( 1 - eccentricity * eccentricity ) * Math.Sin( anomaly ));
     }
 
     // minPixels keeps a body visible as a point when the whole true-scale solar system is in view.
     internal static Vector4 Project( BodyPose body, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight, float displayScale = 1,
         float minPixels = 0 ) {
-        var clip = Vector4.Transform( new Vector4( body.Center.X, 0, body.Center.Y, 1 ), viewProjection );
+        var clip = Vector4.Transform( new Vector4( (float)body.Center.X, 0, (float)body.Center.Y, 1 ), viewProjection );
         float pixels = body.Radius * displayScale * height / (2 * halfHeight);
         return new( (clip.X / clip.W + 1) * width * 0.5f, (1 - clip.Y / clip.W) * height * 0.5f,
             body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
