@@ -30,6 +30,8 @@ internal sealed class SystemView {
     private readonly ShipInstance[] _instances;
     private readonly ShipInstance[] _habitatInstances = new ShipInstance[CelestialSystem.BodyCount * 2];
     private readonly BattleEffect[] _effects = new BattleEffect[EffectSlots];
+    // Effects drawn as light, one scanner cone per surveyed body; they ride in _effects' slots after the solid ones.
+    private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
 
     internal SystemView( SceneAssets assets, FleetHud hud, PlayerState player, FrameView view, SystemCamera camera, InputRouter input, int shipCapacity ) {
         _assets = assets;
@@ -222,7 +224,7 @@ internal sealed class SystemView {
         var halfHeight = scene.Camera.HalfHeight;
         var viewProjection = scene.Camera.ViewProjection;
         var origin = scene.Origin;
-        int pulseCount = fleet.FillEffects( _effects.AsSpan( 0, FleetSimulation.EffectCapacity ), origin );
+        int pulseCount = fleet.FillEffects( _effects.AsSpan( 0, FleetSimulation.EffectCapacity ), origin ), glowCount = 0;
         if ( fleet.Frontier && selection.Primary >= 0 ) {
             int primary = selection.Primary;
             var navigator = unit ?? new FleetSelection( fleet.SquadronOf( primary ), primary );
@@ -233,40 +235,41 @@ internal sealed class SystemView {
             for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
                 foreach ( var facility in FleetSimulation.Facilities )
                     if ( fleet.SiteWorker( body, facility ) is { } worker && !fleet.SiteEnRoute( body, facility ) )
-                        WorkBeam( fleet.VisualCenter( worker, interpolation ) - origin, fleet.SitePosition( body, facility, interpolation ) - origin, 0 );
+                        WorkBeam( fleet.VisualCenter( worker, interpolation ) - origin, fleet.SitePosition( body, facility, interpolation ) - origin );
                 if ( fleet.ShipRemaining( body ) > 0 ) {
                     var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation ) - origin;
                     var (sine, cosine) = MathF.SinCos( workTime * 2 );
-                    WorkBeam( yard, yard + new Vector2( cosine, sine ) * 3, 0 );
+                    WorkBeam( yard, yard + new Vector2( cosine, sine ) * 3 );
                 }
                 if ( fleet.Planet( body ) is { SurveyUnit: { } scout } status && fleet.SurveyWorking( body ) ) {
-                    // The beams fan along the scan line under the ship, and the footprint paints what is mapped.
+                    // The scanner's cone of light falls on the swath under the ship, and the footprint paints what is mapped.
                     var from = fleet.VisualCenter( scout, interpolation ) - origin;
                     var target = fleet.VisualBody( body, interpolation );
                     var center = target.Center - origin;
                     var outward = from - center;
                     outward = outward.LengthSquared( ) < 1e-6f ? Vector2.UnitX : Vector2.Normalize( outward );
-                    float reach = target.Radius * (0.62f + 0.3f * MathF.Sin( workTime * 3.2f ));
-                    var across = new Vector2( -outward.Y, outward.X ) * (target.Radius * 0.08f);
-                    WorkBeam( from, center + outward * reach - across, 0.85f );
-                    WorkBeam( from, center + outward * reach + across, 1 );
+                    _glows[glowCount++] = BattleDraw.ScannerCone( from, center + outward * (target.Radius * 0.55f), target.Radius * 0.42f, workTime, 1 );
                     _effects[pulseCount++] = BattleDraw.SurveyFootprint( center, target.Radius, MathF.Atan2( outward.Y, outward.X ),
                         status.SurveyOrbits, status.SurveyProgress, workTime );
                 }
             }
 
-            void WorkBeam( Vector2 from, Vector2 to, float scanner ) =>
-                _effects[pulseCount++] = new( new( from.X, from.Y, to.X, to.Y ), new( workTime, 0, 6, scanner ) );
+            void WorkBeam( Vector2 from, Vector2 to ) =>
+                _effects[pulseCount++] = new( new( from.X, from.Y, to.X, to.Y ), new( workTime, 0, 6, 0 ) );
         }
         if ( fleet.ReceiverOnline && receiverInstance is { } transmitter )
             _effects[pulseCount++] = BattleDraw.ReceiverSignal( transmitter.Center, fleet.Tick, interpolation );
         if ( fleet.Frontier ) pulseCount += BattleDraw.FillRepairs( fleet, _effects.AsSpan( pulseCount ), origin, interpolation );
         pulseCount += BattleDraw.FillSolarTracks( fleet, _effects.AsSpan( pulseCount ), origin, interpolation );
-        if ( pulseCount != 0 ) {
+        if ( pulseCount + glowCount != 0 ) {
+            // Solid effects first, then the glows after them in the same upload, drawn as light over everything solid.
+            _glows.AsSpan( 0, glowCount ).CopyTo( _effects.AsSpan( pulseCount ) );
             var pulses = _assets.EffectUploads[frame.FrameSlotIndex];
-            pulses.Write<BattleEffect>( _effects.AsSpan( 0, pulseCount ) );
+            pulses.Write<BattleEffect>( _effects.AsSpan( 0, pulseCount + glowCount ) );
             BattleDraw.Record( frame.Commands, _assets.Effects, pulses, (uint)pulseCount, viewProjection,
                 viewport.Width, viewport.Height, halfHeight, effects: true );
+            BattleDraw.Record( frame.Commands, _assets.Glows, pulses, (uint)glowCount, viewProjection,
+                viewport.Width, viewport.Height, halfHeight, effects: true, first: (uint)pulseCount );
         }
         _assets.Particles.Explosions( _effects.AsSpan( 0, pulseCount ), viewProjection, viewport );
         _assets.Particles.Draw( frame );

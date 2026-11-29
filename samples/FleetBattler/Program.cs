@@ -103,6 +103,7 @@ internal static class Program {
         using var thrust = FleetDraw.CreateThrusters( device, thrustRoot, compiler );
         using var battleRoot = device.CreateGraphicsConstantsRootSignature( BattleDraw.ConstantCount );
         using var effects = BattleDraw.CreateEffects( device, battleRoot, compiler );
+        using var glows = BattleDraw.CreateGlows( device, battleRoot, compiler );
         using var markers = BattleDraw.CreateMarkers( device, battleRoot, compiler );
         using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount );
         using var audio = new FleetAudio( settings.Muted );
@@ -135,7 +136,7 @@ internal static class Program {
         commands.Close( );
         queue.Wait( queue.Submit( commands ) );
 
-        var assets = new SceneAssets( pipeline, thrust, space, hud, effects, markers, moon, moonPath is not null, atlas, menuArt,
+        var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, menuArt,
             traffic, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
             [first, second], [firstHud, secondHud], [firstEffects, secondEffects] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );

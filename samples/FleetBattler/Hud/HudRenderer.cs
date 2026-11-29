@@ -70,13 +70,18 @@ internal static class HudRenderer {
                 float spin = ((input.bits.x >> 7) & 65535) * (6.2831853 / 65535.0) - 3.1415927;
                 clip(d <= 1 || ringVisible ? 1 : -1);
                 if (input.bulge > 0) depth = input.position.z - (d > 1 ? ringDepth : ringVisible ? max(sphereDepth, ringDepth) : sphereDepth) * input.bulge;
-                float sunAngle = asfloat(input.bits.y);
-                float2 sun = float2(cos(sunAngle),sin(sunAngle));
-                float3 light = normalize(float3(sun*0.9,0.48));
+                // bits.y packs the direction to the star: its screen angle in the low half, its toward-eye part in the high.
+                float sunAngle = (input.bits.y & 65535) * (6.2831853 / 65535.0) - 3.1415927;
+                float towardEye = (input.bits.y >> 16) * (2 / 65535.0) - 1;
+                float3 light = float3(float2(cos(sunAngle),sin(sunAngle))*sqrt(saturate(1-towardEye*towardEye)), towardEye);
+                // A moon may sit in its planet's shadow: tint.rgb is the planet's center from this body's, in this body's
+                // radii (screen x, screen y down, toward the eye), and the top bits of bits.x its radius in eighths.
+                float occluderRadius = (input.bits.x >> 23) / 8.0;
+                float sunlight = d <= 1 ? ShadowOf(float3(p,sphereDepth), light, .004, input.tint.rgb, occluderRadius) : 1;
                 // The sprite's y runs down the screen; the surface library wants north up.
                 // Only the disc is shaded: a ring pixel beside the planet never needs the surface.
                 float3 planet = 0;
-                [branch] if (d <= 1) planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0);
+                [branch] if (d <= 1) planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0, sunlight);
                 if (!ringVisible) return float4(planet,1);
                 float3 ringPoint = float3(p,ringDepth);
                 float towardLight = dot(ringPoint,light);
