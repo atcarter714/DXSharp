@@ -60,7 +60,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                 _ships.PreviousHeadings[ship] = _ships.Headings[ship];
                 ref var solo = ref _ships.Orders[ship];
                 var slot = squad.Anchor + RotateSlot( _ships.Offsets[ship], squad.Direction );
-                if ( solo.Rejoining && Vector2.DistanceSquared( _ships.Positions[ship], slot ) <= 0.3f ) solo = default;
+                if ( solo.Rejoining && WorldPoint.DistanceSquared( _ships.Positions[ship], slot ) <= 0.3f ) solo = default;
                 bool onCourse = Frontier && !solo.Rejoining && (solo.Detached ? solo.Body != 0 : squad.Order.Body != 0);
                 ref var plan = ref _motion.Plan( ship );
                 plan.Squad = i;
@@ -90,16 +90,16 @@ internal sealed partial class FleetSimulation : IMotionField {
         for ( int i = 0; i < SquadCount; ++i ) {
             ref var squad = ref _squads[i];
             if ( squad.Alive == 0 ) continue;
-            var sum = Vector2.Zero;
+            WorldSum sum = default;
             int inZone = 0;
             int end = squad.First + squad.Count;
             for ( int ship = squad.First; ship < end; ++ship ) {
                 if ( !Alive( ship ) ) continue;
-                sum += _ships.Positions[ship];
+                sum.Add( _ships.Positions[ship] );
                 if ( _motion.Plan( ship ).Mode == MotionMode.Steer &&
-                     Vector2.DistanceSquared( _ships.Positions[ship], Site ) <= SiteRadius * SiteRadius ) ++inZone;
+                     WorldPoint.DistanceSquared( _ships.Positions[ship], Site ) <= SiteRadius * SiteRadius ) ++inZone;
             }
-            squad.Center = sum / squad.Alive;
+            squad.Center = sum.Mean( squad.Alive );
             if ( inZone * 2 >= squad.Alive ) {
                 if ( squad.Faction == 0 ) ++cyan;
                 else ++amber;
@@ -108,7 +108,7 @@ internal sealed partial class FleetSimulation : IMotionField {
         return (cyan, amber);
     }
 
-    Vector2 IMotionField.GravityAt( Vector2 position ) => GravityAt( position );
+    Vector2 IMotionField.GravityAt( WorldPoint position ) => GravityAt( position );
     float IMotionField.InterceptPace( float distance ) =>
         Solar ? Math.Clamp( distance / (2 * BoardRadius), 1, 1 / PaceRatio ) : 1;
 }

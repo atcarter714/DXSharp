@@ -52,7 +52,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
             int preferred = (ships.Orders[ship].Detached ? ships.Orders[ship].Enemy : squads[ships.SquadOf[ship]].Order.Enemy) - 1;
             bool canAutoFire = !frontier || rules.CanAutoFire( ship );
             int target = Alive( preferred ) && rules.IsHostile( side, SideOf( preferred ) ) &&
-                Vector2.DistanceSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
+                WorldPoint.DistanceSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
                 ? preferred : canAutoFire ? ClosestHostile( ship, side, weapon.Range, combatOnly: frontier && side == (int)FactionId.Raiders ) : -1;
             if ( target < 0 ) continue;
             if ( weapon.Kind == WeaponKind.Rail ) ships.RailIncoming[target] = (ushort)Math.Min( 512, ships.RailIncoming[target] + weapon.Damage );
@@ -108,7 +108,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
                 int other = grid.First( x, y );
                 for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = grid.Next( other ) ) {
                     if ( !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
-                    float d = Vector2.DistanceSquared( origin, ships.Positions[other] );
+                    float d = WorldPoint.DistanceSquared( origin, ships.Positions[other] );
                     if ( d >= best ) continue;
                     best = d;
                     target = other;

@@ -287,10 +287,10 @@ internal static class SpaceDraw {
             if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).Temperature : 5772;
             values[5 + i] = projected;
         }
-        values[9] = new( bodies[0].Center.X, bodies[0].Center.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
+        values[9] = new( (float)bodies[0].Center.X, (float)bodies[0].Center.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
         var earth = fleet.VisualBody( 1, interpolation );
-        values[10] = new( earth.Center.X, earth.Center.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
-        values[11] = new( fleet.Site.X, fleet.Site.Y, fleet.SiteRadius, progress );
+        values[10] = new( (float)earth.Center.X, (float)earth.Center.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
+        values[11] = new( (float)fleet.Site.X, (float)fleet.Site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
             var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), r, viewProjection, width, height, halfHeight,
                 fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
@@ -306,7 +306,7 @@ internal static class SpaceDraw {
         values[13] = new( center.X, center.Y, selected.IsShip ? 2.8f : 3.5f + MathF.Sqrt( fleet.ShipCount( selected.Squad ) ) * 2.3f, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
-        values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );
+        values[14] = new( (float)target.X, (float)target.Y, orderMode, (float)plan.Order );
         values[15] = new( Spin( 1, 26 ), Spin( 2, 12 ), Spin( 3, 936 ), 0 );
         Draw( commands, pipeline, moon, values );
 

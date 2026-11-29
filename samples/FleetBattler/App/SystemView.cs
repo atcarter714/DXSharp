@@ -77,7 +77,7 @@ internal sealed class SystemView {
             _view.ScreenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
                 fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
         return new( fleet, selection, viewport, interpolation, unit, selected, radius, cameraFrame,
-            ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), fleet.VisualBody( 0, interpolation ).Center );
+            ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), fleet.VisualBody( 0, interpolation ).Center.ToVector2( ) );
     }
 
     // Starfield, sun and planets, plus the compute-driven debris and freighters when this system has them.
@@ -119,13 +119,13 @@ internal sealed class SystemView {
         if ( !fleet.Frontier ) {
             Vector4 relayTint = fleet.Owner == 0 ? new( 0.48f, 1.5f, 1.8f, 1 ) : fleet.Owner == 1
                 ? new( 2.1f, 0.91f, 0.5f, 1 ) : Vector4.One;
-            _instances[nextStation++] = new( fleet.Site, Vector2.UnitX, relayTint );
+            _instances[nextStation++] = new( fleet.Site.ToVector2( ), Vector2.UnitX, relayTint );
         }
         Vector2? yardPixel = null;
         for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
             if ( !fleet.Frontier ) {
                 if ( fleet.YardAt( body ) < 0 ) continue;
-                var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation );
+                var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation ).ToVector2( );
                 yardPixel = CommandSelection.Project( yard, viewProjection, new( viewport.Width, viewport.Height ) );
                 AddStation( yard, 0.77f, fleet.YardAt( body ), FleetSimulation.YardDuration, new( 1.8f, 1.42f, 0.57f, 1 ) );
                 continue;
@@ -137,7 +137,7 @@ internal sealed class SystemView {
             int remaining = fleet.SiteRemaining( body, facility );
             bool yard = facility == PlanetFacility.Yard && fleet.CanOpenYard( body );
             if ( FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface || remaining < 0 && !yard ) return;
-            var position = fleet.SitePosition( body, facility, interpolation );
+            var position = fleet.SitePosition( body, facility, interpolation ).ToVector2( );
             var pixel = CommandSelection.Project( position, viewProjection, new( viewport.Width, viewport.Height ) );
             int duration = fleet.ConstructionDuration( facility );
             int shipRemaining = yard ? fleet.ShipRemaining( body ) : 0;
@@ -225,20 +225,21 @@ internal sealed class SystemView {
             for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
                 foreach ( var facility in FleetSimulation.Facilities )
                     if ( fleet.SiteWorker( body, facility ) is { } worker && !fleet.SiteEnRoute( body, facility ) )
-                        WorkBeam( fleet.VisualCenter( worker, interpolation ), fleet.SitePosition( body, facility, interpolation ), 0 );
+                        WorkBeam( fleet.VisualCenter( worker, interpolation ), fleet.SitePosition( body, facility, interpolation ).ToVector2( ), 0 );
                 if ( fleet.ShipRemaining( body ) > 0 ) {
-                    var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation );
+                    var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation ).ToVector2( );
                     var (sine, cosine) = MathF.SinCos( workTime * 2 );
                     WorkBeam( yard, yard + new Vector2( cosine, sine ) * 3, 0 );
                 }
                 if ( fleet.Planet( body ).SurveyUnit is { } scout && fleet.SurveyWorking( body ) ) {
                     var from = fleet.VisualCenter( scout, interpolation );
                     var target = fleet.VisualBody( body, interpolation );
-                    var delta = target.Center - from;
+                    var center = target.Center.ToVector2( );
+                    var delta = center - from;
                     var sweepAxis = delta.LengthSquared( ) < 1e-6f ? Vector2.UnitX : Vector2.Normalize( new Vector2( -delta.Y, delta.X ) );
                     float sweep = MathF.Sin( workTime * 3.2f ) * target.Radius * 0.63f;
-                    WorkBeam( from, target.Center + sweepAxis * (sweep - target.Radius * 0.23f), 0.85f );
-                    WorkBeam( from, target.Center + sweepAxis * (sweep + target.Radius * 0.23f), 1 );
+                    WorkBeam( from, center + sweepAxis * (sweep - target.Radius * 0.23f), 0.85f );
+                    WorkBeam( from, center + sweepAxis * (sweep + target.Radius * 0.23f), 1 );
                 }
             }
 
@@ -314,7 +315,7 @@ internal sealed class SystemView {
             BattleDraw.Record( frame.Commands, _assets.Markers, upload, (uint)active.Length, viewProjection, viewport.Width, viewport.Height, halfHeight, effects: false );
         _hud.Record( frame.Commands, _assets.Hud, hudUpload, fleet, selected, viewport.Width, viewport.Height, _player.OreShort, _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ),
             selection.Count, _player.Planet, null, drag,
-            fleet.Frontier ? null : CommandSelection.Project( fleet.Site, viewProjection, new( viewport.Width, viewport.Height ) ),
+            fleet.Frontier ? null : CommandSelection.Project( fleet.Site.ToVector2( ), viewProjection, new( viewport.Width, viewport.Height ) ),
             selection.Ships, _player.Speed, _player.Paused, unit, _player.Menu, yardPixel, _player.CommandTab, _player.Dispatch, _view.ScreenSites.AsSpan( 0, _view.SiteCount ), hover, _player.YardInspector, _player.BuildCatalog, _player.ResearchBranch, _player.CatalogLayer,
             _player.Alerts.Banner( Environment.TickCount64 ), _player.FleetScroll, _player.Designer, _player.CurrentBriefing( ), fleet.Solar ? kuiperLabels : default, _player.ShipDetails, _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, _player.YardPage,
             _input.Mouse is { } cursor ? new Vector2( cursor.X, cursor.Y ) : null, _player.Notices, Environment.TickCount64, interpolation: interpolation, navigatorView: _view.Navigator,

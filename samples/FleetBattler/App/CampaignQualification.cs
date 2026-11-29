@@ -15,7 +15,7 @@ internal static void Run( ) {
         assembly.Step();
         for ( int ship = first; ship <= first + 1; ++ship ) {
             var position = assembly.Positions[ship];
-            if ( !float.IsFinite( position.X ) || !float.IsFinite( position.Y ) )
+            if ( !double.IsFinite( position.X ) || !double.IsFinite( position.Y ) )
                 throw new InvalidOperationException( "A repair berth produced a non-finite ship position." );
         }
     }

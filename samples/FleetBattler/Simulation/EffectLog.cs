@@ -12,8 +12,8 @@ internal sealed class EffectLog( int capacity ) {
 
     private readonly record struct Entry( Vector2 From, Vector2 To, int Tick, int Faction, bool Burst, EffectStyle Effect );
 
-    internal void Add( Vector2 from, Vector2 to, int tick, int faction, bool burst, EffectStyle effect ) {
-        _entries[_cursor] = new( from, to, tick, faction, burst, effect );
+    internal void Add( WorldPoint from, WorldPoint to, int tick, int faction, bool burst, EffectStyle effect ) {
+        _entries[_cursor] = new( from.ToVector2( ), to.ToVector2( ), tick, faction, burst, effect );
         _cursor = (_cursor + 1) % _entries.Length;
         _count = Math.Min( _count + 1, _entries.Length );
     }

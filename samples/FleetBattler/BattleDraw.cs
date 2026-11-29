@@ -207,7 +207,7 @@ internal static class BattleDraw {
         int next = 0;
         for ( int i = 0; i < SolarTracks.Length; i += OrbitSegments + 1 ) {
             int body = CelestialSystem.FrontierBodyCount + i / (OrbitSegments + 1);
-            var origin = body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center : Vector2.Zero;
+            var origin = body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center.ToVector2( ) : Vector2.Zero;
             for ( int j = 0; j < OrbitSegments; ++j ) {
                 var from = origin + SolarTracks[i + j] * scale;
                 var to = origin + SolarTracks[i + j + 1] * scale;

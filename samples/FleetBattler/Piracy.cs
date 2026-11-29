@@ -31,7 +31,7 @@ internal sealed partial class FleetSimulation {
             var position = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
             int pirates = 0, escorts = 0, attacker = -1;
             for ( int ship = 0; ship < Count; ++ship ) {
-                if ( !Alive( ship ) || Vector2.DistanceSquared( _ships.Positions[ship], position ) > PirateControlRadius * PirateControlRadius ) continue;
+                if ( !Alive( ship ) || WorldPoint.DistanceSquared( _ships.Positions[ship], position ) > PirateControlRadius * PirateControlRadius ) continue;
                 if ( FactionOf( ship ) == FactionId.Raiders ) { ++pirates; attacker = ship; }
                 else if ( FactionOf( ship ) == FactionId.Sol && IsWarship( Role( SquadronOf( ship ) ) ) ) escorts += NavalWeight( Role( SquadronOf( ship ) ) );
             }
@@ -86,7 +86,7 @@ internal sealed partial class FleetSimulation {
                 var site = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
                 int guard = LocalEscortStrength( site, 36, out _ );
                 if ( guard >= strength ) continue;
-                float value = income * 4 - guard * 12 - Vector2.Distance( center, site ) * 0.08f;
+                float value = income * 4 - guard * 12 - WorldPoint.Distance( center, site ) * 0.08f;
                 if ( value > score ) { targetBody = body; targetFacility = facility; score = value; }
             }
         }
@@ -107,18 +107,18 @@ internal sealed partial class FleetSimulation {
         var away = center - (escorts > 0 ? threat : _bodyStore.Poses[0].Center);
         var direction = away.LengthSquared( ) < 0.01f ? Vector2.UnitX : Vector2.Normalize( away );
         // An undefended escape vector stays on the chart and avoids diving through the patrol.
-        var target = Vector2.Clamp( center + direction * 95, new( -NavigationRadius + 4 ), new( NavigationRadius - 4 ) );
-        if ( Vector2.DistanceSquared( center, target ) < 144 && escorts == 0 ) {
+        var target = (center + direction * 95).Clamp( NavigationRadius - 4 );
+        if ( WorldPoint.DistanceSquared( center, target ) < 144 && escorts == 0 ) {
             for ( int ship = raider.First; ship < raider.First + raider.Count; ++ship ) {
                 if ( !Alive( ship ) ) continue;
                 _ships.Hull[ship] = 0;
                 _squads.LoseShip( squad );
             }
-        } else if ( raider.Order.Enemy != 0 || Vector2.DistanceSquared( raider.Order.Target, target ) > 144 )
+        } else if ( raider.Order.Enemy != 0 || WorldPoint.DistanceSquared( raider.Order.Target, target ) > 144 )
             Move( squad, target );
     }
 
-    internal int LocalEscortStrength( Vector2 position, float radius, out Vector2 nearest ) {
+    internal int LocalEscortStrength( WorldPoint position, float radius, out WorldPoint nearest ) {
         nearest = default;
         float closest = float.PositiveInfinity;
         int weight = 0;
@@ -126,7 +126,7 @@ internal sealed partial class FleetSimulation {
             if ( !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) continue;
             int strength = NavalWeight( Role( SquadronOf( ship ) ) );
             if ( strength == 0 ) continue;
-            float distance = Vector2.DistanceSquared( position, _ships.Positions[ship] );
+            float distance = WorldPoint.DistanceSquared( position, _ships.Positions[ship] );
             if ( distance > radius * radius ) continue;
             weight += strength;
             if ( distance < closest ) { closest = distance; nearest = _ships.Positions[ship]; }

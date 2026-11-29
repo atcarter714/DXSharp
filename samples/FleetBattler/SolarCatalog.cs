@@ -93,19 +93,20 @@ internal static class SolarCatalog {
         for ( int i = 1; i < bodies.Length; ++i ) {
             ref readonly var body = ref Catalog[i];
             double period = body.Parent > 0 ? body.Period + moonOffsetDays : body.Period;
-            var position = bodies[body.Parent].Center +
-                TrackOffset( i, body.Phase + days / period ) * radius;
-            bodies[i] = new( position, body.Radius * radius );
+            var (x, y) = TrackOffset( i, body.Phase + days / period );
+            bodies[i] = new( bodies[body.Parent].Center.Offset( (x * radius, y * radius) ), body.Radius * radius );
         }
     }
 
-    internal static Vector2 TrackOffset( int index, double phase ) {
+    // Where a body sits relative to its parent at this phase, in board radii and in doubles.
+    internal static (double X, double Y) TrackOffset( int index, double phase ) {
         ref readonly var body = ref Catalog[index];
-        if ( body.PhysicalAxis == 0 ) return CelestialSystem.OrbitPoint( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase );
+        if ( body.PhysicalAxis == 0 ) return CelestialSystem.OrbitOffset( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase );
         // Map the comet's true heliocentric distance, so a compressed scale bends its orbit the same way as the planets'.
-        var physical = CelestialSystem.OrbitPoint( body.PhysicalAxis, body.Eccentricity, -phase );
-        float radius = physical.Length( );
-        return physical * (Axis( radius ) / radius);
+        var (x, y) = CelestialSystem.OrbitOffset( body.PhysicalAxis, body.Eccentricity, -phase );
+        double au = Math.Sqrt( x * x + y * y );
+        double scale = Scale.EarthOrbit * Math.Pow( au, Scale.DistanceExponent ) / au;
+        return (x * scale, y * scale);
     }
 
     // A point on a body's drawn orbit, with fraction running once around it. A track sampled by time, as TrackOffset

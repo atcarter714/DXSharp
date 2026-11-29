@@ -45,7 +45,7 @@ internal sealed class SystemCamera {
         Zoom = DefaultZoom( fleet );
         Yaw = 0;
         Tilt = CameraLimits.Current.TiltDefault;
-        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
+        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( ) : default;
         ViewFocus = Focus;
         ViewZoom = Zoom;
         ViewTilt = Tilt;
@@ -58,7 +58,7 @@ internal sealed class SystemCamera {
     internal void TrackBody( FleetSimulation fleet, int body, float interpolation ) {
         TrackedBody = body;
         TrackedUnit = null;
-        Focus = fleet.VisualBody( body, interpolation ).Center;
+        Focus = fleet.VisualBody( body, interpolation ).Center.ToVector2( );
     }
 
     // Follow a body and frame it with its moons.
@@ -76,7 +76,7 @@ internal sealed class SystemCamera {
         Focus = UnitPosition( fleet, unit, interpolation );
         int parked = ParkedBody( fleet, unit );
         float framed = parked >= 0
-            ? Vector2.Distance( Focus, fleet.VisualBody( parked, interpolation ).Center ) * 1.7f / fleet.BoardRadius
+            ? WorldPoint.Distance( Focus, fleet.VisualBody( parked, interpolation ).Center ) * 1.7f / fleet.BoardRadius
             : MathF.Min( Zoom, .15f );
         Zoom = Math.Clamp( framed, ClosestZoom( fleet ), OverviewZoom( fleet ) );
     }
@@ -87,7 +87,7 @@ internal sealed class SystemCamera {
         TrackedUnit = null;
         Focus = float.IsFinite( position.X ) && float.IsFinite( position.Y )
             ? Vector2.Clamp( position, new( -fleet.NavigationRadius ), new( fleet.NavigationRadius ) )
-            : fleet.Bodies[FleetSimulation.Homeworld].Center;
+            : fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( );
     }
 
     // Move the focus one step in a screen direction (x right, y down, as the arrow keys give it), scaled to the view.
@@ -123,11 +123,11 @@ internal sealed class SystemCamera {
                 // Zoomed in past that, or in flight, it follows the unit. The margin keeps it from flickering between.
                 var position = UnitPosition( fleet, followed, interpolation );
                 int parked = ParkedBody( fleet, followed );
-                float orbit = parked >= 0 ? Vector2.Distance( position, fleet.VisualBody( parked, interpolation ).Center ) : 0;
+                float orbit = parked >= 0 ? WorldPoint.Distance( position, fleet.VisualBody( parked, interpolation ).Center ) : 0;
                 // Zoom * radius is the half extent of the view's shorter side.
                 float fits = radius * Zoom * (FollowAnchor == parked ? .92f : .72f);
                 int anchor = parked >= 0 && orbit < fits ? parked : -1;
-                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : position;
+                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center.ToVector2( ) : position;
                 // Carry the view with the target, but glide when the anchor switches between the unit and its body.
                 if ( anchor == FollowAnchor ) ViewFocus += center - Focus;
                 FollowAnchor = anchor;
@@ -136,7 +136,7 @@ internal sealed class SystemCamera {
             else TrackedUnit = null;
         }
         if ( TrackedBody >= 0 ) {
-            var center = fleet.VisualBody( TrackedBody, interpolation ).Center;
+            var center = fleet.VisualBody( TrackedBody, interpolation ).Center.ToVector2( );
             ViewFocus += center - Focus;
             Focus = center;
         }

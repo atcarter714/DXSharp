@@ -25,12 +25,12 @@ internal readonly record struct HyperbolicPass( double Mu, double Periapsis, dou
 internal sealed partial class FleetSimulation {
     internal sealed record Encounter( FleetSimulation Fleet, int Body, int Middle, HyperbolicPass Orbit,
         Vector2 Radial, Vector2 Tangent ) {
-        internal (Vector2 Position, Vector2 Velocity) State( float tick ) {
+        internal (WorldPoint Position, Vector2 Velocity) State( float tick ) {
             int whole = (int)MathF.Floor( tick );
             var center = Fleet.BodyCenterAt( Body, whole );
             var next = Fleet.BodyCenterAt( Body, whole + 1 );
             var (p, v) = Orbit.State( (tick - Middle) * StepSeconds );
-            return (Steering.Mix( center, next, tick - whole ) + Radial * p.X + Tangent * p.Y,
+            return (WorldPoint.Mix( center, next, tick - whole ) + Radial * p.X + Tangent * p.Y,
                 (next - center) / (float)StepSeconds + Radial * v.X + Tangent * v.Y);
         }
     }
@@ -41,7 +41,7 @@ internal sealed partial class FleetSimulation {
         private static float Fraction( Transfer leg, float tick ) =>
             Math.Clamp( (tick - leg.Start) / (leg.End - leg.Start), 0, 1 );
 
-        internal Vector2 Position( float tick ) {
+        internal WorldPoint Position( float tick ) {
             if ( Ballistic( tick ) ) return Pass.State( tick ).Position;
             var leg = PoweredLeg( tick );
             return leg.Position( Fraction( leg, tick ) );
@@ -83,7 +83,7 @@ internal sealed partial class FleetSimulation {
         float periapsis = OrbitRadius( body, unit.IsShip ? 1 : ShipCount( unit.Squad ) );
         var pass = new HyperbolicPass( GravityParameter( body ), periapsis, Math.Clamp( flight.Cruise * .31f, 5, 11 ) );
         int halfPass = (int)Math.Ceiling( 2 * periapsis / pass.ExcessSpeed / StepSeconds );
-        float distance = PacedDistance( from, _bodyStore.Poses[body].Center, Vector2.Distance( from, _bodyStore.Poses[body].Center ) );
+        float distance = PacedDistance( from, _bodyStore.Poses[body].Center, WorldPoint.Distance( from, _bodyStore.Poses[body].Center ) );
         int initialApproach = (int)Math.Ceiling( (9 + distance / flight.Cruise) / StepSeconds );
         Order best = default;
         float bestCost = float.PositiveInfinity;

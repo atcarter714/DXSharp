@@ -114,7 +114,7 @@ internal sealed class ComputeTraffic : IDisposable {
         bodyConstants.Clear( );
         for ( int i = 0; i < count; ++i ) {
             var body = fleet.VisualBody( i, interpolation );
-            bodyConstants[i] = new( body.Center.X, body.Center.Y, body.Radius, 0 );
+            bodyConstants[i] = new( (float)body.Center.X, (float)body.Center.Y, body.Radius, 0 );
         }
 
         commands.Transition( _agents!, ResourceState.Common, ResourceState.UnorderedAccess );

@@ -257,7 +257,7 @@ internal sealed partial class FleetSimulation {
         float distance = float.MaxValue;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( !MiningBelt( SystemIndex, body ) || !CanReach( unit, body ) ) continue;
-            float candidate = Vector2.DistanceSquared( Center( unit ), _bodyStore.Poses[body].Center );
+            float candidate = WorldPoint.DistanceSquared( Center( unit ), _bodyStore.Poses[body].Center );
             if ( candidate < distance ) { distance = candidate; closest = body; }
         }
         if ( closest >= 0 ) Orbit( unit, closest );

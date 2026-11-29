@@ -295,7 +295,7 @@ internal static unsafe class MeshQualification {
         bodyResults.Read<Vector4>( bodies );
         for ( int i = 0; i < ComputeTraffic.PrimaryBodies; ++i ) {
             var body = fleet.VisualBody( i, 0.75f );
-            if ( bodies[i] != new Vector4( body.Center.X, body.Center.Y, body.Radius, 0 ) )
+            if ( bodies[i] != new Vector4( (float)body.Center.X, (float)body.Center.Y, body.Radius, 0 ) )
                 throw new InvalidOperationException( $"Compute body {i} disagrees with the tactical body catalog." );
         }
         int moving = 0;
@@ -366,7 +366,7 @@ internal static unsafe class MeshQualification {
         uint active = (uint)fleet.ActiveCount;
         var ships = new ShipInstance[active + 1];
         uint corvetteCount = (uint)fleet.FillInstances( ships.AsSpan( 0, (int)active ), new( 0 ), groupHulls: true );
-        ships[active] = new( fleet.Site, Vector2.UnitX, Vector4.One );
+        ships[active] = new( fleet.Site.ToVector2( ), Vector2.UnitX, Vector4.One );
         instances.Write<ShipInstance>( ships );
         using var target = CreateTarget( device, width, height );
         using var heap = device.CreateRenderTargetHeap( 1 );
@@ -400,7 +400,7 @@ internal static unsafe class MeshQualification {
         for ( int i = 0; i < bodyLabels.Length; ++i )
             bodyLabels[i] = CelestialSystem.Project( fleet.Bodies[i], radius, matrix, (int)width, (int)height, halfHeight );
         new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, fleet, new( 1 ), (int)width, (int)height, false, bodyLabels,
-            selectionCount: fleet.ShipCount( 1 ), planet: 1, beacon: CommandSelection.Project( fleet.Site, matrix, new( width, height ) ),
+            selectionCount: fleet.ShipCount( 1 ), planet: 1, beacon: CommandSelection.Project( fleet.Site.ToVector2( ), matrix, new( width, height ) ),
             surveyUnit: new FleetSelection( 1 ), menu: new BodyMenu( new( 287, 255 ), 1 ) );
         commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
         CopyPixels( commands, target, readback, footprint );
