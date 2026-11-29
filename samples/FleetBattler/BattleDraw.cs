@@ -9,7 +9,13 @@ internal static class BattleDraw {
     internal const uint EffectStride = 32;
     internal const uint ConstantCount = 20;
     internal const int RouteSegments = 48, RouteCapacity = RouteSegments + 3;
-    internal const int SiteEffectCapacity = (FleetSimulation.FacilityCount + 3) * CelestialSystem.BodyCount;
+    // Per body: a work beam for each facility, the yard's welder, and a survey's two scanner beams and footprint.
+    internal const int SiteEffectCapacity = (FleetSimulation.FacilityCount + 4) * CelestialSystem.BodyCount;
+
+    // A survey's footprint over the body it maps: a grid painted in one band per orbit, from the limb inward, behind a
+    // bright scan line that follows the scanning ship. Orbits is 0 for a timed survey, which paints a single band.
+    internal static BattleEffect SurveyFootprint( Vector2 center, float radius, float heading, int orbits, float progress, float time ) =>
+        new( new( center.X, center.Y, radius, 0 ), new( time, Math.Max( 1, orbits ) + Math.Clamp( progress, 0, .999f ), 11, heading ) );
     private const int OrbitSegments = 72;
     internal const int SolarTrackCapacity = (CelestialSystem.BodyCount - CelestialSystem.FrontierBodyCount + 4) * OrbitSegments;
 
@@ -40,6 +46,11 @@ internal static class BattleDraw {
                 uv.x = uv.x*2-1;
                 pos = start.xy/start.w + uv*(input.style.z == 8 ? 7 : 8)*Viewport.z/screenScale;
                 if (input.style.z == 9) pos += float2(0,16)*Viewport.z/screenScale;
+            } else if (input.style.z == 11) {
+                uv.x = uv.x*2-1;
+                float reach = input.segment.z*1.12;
+                float4 corner = mul(float4(input.segment.x+uv.x*reach,0,input.segment.y+uv.y*reach,1),ViewProjection);
+                pos = corner.xy/corner.w;
             } else if (input.style.z == 1 || input.style.z == 10) {
                 uv.x = uv.x*2-1;
                 float extent = input.style.z == 10 ? 25 : 3+input.style.x*18;
@@ -52,6 +63,28 @@ internal static class BattleDraw {
             return output;
         }
         float4 PS(Output input) : SV_Target {
+            if (input.style.z == 11) {
+                // Survey footprint, in body radii: style.y packs the orbits needed and the share mapped, style.w is the
+                // scanner's bearing from the body's centre.
+                float2 p = input.uv*1.12;
+                float r = length(p);
+                clip(1.08-r);
+                float bands = floor(input.style.y);
+                float mapped = frac(input.style.y)*bands;
+                float angle = atan2(p.y,p.x);
+                float behind = frac((input.style.w-angle)/6.2831853);
+                float depth = saturate((1-r)/0.94)*bands;
+                float band = min(floor(depth),bands-1);
+                float covered = band < floor(mapped) ? 1 : band < mapped ? step(behind,frac(mapped)) : 0;
+                float grid = max(step(frac(depth),0.07)*step(0.06,r),step(frac(angle*5.729578+0.5),0.07)*step(r,1));
+                float edge = exp(-behind*55)*step(r,1);
+                float wave = step(behind,0.045)*step(0.6,frac(r*9-input.style.x*1.7))*step(r,1);
+                float filled = step(frac(angle/6.2831853+1),frac(input.style.y));
+                float limb = (1-smoothstep(0.012,0.03,abs(r-1.04)))*lerp(0.32,1,filled);
+                float signal = max(max(covered*grid*0.62,edge),max(wave*0.7,limb));
+                clip(signal-0.2);
+                return float4(lerp(float3(0.10,0.46,0.66),float3(0.62,1,0.94),signal)*signal,1);
+            }
             if (input.style.z == 10) {
                 float radius = length(input.uv);
                 float phase = input.style.x;

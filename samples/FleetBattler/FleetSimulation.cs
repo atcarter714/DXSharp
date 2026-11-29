@@ -529,6 +529,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)(_sites.SurveyUnits[body]?.Squad ?? -1) ); Append( (uint)(_sites.SurveyUnits[body]?.Ship ?? -1) );
             Append( (uint)_sites.Survey[body] ); Append( (uint)_sites[PlanetFacility.Mine][body] ); Append( (uint)_sites[PlanetFacility.Lab][body] );
             if ( Frontier ) {
+                Append( BitConverter.SingleToUInt32Bits( _sites.SurveySweep[body] ) ); Append( _sites.Finds[body] );
                 Append( (uint)_population[body] ); Append( (uint)_nextGrowth[body] ); Append( (uint)_colonyWork[body] ); Append( (uint)_climateReady[body] );
                 Append( (uint)(_colonyShips[body]?.Squad ?? -1) ); Append( (uint)(_colonyShips[body]?.Ship ?? -1) );
                 foreach ( var facility in Facilities ) Append( (uint)_sites[facility][body] );

@@ -20,6 +20,7 @@ internal static class FleetQualification {
         VerifySkirmish( );
         VerifySelection( );
         VerifySurveyOrders( );
+        VerifyOrbitalSurveys( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -240,6 +241,67 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.Planet( body ).Surveyed, "assigned corvette squad completes the survey" );
         Require( fleet.CompletedSurveys == 1 && fleet.LastSurveyBody == body && fleet.LastSurveyUnit == new FleetSelection( 2 ) &&
             fleet.Planet( body ).SurveyUnit is null && fleet.Ore == 40, "completion is attributed once and pays the reward" );
+    }
+
+    private static void VerifyOrbitalSurveys( ) {
+        // The catalog covers every class of body but the star, and a faster scanner needs fewer orbits but never none.
+        var catalog = SurveyCatalog.Current;
+        for ( var bodyClass = BodyClass.Terrestrial; bodyClass <= BodyClass.SmallBody; ++bodyClass ) {
+            var profile = catalog[bodyClass];
+            Require( profile.Class == bodyClass && profile.Finds.Length > 0 && profile.OrbitsAt( 1 ) == profile.Orbits &&
+                profile.OrbitsAt( 2 ) == (profile.Orbits + 1) / 2 && profile.OrbitsAt( 99 ) == 1 &&
+                profile.Draw( 0 ) == 0 && profile.Draw( .999999 ) == profile.Finds.Length - 1, $"{bodyClass} survey profile" );
+        }
+        Require( Throws( ( ) => ParseSurveys( """{"surveys":[{"id":"Star","orbits":1,"finds":[{"name":"Flare","weight":1}]}]}""" ) ) &&
+            Throws( ( ) => ParseSurveys( """{"surveys":[{"id":"Moon","orbits":1,"finds":[{"name":"Ice","weight":1}]}]}""" ) ) &&
+            Throws( ( ) => ParseSurveys( """{"surveys":[{"id":"Moon","orbits":0,"finds":[]}]}""" ) ),
+            "survey content rejects a star, a missing class and an empty row" );
+        Require( new SurveyFind( "SEAM", new( 30, 0, 15 ), 1 ).RewardText == "+30 ORE +15 SCIENCE" &&
+            new SurveyFind( "DUST", default, 1 ).RewardText == "NOTHING TO RECOVER", "find rewards read as the notice shows them" );
+        Require( new PlanetStatus( 0, -1, -1, null, 100, 3 ).SurveyOrbit == 1 && new PlanetStatus( 34, -1, -1, null, 100, 3 ).SurveyOrbit == 2 &&
+            new PlanetStatus( 100, -1, -1, null, 100, 3 ).SurveyOrbit == 3 && new PlanetStatus( 50, -1, -1, null, 100 ).SurveyOrbit == 0,
+            "the orbit counter starts at one and stops at the last orbit" );
+
+        // On the campaign calendar a survey completes when the scout closes its last orbit, not after a fixed time.
+        var sol = Campaign( );
+        const int moon = 3;
+        var scout = new FleetSelection( 0 );
+        int orbits = SurveyCatalog.Current[BodyClass.Moon].OrbitsAt( sol.ScoutScanRate );
+        Require( sol.Role( 0 ) == HullRole.Scout && sol.BodyClassOf( moon ) == BodyClass.Moon && sol.SurveyOrbits( moon ) == orbits &&
+            new FleetSimulation( 3, 37, frontier: true ).SurveyOrbits( moon ) == 0 && sol.SurveyOrbits( 0 ) == 0,
+            "campaign surveys need the moon's orbits, while the sandbox keeps timed scans" );
+        var before = (sol.Ore, sol.Energy, sol.Science);
+        Require( sol.BeginSurvey( scout, moon ), "the campaign scout takes the survey" );
+        AdvanceUntil( sol, ( ) => sol.SurveyWorking( moon ), "the scout reaches its survey orbit", sol.RouteTicks( scout ) + 2 );
+        int left = sol.SurveyTicksLeft( moon );
+        AdvanceUntil( sol, ( ) => sol.Planet( moon ).SurveyOrbit == orbits, "the scout begins its last orbit", left );
+        Require( !sol.Planet( moon ).Surveyed && sol.Planet( moon ).SurveyProgress < 1 && sol.Planet( moon ).Find is null &&
+            left - sol.SurveyTicksLeft( moon ) > 0, "the last orbit must close before the survey completes" );
+        AdvanceSurvey( sol, moon, "the scout closes its last orbit" );
+        var status = sol.Planet( moon );
+        Require( status.Surveyed && status.Find is { } find && Array.IndexOf( SurveyCatalog.Current[BodyClass.Moon].Finds, find ) >= 0 &&
+            sol.LastSurveyFind == find && sol.CompletedSurveys == 1 && sol.LastSurveyBody == moon &&
+            sol.Energy >= before.Energy + find.Reward.Energy && sol.Science >= before.Science + find.Reward.Science &&
+            sol.Ore >= before.Ore + find.Reward.Ore, "a completed survey draws one find from its body class and adds its reward to stores" );
+        var replay = Campaign( );
+        Require( replay.BeginSurvey( scout, moon ), "the replay scout takes the survey" );
+        AdvanceSurvey( replay, moon, "the replay survey completes" );
+        Require( replay.Planet( moon ).Find == status.Find && replay.Tick == sol.Tick && replay.StateHash( ) == sol.StateHash( ),
+            "the same orders find the same thing on the same tick" );
+
+        static FleetSimulation Campaign( ) {
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+            return fleet;
+        }
+        static void ParseSurveys( string json ) {
+            using var document = JsonDocument.Parse( json );
+            SurveyCatalog.Parse( document.RootElement );
+        }
+        static bool Throws( Action action ) {
+            try { action( ); } catch ( InvalidDataException ) { return true; }
+            return false;
+        }
     }
 
     private static void VerifyClock( ) {
@@ -654,7 +716,7 @@ internal static class FleetQualification {
             var fleet = new FleetSimulation( 3, 37, frontier: true );
             Require( !fleet.AcceptContract( MerchantDecision.Trade ) && fleet.BeginSurvey( new( 0 ), 3 ),
                 "merchant event requires a discovered prospect" );
-            AdvanceUntil( fleet, () => fleet.HasMerchantOffer, "a prospect triggers a story choice" );
+            AdvanceUntil( fleet, () => fleet.HasMerchantOffer, "a prospect triggers a story choice", SurveyLimit( fleet, 3 ) );
             Require( fleet.Dispatch( fleet.DispatchCount - 1 ) == FrontierEvent.MerchantOffer,
                 "the merchant choice appears in the dispatch log" );
             return fleet;
@@ -1304,10 +1366,15 @@ internal static class FleetQualification {
             "victory counts completed wings and respects spawn capacity" );
     }
 
-    private static void AdvanceSurvey( FleetSimulation fleet, int body, string name ) {
+    private static void AdvanceSurvey( FleetSimulation fleet, int body, string name ) =>
+        AdvanceUntil( fleet, () => fleet.Planet( body ).Surveyed, name, SurveyLimit( fleet, body ) );
+
+    // Ticks for the assigned unit to reach body and finish surveying it. A frontier survey lasts as long as its orbits
+    // take; a timed survey lasts SurveyRequired ticks.
+    private static int SurveyLimit( FleetSimulation fleet, int body ) {
         var planet = fleet.Planet( body );
         int travel = planet.SurveyUnit is { } scout ? fleet.RouteTicks( scout ) : 0;
-        AdvanceUntil( fleet, () => fleet.Planet( body ).Surveyed, name, travel + planet.SurveyRequired + 2 );
+        return travel + Math.Max( planet.SurveyRequired, fleet.SurveyTicksLeft( body ) ) + 2;
     }
 
     private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 900 ) {

@@ -281,6 +281,10 @@ internal sealed partial class FleetHud {
         return status.Length;
     }
 
+    // What an assigned survey is doing: flying out, or scanning, and on the campaign calendar which orbit it is on.
+    private static string SurveyPhase( FleetSimulation fleet, int body, PlanetStatus status ) =>
+        !fleet.SurveyWorking( body ) ? "EN ROUTE" : status.SurveyOrbits == 0 ? "SCANNING" : $"ORBIT {status.SurveyOrbit}/{status.SurveyOrbits}";
+
     private void PlanetPanel( FleetSimulation fleet, int planet, float right, FleetSelection? surveyUnit ) {
         PanelAt( right, 147, 171, planet == 0 ? 43 : 184, SpaceDraw.Cyan );
         _canvas.Text( fleet.BodyName( planet ), right + 9, 156, 1.35f, White );
@@ -291,8 +295,7 @@ internal sealed partial class FleetHud {
 
         var status = fleet.Planet( planet );
         Span<char> line = stackalloc char[32];
-        string phase = status.SurveyUnit is null ? "SURVEY" : fleet.SurveyWorking( planet ) ? "SCANNING" : "EN ROUTE";
-        line.TryWrite( $"{phase} {(int)(status.SurveyProgress * 100)} PCT", out int length );
+        line.TryWrite( $"{(status.SurveyUnit is null ? "SURVEY" : SurveyPhase( fleet, planet, status ))} {(int)(status.SurveyProgress * 100)} PCT", out int length );
         if ( status.Surveyed && fleet.HasDeposit( planet ) )
             line.TryWrite( $"DEPOSIT / {fleet.DepositYield( planet )} ORE", out length );
         _canvas.Text( status.Surveyed && !fleet.HasDeposit( planet ) ? "SURVEY COMPLETE" : line[..length], right + 9, 174, 1.1f, status.Surveyed ? SpaceDraw.Cyan : Label );

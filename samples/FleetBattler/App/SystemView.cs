@@ -231,15 +231,19 @@ internal sealed class SystemView {
                     var (sine, cosine) = MathF.SinCos( workTime * 2 );
                     WorkBeam( yard, yard + new Vector2( cosine, sine ) * 3, 0 );
                 }
-                if ( fleet.Planet( body ).SurveyUnit is { } scout && fleet.SurveyWorking( body ) ) {
+                if ( fleet.Planet( body ) is { SurveyUnit: { } scout } status && fleet.SurveyWorking( body ) ) {
+                    // The beams fan along the scan line under the ship, and the footprint paints what is mapped.
                     var from = fleet.VisualCenter( scout, interpolation );
                     var target = fleet.VisualBody( body, interpolation );
                     var center = target.Center.ToVector2( );
-                    var delta = center - from;
-                    var sweepAxis = delta.LengthSquared( ) < 1e-6f ? Vector2.UnitX : Vector2.Normalize( new Vector2( -delta.Y, delta.X ) );
-                    float sweep = MathF.Sin( workTime * 3.2f ) * target.Radius * 0.63f;
-                    WorkBeam( from, center + sweepAxis * (sweep - target.Radius * 0.23f), 0.85f );
-                    WorkBeam( from, center + sweepAxis * (sweep + target.Radius * 0.23f), 1 );
+                    var outward = from - center;
+                    outward = outward.LengthSquared( ) < 1e-6f ? Vector2.UnitX : Vector2.Normalize( outward );
+                    float reach = target.Radius * (0.62f + 0.3f * MathF.Sin( workTime * 3.2f ));
+                    var across = new Vector2( -outward.Y, outward.X ) * (target.Radius * 0.08f);
+                    WorkBeam( from, center + outward * reach - across, 0.85f );
+                    WorkBeam( from, center + outward * reach + across, 1 );
+                    _effects[pulseCount++] = BattleDraw.SurveyFootprint( center, target.Radius, MathF.Atan2( outward.Y, outward.X ),
+                        status.SurveyOrbits, status.SurveyProgress, workTime );
                 }
             }
 
