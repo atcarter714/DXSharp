@@ -130,8 +130,28 @@ internal sealed partial class FleetSimulation {
     internal void AlignEphemeris( int campaignTick ) {
         if ( ExpeditionArrived || Solar ) return;
         _ephemerisEpoch = campaignTick - Tick;
+        RematchOrbits( );
+    }
+
+    // Moves the bodies to where the calendar now puts them, after the calendar itself changed: a campaign scenario's own
+    // calendar, or a remote chart catching up with Sol. Every squad parked in orbit moves with its body, and takes the
+    // velocity its orbit has on the new calendar, since a ship only changes velocity by its engines from then on.
+    private void RematchOrbits( ) {
         EvaluateBodies( WorldTick, _bodyStore.Poses );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
+        if ( !Frontier ) return;
+        for ( int i = 0; i < SquadCount; ++i ) {
+            ref var squad = ref _squads[i];
+            if ( squad.Alive == 0 || squad.Order.Body == 0 || squad.Order.Enemy != 0 || squad.Order.Transfer.End != 0 ) continue;
+            var center = Berth( squad.Order, Tick, out _ );
+            var velocity = (Berth( squad.Order, Tick + 1, out _ ) - center) / (float)StepSeconds;
+            squad.Center = squad.Anchor = center;
+            for ( int ship = squad.First; ship < squad.First + squad.Count; ++ship ) {
+                if ( !Alive( ship ) || _ships.Orders[ship].Detached ) continue;
+                _ships.Positions[ship] = _ships.PreviousPositions[ship] = center + RotateSlot( _ships.Offsets[ship], squad.Direction );
+                _ships.Velocities[ship] = velocity;
+            }
+        }
     }
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.

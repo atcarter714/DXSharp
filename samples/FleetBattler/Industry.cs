@@ -37,8 +37,7 @@ internal sealed partial class FleetSimulation {
                 if ( _sites.Survey[body] >= survey ) _sites.Survey[body] = SurveyRequired;
                 if ( _population[body] > 0 ) _nextGrowth[body] = Tick + ColonyGrowthInterval;
             }
-            EvaluateBodies( WorldTick, _bodyStore.Poses );
-            _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
+            RematchOrbits( );
         }
     }
     // The tick the ephemeris and star date read: calendar minutes, 24 per campaign tick.

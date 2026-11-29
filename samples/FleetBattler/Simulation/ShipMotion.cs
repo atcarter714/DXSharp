@@ -41,7 +41,6 @@ internal sealed partial class FleetSimulation : IMotionField {
                 Response: Frontier ? Math.Clamp( Response * flight.Acceleration / 55, 0.04f, 0.24f ) : Response,
                 SteerTurn: Frontier ? TurnStep * flight.TurnRate : TurnStep,
                 Flight: flight ) );
-            float squadDrive = 0;
             Vector2 squadAim = squad.Direction;
             if ( squad.Order.Enemy != 0 ) {
                 squad.Anchor = Chase( ref squad.Order, squad.Center, i, out var facing );
@@ -50,7 +49,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                     squad.Order = ResumeOrbit( new( i ), squad.Center );
             } else {
                 var tangent = Vector2.UnitX;
-                squad.Anchor = Frontier && squad.Order.Body != 0 ? Navigate( ref squad.Order, out tangent, out squadAim, out squadDrive )
+                squad.Anchor = Frontier && squad.Order.Body != 0 ? Navigate( ref squad.Order, out tangent, out squadAim )
                     : Resolve( ref squad.Order, squad.Alive, out tangent );
                 if ( squad.Order.Body != 0 ) squad.Direction = Frontier
                     ? Steering.TurnToward( squad.Direction, tangent, orbitalTurn ) : tangent;
@@ -66,11 +65,10 @@ internal sealed partial class FleetSimulation : IMotionField {
                 bool onCourse = Frontier && !solo.Rejoining && (solo.Detached ? solo.Body != 0 : squad.Order.Body != 0);
                 ref var plan = ref _motion.Plan( ship );
                 plan.Squad = i;
-                plan.Drive = squadDrive;
                 plan.Aim = squadAim;
                 plan.Goal = solo.Detached
                     ? solo.Enemy != 0 ? Chase( ref solo, _ships.Positions[ship], i, out _ )
-                        : onCourse ? Navigate( ref solo, out _, out plan.Aim, out plan.Drive ) : Resolve( ref solo, 1, out _ )
+                        : onCourse ? Navigate( ref solo, out _, out plan.Aim ) : Resolve( ref solo, 1, out _ )
                     : slot;
                 int contact = (solo.Detached ? solo.Enemy : squad.Order.Enemy) - 1;
                 if ( Frontier && Alive( contact ) ) {

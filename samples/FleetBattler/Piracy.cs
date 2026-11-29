@@ -93,8 +93,9 @@ internal sealed partial class FleetSimulation {
         if ( targetBody >= 0 ) {
             raider.Stance = FleetStance.Normal;
             var orbit = Facility( targetFacility ).Layer == SiteLayer.Orbit ? FacilityOrbit( targetBody, targetFacility ) : default;
-            // Hold a body-relative orbit beside the facility. Replot only when the target changes.
-            orbit.Y += .27f;
+            // Hold a body-relative orbit beside the facility, at most about 20 units along the orbit from it, so the raiders
+            // stay within control range of the site around a large planet too. Replot only when the target changes.
+            if ( orbit.X > 0 ) orbit.Y += MathF.Min( .27f, 20 / orbit.X );
             if ( raider.Order.Body != targetBody + 1 || raider.Order.Enemy != 0 ||
                  (orbit.X > 0 && (raider.Order.Radius != orbit.X || raider.Order.Phase != orbit.Y)) ) {
                 var unit = new FleetSelection( squad );

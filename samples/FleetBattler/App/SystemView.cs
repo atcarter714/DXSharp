@@ -82,7 +82,7 @@ internal sealed class SystemView {
             ? SystemNavigator.Resolve( fleet, _camera.TrackedBody, _camera.ViewFocus, interpolation ) : null;
         for ( int i = 0; i < fleet.Bodies.Length; ++i )
             _view.ScreenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), cameraFrame.Origin, radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
-                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
         return new( fleet, selection, viewport, interpolation, unit, selected, radius, cameraFrame,
             ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), fleet.VisualBody( 0, interpolation ).Center );
     }

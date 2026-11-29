@@ -28,6 +28,7 @@ internal static class FleetQualification {
         VerifyFrontier( );
         VerifyFleetRecovery( );
         VerifyOrbitalTransfers( );
+        VerifyNewtonianFlight( );
         VerifyProjectCancellation( );
         VerifyMerchantChoices( );
         VerifyColoniesAndStorage( );
@@ -668,6 +669,59 @@ internal static class FleetQualification {
         }
         Require( gravityAssist && braking && flyby.Plan( scout ).Body == 3 && flyby.RoutePhase( scout ) == NavigationPhase.Parked,
             "the assist includes a ballistic segment and arrives in Luna orbit" );
+    }
+
+    // On the campaign a ship flies on its own engines. Between ticks its velocity changes only by gravity and by a burn
+    // no stronger than its hull's acceleration, including when it slows into an orbit, and it never enters a body as drawn.
+    private static void VerifyNewtonianFlight( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        const int moon = 3;
+        var scout = new FleetSelection( 0 );
+        var log = new FlightLog( fleet, new( 0, 0 ) );
+        Require( fleet.BeginSurvey( scout, moon ), "the flight scout heads out to survey the Moon" );
+        log.Fly( fleet.RouteTicks( scout ) + 120 );
+        Require( fleet.SurveyWorking( moon ) && log.WorstBurn <= 1.01f && log.Closest > 0,
+            "the scout burns within its drive to reach and join its survey orbit, outside every body" );
+        Require( fleet.Orbit( scout, FleetSimulation.Homeworld ), "the scout heads back to Earth" );
+        log.Fly( fleet.RouteTicks( scout ) + 120 );
+        Require( fleet.RouteTicks( scout ) == 0 && log.WorstBurn <= 1.01f && log.Closest > 0,
+            "the scout leaves the Moon and slows into Earth orbit on its own engines, outside every body" );
+        const int jupiter = 2, ganymede = 22;
+        Require( fleet.BodyName( jupiter ) == "JUPITER" && fleet.BodyName( ganymede ) == "GANYMEDE" && fleet.Orbit( scout, jupiter ),
+            "the scout heads out to Jupiter" );
+        log.Fly( fleet.RouteTicks( scout ) + 120 );
+        Require( fleet.RouteTicks( scout ) == 0 && fleet.Orbit( scout, ganymede ), "the scout reaches Jupiter orbit and heads for Ganymede" );
+        log.Fly( fleet.RouteTicks( scout ) + 120 );
+        Require( fleet.RouteTicks( scout ) == 0 && log.WorstBurn <= 1.01f && log.Closest > 0,
+            "from Jupiter to Ganymede the scout stays outside Jupiter and burns within its drive to match the moon's orbit" );
+    }
+
+    // Watches one ship tick by tick. The burn is what changed its velocity beyond gravity, as a share of its hull's
+    // acceleration, read off three positions in a row; Closest is how near it came to any body's drawn surface.
+    private sealed class FlightLog( FleetSimulation fleet, FleetSelection ship ) {
+        private WorldPoint _before = fleet.Center( ship ), _last = fleet.Center( ship );
+        private int _seen;
+        internal float WorstBurn { get; private set; }
+        internal float Closest { get; private set; } = float.MaxValue;
+
+        internal void Fly( int ticks ) {
+            const float dt = (float)FleetSimulation.StepSeconds;
+            float limit = fleet.Flight( ship.Squad ).Acceleration;
+            for ( int i = 0; i < ticks; ++i ) {
+                var gravity = ((IMotionField)fleet).GravityAt( _last );
+                fleet.Step( );
+                var now = fleet.Center( ship );
+                if ( ++_seen > 1 ) {
+                    var burn = ((now - _last) - (_last - _before)) / (dt * dt) - gravity;
+                    WorstBurn = MathF.Max( WorstBurn, burn.Length( ) / limit );
+                }
+                _before = _last;
+                _last = now;
+                foreach ( var body in fleet.Bodies )
+                    if ( body.Radius > 0 ) Closest = MathF.Min( Closest, WorldPoint.Distance( now, body.Center ) - body.Radius );
+            }
+        }
     }
 
     private static void VerifyProjectCancellation( ) {
@@ -1594,7 +1648,6 @@ internal static class FleetQualification {
                     plan.Mode = (MotionMode)(1 + ship % 3);
                     plan.Goal = new( MathF.Cos( ship + tick * .1f ) * 30, MathF.Sin( ship ) * 30 );
                     plan.Aim = Vector2.UnitY;
-                    plan.Drive = .5f;
                     plan.ContactVelocity = new( 1, -1 );
                 }
                 motion.Run( scheduler );

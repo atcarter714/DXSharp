@@ -346,7 +346,7 @@ internal static class SpaceDraw {
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
-                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
             var direction = star - pose.Center;
             projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z) / worldPerPixel;
             // The star's w is its temperature; a generated system adds its surface seed as the fraction, which the
@@ -363,7 +363,7 @@ internal static class SpaceDraw {
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
             var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight,
-                fleet.Frontier ? CelestialSystem.FrontierBodyDisplayScale : 1, CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
         }
