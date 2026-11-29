@@ -127,6 +127,7 @@ The sample is moving toward three layers: app and player state written as small 
 - `Program.cs`: startup, creating the GPU resources, and wiring the objects above together.
 - `FleetSimulation` and its partial files: the authoritative simulation and its public surface. `Step` runs one tick as named phases (rival AI, ephemeris, spatial grid, combat, navigation, economy, campaign).
 - `Simulation/ShipStore.cs` and `Simulation/BodyStore.cs`: per-ship columns and body poses as structure-of-arrays. `Simulation/SquadStore.cs` holds the squads and each faction's living-ship total, and is the one place ships join or leave a squad. `Simulation/SpatialGrid.cs` buckets ships by cell for separation and target search, and `Simulation/EffectLog.cs` keeps recent shots and bursts for the renderer. `Simulation/ShipMotion.cs` holds the grid rebuild and squad motion phases.
+- `Simulation/WeaponSystem.cs`: the combat phase (target search, volleys, shields, armor and hull damage) as a class that works on the stores. It reaches campaign rules such as diplomacy, research bonuses and crew orders only through the small `ICombatRules` interface, which `FleetSimulation` implements, so a test can run combat with no simulation at all.
 
 ## Celestial textures
 

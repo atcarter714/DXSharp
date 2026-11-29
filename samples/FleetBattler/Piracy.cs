@@ -41,7 +41,7 @@ internal sealed partial class FleetSimulation {
             if ( FrontierProgression ) {
                 DamageSite( body, facility, 8 + 3 * pirates );
                 Emit( _ships.Positions[attacker], position, (int)FactionId.Raiders, burst: false, EffectStyle.Thermal );
-                LastEngagementTick = Tick;
+                _weapons.NoteEngagement( Tick );
             }
             int levy = Math.Max( 1, income / 2 );
             BlockadeOrePerCycle += levy;
