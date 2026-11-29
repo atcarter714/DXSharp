@@ -337,7 +337,11 @@ internal static class FleetQualification {
                 Require( fleet.ConstructionBlock( home, facility, new( fleet.SquadronOf( corvette ), corvette ) ) is not null,
                     "corvettes cannot construct orbital facilities" );
 
-        bool sawRaiders = false, sawRival = false, sawRailBypass = false, sawMovingIntercept = false;
+        bool sawRaiders = false, sawRival = false, sawRailBypass = false, sawMovingIntercept = false, sawHeldOrbit = false;
+        // When a corvette's attack ends at a planet, it takes up orbit there and stays with the planet as it moves on,
+        // rather than holding the point where the fight ended.
+        var attacking = new bool[fleet.SquadCount * 2];
+        var settled = new (int Host, int Tick)[attacking.Length];
         // Corvettes fly out to the mine and back to the yard, so the budget grows with that trip at true scale.
         float trip = WorldPoint.Distance( fleet.VisualBody( home, 1 ).Center, fleet.VisualBody( prospect, 1 ).Center ) /
             (fleet.Flight( fleet.SquadronOf( corvette ) ).Cruise * (float)FleetSimulation.StepSeconds);
@@ -356,6 +360,18 @@ internal static class FleetQualification {
                      fleet.TrackedRouteTarget( unit, 1 ) is { } current && prior != current ) sawMovingIntercept = true;
             }
             fleet.Step( );
+            for ( int squad = 0; squad < Math.Min( fleet.SquadCount, attacking.Length ); ++squad ) {
+                if ( !fleet.IsPlayerSquad( squad ) || fleet.Role( squad ) != HullRole.Corvette || fleet.ShipCount( squad ) == 0 ) continue;
+                var plan = fleet.Plan( new( squad ) );
+                if ( plan.Order == FlightOrder.Attack ) settled[squad] = default;
+                else if ( attacking[squad] ) {
+                    int host = fleet.LocalHost( fleet.Center( squad ) );
+                    Require( host == 0 || plan.Order == FlightOrder.Orbit && plan.Body == host,
+                        "a corvette whose attack ends at a planet takes up orbit there" );
+                    settled[squad] = (host, fleet.Tick);
+                }
+                attacking[squad] = plan.Order == FlightOrder.Attack;
+            }
             for ( int ship = 0; ship < fleet.Count; ++ship ) {
                 if ( !fleet.Alive( ship ) ) continue;
                 var faction = fleet.FactionOf( ship );
@@ -366,6 +382,16 @@ internal static class FleetQualification {
                     fleet.Armor( ship ) < loadout.Armor && fleet.Shield( ship ) == loadout.Shield;
             }
         }
+        // Half a minute on, each corvette still in the orbit it took up after its last fight is still at that planet.
+        for ( int i = 0; i < 1800; ++i ) fleet.Step( );
+        for ( int squad = 0; squad < Math.Min( fleet.SquadCount, settled.Length ); ++squad ) {
+            int at = settled[squad].Host;
+            if ( at == 0 || fleet.ShipCount( squad ) == 0 || fleet.Plan( new( squad ) ) is not { Order: FlightOrder.Orbit } plan || plan.Body != at ) continue;
+            Require( WorldPoint.Distance( fleet.Center( squad ), fleet.Bodies[at].Center ) <= SolarCatalog.SystemReach( at ) * fleet.BoardRadius,
+                "a corvette in orbit after a fight keeps pace with its planet" );
+            sawHeldOrbit = true;
+        }
+        Require( sawHeldOrbit, "a corvette settles into orbit at the planet where its fight ended" );
         Require( sawRaiders && sawRival && sawRailBypass && sawMovingIntercept && fleet.Won && fleet.ActiveRaids == 2 &&
             fleet.Dispatch( fleet.DispatchCount - 1 ) == FrontierEvent.Secured,
             "pirates and rival military participate in both raids, piercing weapons work, and the frontier can be secured" );

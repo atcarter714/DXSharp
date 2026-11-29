@@ -241,6 +241,33 @@ internal sealed partial class FleetSimulation {
         return false;
     }
 
+    // How near a planet, in board radii, a ship still counts as being at it when the planet's moons reach less far.
+    private const float PlanetNeighbourhood = 4;
+
+    // The planet a point is at: the nearest one that orbits the star and whose moon system, or neighbourhood, holds the
+    // point. 0 means open space, and every point counts as open space on a board without the true-scale chart.
+    internal int LocalHost( WorldPoint position ) {
+        if ( !Solar ) return 0;
+        int host = 0;
+        float nearest = float.MaxValue;
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+            if ( SolarCatalog.Get( body ).Parent != 0 ) continue;
+            float reach = MathF.Max( SolarCatalog.SystemReach( body ), PlanetNeighbourhood ) * BoardRadius;
+            float distance = WorldPoint.DistanceSquared( position, _bodyStore.Poses[body].Center );
+            if ( distance > reach * reach || distance >= nearest ) continue;
+            nearest = distance;
+            host = body;
+        }
+        return host;
+    }
+
+    // Where a player's warship goes when its attack ends. At a planet it takes up orbit there, so it moves on with the
+    // planet instead of holding a point the planet leaves behind. In open space it settles into solar orbit where it is.
+    private Order ResumeOrbit( FleetSelection unit, WorldPoint position ) {
+        int host = LocalHost( position );
+        return host > 0 ? PlotTransfer( unit, host, false ) : PlotTransfer( unit, 0, false, position );
+    }
+
     private Vector2 SquadVelocity( int index ) {
         ref readonly var squad = ref _squads[index];
         Vector2 sum = default;
