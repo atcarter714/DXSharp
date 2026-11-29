@@ -11,7 +11,10 @@ internal static class HudRenderer {
     internal const uint Stride = 48;
     internal const uint BufferBytes = HudCanvas.Capacity * Stride;
 
-    private const string Shader = """
+    // Planet sprites are painted by the shared surface library, from the same style table as the system backdrop.
+    private static string Shader( SurfaceCatalog surfaces ) => SpaceMaterials.Hlsl( surfaces ) + Glyphs;
+
+    private const string Glyphs = """
         cbuffer Hud : register(b0) { float4 Viewport; };
         Texture2D<float4> Atlas : register(t0);
         SamplerState ArtSampler : register(s0);
@@ -57,36 +60,28 @@ internal static class HudRenderer {
             if (input.bits.z == 6) {
                 float2 p = input.uv*4.4-2.2;
                 float d = length(p);
+                uint body = (input.bits.x >> 1) & 63;
+                float4 rings = SurfaceRing(body);
                 float2 ringPlane = float2(p.x*0.94-p.y*0.34,p.x*0.34+p.y*0.94);
                 float ring = length(ringPlane*float2(1,3.15));
                 float sphereDepth = sqrt(saturate(1-d*d));
                 float ringDepth = ringPlane.y * sqrt(3.15*3.15-1);
-                bool ringVisible = (input.bits.x & 1) != 0 && ring >= 1.24 && ring <= 2.05 && (d > 1 || ringDepth > sphereDepth);
-                uint body = (input.bits.x >> 1) & 63;
-                float spin = (input.bits.x >> 7) * (6.2831853 / 65535.0) - 3.1415927;
-                bool atmosphere = (body >= 6 && body <= 10) || body == 17;
+                bool ringVisible = rings.x > 0 && ring >= rings.y && ring <= rings.z && (d > 1 || ringDepth > sphereDepth);
+                float spin = ((input.bits.x >> 7) & 65535) * (6.2831853 / 65535.0) - 3.1415927;
                 clip(d <= 1 || ringVisible ? 1 : -1);
                 if (input.bulge > 0) depth = input.position.z - (d > 1 ? ringDepth : ringVisible ? max(sphereDepth, ringDepth) : sphereDepth) * input.bulge;
                 float sunAngle = asfloat(input.bits.y);
                 float2 sun = float2(cos(sunAngle),sin(sunAngle));
                 float3 light = normalize(float3(sun*0.9,0.48));
-                float lit = 0.23+0.77*saturate(dot(float3(p,sphereDepth),light));
-                float3 surface = float3(p,sphereDepth);
-                float lon = atan2(p.x,sphereDepth) + spin;
-                float relief = sin(7*lon+4*p.y)*cos(11*p.y-2*lon)+0.35*sin(24*lon+17*p.y);
-                float belts = sin(p.y*36+0.8*sin(3*lon)+0.4*sin(8*lon+p.y*18));
-                float bands = body >= 8 && body <= 10 ? 0.90+0.10*belts : 0.90+0.11*relief;
-                if (body == 6) bands = 0.92+0.12*sin(16*p.y+3*sin(lon*2+p.y));
-                float3 planet = input.tint.rgb*lit*bands;
-                if (atmosphere) planet += (body == 7 ? float3(.40,.13,.05) : body == 6 || body == 17 ? float3(.43,.30,.13) : float3(.06,.20,.32))
-                    * pow(1-sphereDepth,2.6)*(0.14+smoothstep(-.18,.36,dot(surface,light)));
+                // The sprite's y runs down the screen; the surface library wants north up.
+                float3 planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0);
                 if (!ringVisible) return float4(planet,1);
                 float3 ringPoint = float3(p,ringDepth);
                 float towardLight = dot(ringPoint,light);
                 float distanceToLightRay = dot(ringPoint,ringPoint) - towardLight*towardLight;
                 float shadow = towardLight < 0 ? smoothstep(0.86,1.12,distanceToLightRay) : 1;
-                float brightness = (0.52+0.20*sin(ring*72))*lerp(0.20,1,shadow);
-                float3 ringColor = input.tint.rgb*brightness;
+                float brightness = lerp(.62, 0.52+0.20*sin(ring*72), rings.w)*lerp(0.20,1,shadow)*rings.x*1.25;
+                float3 ringColor = SurfaceRingColor(body)*brightness;
                 return float4(d <= 1 ? lerp(planet,ringColor,0.80) : ringColor,1);
             }
             if (input.bits.z == 4) {
@@ -104,13 +99,15 @@ internal static class HudRenderer {
         }
         """;
 
-    internal static PipelineState CreatePipeline( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) =>
-        device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ),
-            compiler.Compile( Shader, "PS", "ps_6_0" ), [
+    internal static PipelineState CreatePipeline( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) {
+        string source = Shader( SurfaceCatalog.Current );
+        return device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ),
+            compiler.Compile( source, "PS", "ps_6_0" ), [
                 new( "POSITION", VertexFormat.Float4, 0, InstanceStepRate: 1 ),
                 new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 ),
                 new( "TEXCOORD", VertexFormat.UInt4, 32, InstanceStepRate: 1 )
             ], depthEnabled: true );
+    }
 
     // Uploads the canvas's glyphs and records their draw; texture is the art atlas or artwork the glyphs sample.
     internal static void Draw( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, HudCanvas canvas,

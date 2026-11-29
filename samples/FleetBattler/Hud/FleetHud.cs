@@ -131,7 +131,7 @@ internal sealed partial class FleetHud {
                 float spin = SolarCatalog.SpinRadians( fleet.WorldTick, frame.Interpolation, world.RotationHours );
                 uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
                 _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                    new( world.Color, _canvas.DepthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1) | (world.Rings ? 1u : 0u),
+                    new( world.Color, _canvas.DepthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1),
                     BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), GlyphKind.Body );
             }
         }

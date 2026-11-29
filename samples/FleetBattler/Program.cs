@@ -19,10 +19,11 @@ internal static class Program {
                 _ = ScenarioCatalog.Load( Option( args, "--scenario=", "frontier" ) );
                 _ = ResearchCatalog.Current;
                 _ = SurveyCatalog.Current[BodyClass.Moon];
+                _ = SurfaceCatalog.Current.Hlsl( );
                 _ = SolarCatalog.Get( 0 );
                 GameCatalog.Validate( );
                 foreach ( var file in HullModel.Read( args ).Select( model => model.File ).Distinct( ) ) _ = GltfModel.Load( file );
-                Console.WriteLine( $"PASS: scenarios, lore, events, surveys, {ResearchCatalog.Current.Count} projects and hull models loaded." );
+                Console.WriteLine( $"PASS: scenarios, lore, events, surveys, surfaces, {ResearchCatalog.Current.Count} projects and hull models loaded." );
                 return 0;
             }
             if ( int.Parse( Option( args, "--benchmark-ticks=", "0" ) ) > 0 ) return Run( args, settings );

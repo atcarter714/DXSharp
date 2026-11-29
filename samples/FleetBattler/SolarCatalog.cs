@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace FleetBattler;
 
 internal readonly record struct SolarBody( string Name, string Kind, int Parent, float Axis, float Eccentricity,
-    float Radius, float Phase, float Period, Vector3 Color, bool Rings = false, float PhysicalAxis = 0,
+    float Radius, float Phase, float Period, Vector3 Color, float PhysicalAxis = 0,
     int Habitability = 0, BodyClass Class = BodyClass.SmallBody, float RotationHours = 24, bool RetrogradeOrbit = false, string Id = "" );
 
 // Solar system scale from Content/scale.json. Distances are in board radii unless a name says AU.
@@ -65,7 +65,6 @@ internal static class SolarCatalog {
             bodies[i] = new( CatalogJson.Text( row, "name", 32 ), CatalogJson.Text( row, "kind", 40 ), parent, axis,
                 CatalogJson.Number( row, "eccentricity", 0, 0.999f, 0 ), CatalogJson.Number( row, "radius", 0.001f, 1, 0.05f ) * Scale.BodySize,
                 CatalogJson.Number( row, "phase", 0, 1, 0 ), days, new( rgb[0], rgb[1], rgb[2] ),
-                row.TryGetProperty( "rings", out var rings ) && rings.GetBoolean(),
                 row.TryGetProperty( "retrogradeComet", out var comet ) && comet.GetBoolean() ? au : 0,
                 CatalogJson.Int( row, "habitability", 0, 100, 0 ),
                 row.TryGetProperty( "class", out var type ) ? CatalogJson.EnumId<BodyClass>( type ) : i switch {
