@@ -107,12 +107,12 @@ internal static class Program {
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var space = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
         using var hudRoot = device.CreateTextureRootSignature( 4, linearWrap: true );
-        using var hud = FleetHud.CreatePipeline( device, hudRoot, compiler );
+        using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
         ulong instanceBytes = (ulong)SystemView.InstanceSlots( fleet.Capacity ) * FleetDraw.InstanceStride;
         using var first = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
         using var second = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
-        using var firstHud = device.CreateBuffer( FleetHud.BufferBytes, BufferMemory.Upload );
-        using var secondHud = device.CreateBuffer( FleetHud.BufferBytes, BufferMemory.Upload );
+        using var firstHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
+        using var secondHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var firstEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
         using var secondEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
         using var queue = device.CreateCommandQueue( );

@@ -352,8 +352,8 @@ internal static unsafe class MeshQualification {
         using var atlas = FleetHud.LoadAtlas( device, commands );
         using var fleetPipeline = FleetDraw.CreatePipeline( device, fleetRoot, compiler, depthEnabled: true );
         using var skyPipeline = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
-        using var hudPipeline = FleetHud.CreatePipeline( device, hudRoot, compiler );
-        using var glyphs = device.CreateBuffer( FleetHud.BufferBytes, BufferMemory.Upload );
+        using var hudPipeline = HudRenderer.CreatePipeline( device, hudRoot, compiler );
+        using var glyphs = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var instances = device.CreateBuffer( (uint)(fleet.Count + 1) * FleetDraw.InstanceStride, BufferMemory.Upload );
         fleet.Move( 0, fleet.Site + new Vector2( -5, 0 ) );
         fleet.Move( 6, fleet.Site + new Vector2( 5, 0 ) );
