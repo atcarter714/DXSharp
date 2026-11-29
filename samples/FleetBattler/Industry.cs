@@ -12,11 +12,10 @@ internal readonly record struct ShipyardOrder( HullBlueprint Hull, ShipDesign De
 internal readonly record struct YardLaunch( int Body, int Ship, HullBlueprint Hull );
 
 internal sealed partial class FleetSimulation {
-    internal const int YardQueueLimit = 4;
+    internal const int YardQueueLimit = YardQueues.Limit;
     private const int EarthOutput = 3;
 
-    private readonly ShipyardOrder[] _shipOrdersAtYards = new ShipyardOrder[CelestialSystem.BodyCount * YardQueueLimit];
-    private readonly int[] _yardQueueSizes = new int[CelestialSystem.BodyCount], _yardShipReady = new int[CelestialSystem.BodyCount];
+    private readonly YardQueues _yardQueues = new( CelestialSystem.BodyCount );
     private int _navalReserved, _minersReserved, _scoutsReserved, _colonyReserved;
     private int _researchWork;
     internal CampaignFaction PlayerFaction { get; private set; } = new();
@@ -34,8 +33,8 @@ internal sealed partial class FleetSimulation {
             int survey = SurveyRequired;
             _frontierProgression = value;
             // Bodies surveyed before the switch (Sol's homeworld) stay surveyed; growth restarts on the new calendar.
-            for ( int body = 1; body < _survey.Length; ++body ) {
-                if ( _survey[body] >= survey ) _survey[body] = SurveyRequired;
+            for ( int body = 1; body < _sites.Survey.Length; ++body ) {
+                if ( _sites.Survey[body] >= survey ) _sites.Survey[body] = SurveyRequired;
                 if ( _population[body] > 0 ) _nextGrowth[body] = Tick + ColonyGrowthInterval;
             }
             EvaluateBodies( WorldTick, _bodyStore.Poses );
@@ -68,14 +67,14 @@ internal sealed partial class FleetSimulation {
     internal int EnergyIncome => (Established ? EarthOutput : 0) + StructureOutput( PlanetFacility.Solar ) +
         StructureOutput( PlanetFacility.Soletta ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (NavalUsed + 1) / 2 +
-        (Online( _labs ) + Online( _yards ) + Online( _depots ) + Online( _observatories )) / 3 -
+        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 -
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
         (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );
     internal ResourceCost ResourceCapacity {
         get {
             if ( !Frontier ) return new( 999, 999, 999 );
-            int ground = Online( _surfaceStores ), orbit = Online( _orbitalStores );
+            int ground = _sites.OnlineCount( PlanetFacility.SurfaceStore, Tick ), orbit = _sites.OnlineCount( PlanetFacility.OrbitalStore, Tick );
             return new( 400 + 250 * ground + 180 * orbit, 400 + 100 * ground + 250 * orbit + (Researched( ResearchTopic.ThermalStores ) ? 150 : 0), 400 + 50 * ground + 50 * orbit );
         }
     }
@@ -92,11 +91,11 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int ExtractionIncome( int body, int tick ) {
-        int sum = _mines[body] > 0 && _mines[body] <= tick ? Frontier ? DepositYield( body ) : 8 : 0;
-        if ( _mines[body] > 0 && _mines[body] <= tick && Frontier )
+        int sum = _sites.Online( PlanetFacility.Mine, body, tick ) ? Frontier ? DepositYield( body ) : 8 : 0;
+        if ( _sites.Online( PlanetFacility.Mine, body, tick ) && Frontier )
             sum = Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 +
                 SiteUpgradeBonus( body, PlanetFacility.Mine ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100;
-        if ( _skimmers[body] > 0 && _skimmers[body] <= tick )
+        if ( _sites.Online( PlanetFacility.Skimmer, body, tick ) )
             sum += (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
                 SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100;
         if ( sum > 0 && CharterEconomy == EconomicCharter.Extraction ) ++sum;
@@ -175,12 +174,12 @@ internal sealed partial class FleetSimulation {
             ++CompletedResearch;
         }
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-            if ( _yardQueueSizes[body] == 0 ) continue;
+            if ( _yardQueues.Size( body ) == 0 ) continue;
             if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) {
-                ++_yardShipReady[body];
+                ++_yardQueues.ReadyTick[body];
                 continue;
             }
-            if ( _yardShipReady[body] > Tick + 1 ) continue;
+            if ( _yardQueues.ReadyTick[body] > Tick + 1 ) continue;
             var order = YardQueue( body )[0];
             var position = YardPosition( body, Tick + 1 );
             var radial = Vector2.Normalize( position - _bodyStore.Poses[body].Center );
@@ -276,13 +275,12 @@ internal sealed partial class FleetSimulation {
 
     internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodyStore.Poses.Length && body > 0 &&
         (YardAt( body ) == 0 || Established && body == Homeworld);
-    internal ReadOnlySpan<ShipyardOrder> YardQueue( int body ) =>
-        _shipOrdersAtYards.AsSpan( body * YardQueueLimit, _yardQueueSizes[body] );
-    internal int ShipRemaining( int body ) => Remaining( _yardShipReady[body] );
+    internal ReadOnlySpan<ShipyardOrder> YardQueue( int body ) => _yardQueues[body];
+    internal int ShipRemaining( int body ) => Remaining( _yardQueues.ReadyTick[body] );
 
     internal string? ShipOrderBlock( int body, HullBlueprint blueprint ) {
         if ( !CanOpenYard( body ) ) return "REQUIRES AN ONLINE SHIPYARD";
-        if ( _yardQueueSizes[body] == YardQueueLimit ) return "QUEUE FULL";
+        if ( _yardQueues.Full( body ) ) return "QUEUE FULL";
         if ( TravelBerths <= 0 ) return "NO FREE BERTHS";
         if ( (uint)blueprint >= (uint)HullBlueprint.Count ) return "UNKNOWN HULL";
         int weight = NavalWeight( Hull( blueprint ).Role );
@@ -307,27 +305,22 @@ internal sealed partial class FleetSimulation {
     internal bool QueueShip( int body, HullBlueprint blueprint ) {
         if ( ShipOrderBlock( body, blueprint ) is not null ) return false;
         var hull = Hull( blueprint );
-        int index = _yardQueueSizes[body]++;
-        _shipOrdersAtYards[body * YardQueueLimit + index] = new( blueprint, Blueprint( blueprint ), hull.Cost, hull.Duration );
+        int index = _yardQueues.Add( body, new( blueprint, Blueprint( blueprint ), hull.Cost, hull.Duration ) );
         Spend( hull.Cost );
         ReserveShip( blueprint, 1 );
-        if ( index == 0 ) _yardShipReady[body] = Tick + hull.Duration;
+        if ( index == 0 ) _yardQueues.ReadyTick[body] = Tick + hull.Duration;
         return true;
     }
 
     internal bool CancelShip( int body, int index ) {
-        if ( !CanOpenYard( body ) || (uint)index >= (uint)_yardQueueSizes[body] ) return false;
+        if ( !CanOpenYard( body ) || (uint)index >= (uint)_yardQueues.Size( body ) ) return false;
         Refund( YardQueue( body )[index].Cost );
         RemoveShipOrder( body, index, Tick );
         return true;
     }
 
     private void RemoveShipOrder( int body, int index, int start ) {
-        int offset = body * YardQueueLimit;
-        ReserveShip( _shipOrdersAtYards[offset + index].Hull, -1 );
-        int size = --_yardQueueSizes[body];
-        _shipOrdersAtYards.AsSpan( offset + index + 1, size - index ).CopyTo( _shipOrdersAtYards.AsSpan( offset + index ) );
-        if ( index == 0 ) _yardShipReady[body] = size == 0 ? 0 : start + _shipOrdersAtYards[offset].Duration;
+        ReserveShip( _yardQueues.Remove( body, index, start ).Hull, -1 );
     }
 
     private void ReserveShip( HullBlueprint hull, int delta ) {

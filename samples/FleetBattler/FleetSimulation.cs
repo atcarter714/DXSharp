@@ -483,9 +483,9 @@ internal sealed partial class FleetSimulation {
             Append( (uint)OreRoyalty );
             foreach ( var project in PlayerFaction.Projects ) Append( (uint)project );
             Append( (uint)_pirateControl ); Append( (uint)(_pirateControl >> 32) );
-            foreach ( byte damage in _siteDamage ) Append( damage );
+            foreach ( byte damage in _sites.Damage ) Append( damage );
             Append( (uint)_reservedTravelBerths ); Append( (uint)_nextShipName );
-            foreach ( int upgrade in _siteUpgrades ) Append( (uint)upgrade );
+            foreach ( int upgrade in _sites.Upgrades ) Append( (uint)upgrade );
             foreach ( var hull in WarshipBlueprints ) AppendDesign( Blueprint( hull ) );
             Append( _expeditionArrived ? 1u : 0u ); Append( _expeditionDeparted ? 1u : 0u );
             Append( (uint)_nextPatrol ); Append( PaidPatrol ? 1u : 0u );
@@ -497,7 +497,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)MerchantAgreement ); Append( (uint)MerchantShipments );
             Append( (uint)Energy ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-                Append( (uint)_yardShipReady[body] ); Append( (uint)_yardQueueSizes[body] );
+                Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );
                 foreach ( var order in YardQueue( body ) ) {
                     Append( (uint)order.Hull ); AppendDesign( order.Design );
                     Append( (uint)order.Cost.Ore ); Append( (uint)order.Cost.Energy ); Append( (uint)order.Duration );
@@ -515,12 +515,12 @@ internal sealed partial class FleetSimulation {
         Append( (uint)_wingFinishTick ); Append( (uint)QueuedWings );
         for ( int i = 0; i < QueuedWings; ++i ) Append( (uint)_wingQueue[i].Duration );
         for ( int body = 0; body < _bodyStore.Poses.Length; ++body ) {
-            Append( (uint)(_surveyUnits[body]?.Squad ?? -1) ); Append( (uint)(_surveyUnits[body]?.Ship ?? -1) );
-            Append( (uint)_survey[body] ); Append( (uint)_mines[body] ); Append( (uint)_labs[body] );
+            Append( (uint)(_sites.SurveyUnits[body]?.Squad ?? -1) ); Append( (uint)(_sites.SurveyUnits[body]?.Ship ?? -1) );
+            Append( (uint)_sites.Survey[body] ); Append( (uint)_sites[PlanetFacility.Mine][body] ); Append( (uint)_sites[PlanetFacility.Lab][body] );
             if ( Frontier ) {
                 Append( (uint)_population[body] ); Append( (uint)_nextGrowth[body] ); Append( (uint)_colonyWork[body] ); Append( (uint)_climateReady[body] );
                 Append( (uint)(_colonyShips[body]?.Squad ?? -1) ); Append( (uint)(_colonyShips[body]?.Ship ?? -1) );
-                foreach ( var facility in Facilities ) Append( (uint)SiteDeadlines( facility )[body] );
+                foreach ( var facility in Facilities ) Append( (uint)_sites[facility][body] );
             }
         }
         Append( (uint)Ore ); Append( (uint)WingsBuilt ); Append( (uint)_incomeTicks ); Append( _rivalPatrol ? 1u : 0u ); Append( _battle ? 1u : 0u );

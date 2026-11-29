@@ -104,7 +104,7 @@ internal sealed partial class FleetSimulation {
             int room = Capacity - Count;
             for ( int squad = 0; squad < SquadCount; ++squad )
                 if ( _squads[squad] is { Alive: 0, Count: 1, Faction: (int)FactionId.Sol } ) ++room;
-            return room - _reservedTravelBerths - _yardQueueSizes.Sum( );
+            return room - _reservedTravelBerths - _yardQueues.Total;
         }
     }
 

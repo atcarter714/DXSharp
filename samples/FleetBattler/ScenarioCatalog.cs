@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
     internal void StartScenario( FleetScenario scenario ) {
         FrontierProgression = scenario.FrontierProgression;
         (Ore, Energy, Science) = scenario.Stores;
-        foreach ( var site in scenario.StartingSites ) SiteDeadlines( site )[Homeworld] = 1;
+        foreach ( var site in scenario.StartingSites ) _sites[site][Homeworld] = 1;
         // Zero denotes an empty site. Commission starting facilities on the first simulation tick.
         if ( scenario.StartingSites.Length > 0 ) Step();
     }

@@ -11,25 +11,17 @@ internal readonly record struct SiteSlots( int Surface, int Orbit ) {
 internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working );
 
 internal sealed partial class FleetSimulation {
-    internal const int FacilityCount = (int)PlanetFacility.Soletta + 1;
+    internal const int FacilityCount = SiteStore.FacilityCount;
     internal static ReadOnlySpan<PlanetFacility> Facilities => [
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
         PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta
     ];
-    private readonly int[] _solarArrays = new int[CelestialSystem.BodyCount];
-    private readonly int[] _solettas = new int[CelestialSystem.BodyCount];
-    private readonly int[] _habitats = new int[CelestialSystem.BodyCount], _observatories = new int[CelestialSystem.BodyCount],
-        _skimmers = new int[CelestialSystem.BodyCount], _surfaceStores = new int[CelestialSystem.BodyCount],
-        _orbitalStores = new int[CelestialSystem.BodyCount];
-    private readonly ConstructionSite[] _siteConstruction = new ConstructionSite[CelestialSystem.BodyCount * FacilityCount];
     internal SiteOrder LastStartedSite { get; private set; }
 
     internal static FacilityPlan Facility( PlanetFacility facility ) => GameCatalog.Facility( facility );
 
-    private readonly int[] _siteUpgrades = new int[CelestialSystem.BodyCount * FacilityCount];
-    private readonly byte[] _siteDamage = new byte[CelestialSystem.BodyCount * FacilityCount];
-    private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _siteUpgrades[body * FacilityCount + (int)facility];
+    private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _sites.Upgrades[SiteStore.Slot( body, facility )];
 
     internal int SiteUpgradeRemaining( int body, PlanetFacility facility ) => Remaining( UpgradeDeadline( body, facility ) );
     internal int SiteUpgradeBonus( int body, PlanetFacility facility ) =>
@@ -41,12 +33,12 @@ internal sealed partial class FleetSimulation {
         return output;
     }
 
-    internal int SiteIntegrity( int body, PlanetFacility facility ) => 100 - _siteDamage[body * FacilityCount + (int)facility];
+    internal int SiteIntegrity( int body, PlanetFacility facility ) => 100 - _sites.Damage[SiteStore.Slot( body, facility )];
     internal int SiteOutput( int body, PlanetFacility facility ) =>
         (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100;
 
     private void DamageSite( int body, PlanetFacility facility, int damage ) {
-        ref byte state = ref _siteDamage[body * FacilityCount + (int)facility];
+        ref byte state = ref _sites.Damage[SiteStore.Slot( body, facility )];
         state = (byte)Math.Min( 100, state + damage );
     }
 
@@ -54,7 +46,7 @@ internal sealed partial class FleetSimulation {
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( IsPirateControlled( body ) ) continue;
             foreach ( var facility in Facilities ) {
-                ref byte damage = ref _siteDamage[body * FacilityCount + (int)facility];
+                ref byte damage = ref _sites.Damage[SiteStore.Slot( body, facility )];
                 if ( damage == 0 || Energy == 0 ) continue;
                 --Energy;
                 damage = (byte)Math.Max( 0, damage - 15 );
@@ -80,7 +72,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private ref ConstructionSite Construction( int body, PlanetFacility facility ) =>
-        ref _siteConstruction[body * FacilityCount + (int)facility];
+        ref _sites.Construction[SiteStore.Slot( body, facility )];
 
     internal SiteSlots Slots( int body ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
@@ -103,7 +95,7 @@ internal sealed partial class FleetSimulation {
         return used;
     }
 
-    internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _mines[body] ), Remaining( _skimmers[body] ) );
+    internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _sites[PlanetFacility.Mine][body] ), Remaining( _sites[PlanetFacility.Skimmer][body] ) );
 
     internal string? ConstructionBlock( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
@@ -133,7 +125,7 @@ internal sealed partial class FleetSimulation {
         if ( plan.Layer == SiteLayer.Orbit ) {
             if ( unit is not { } worker || !ValidConstructor( worker ) ) return "SELECT A CONSTRUCTOR";
             if ( !CanReach( worker, body ) ) return "OUTSIDE CONSTRUCTOR RANGE";
-            foreach ( var assignment in _siteConstruction )
+            foreach ( var assignment in _sites.Construction )
                 if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
         }
         var cost = plan.Cost;
@@ -159,7 +151,7 @@ internal sealed partial class FleetSimulation {
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
-        SiteDeadlines( facility )[body] = Tick + ConstructionDuration( facility );
+        _sites[facility][body] = Tick + ConstructionDuration( facility );
         return true;
     }
 
@@ -182,7 +174,7 @@ internal sealed partial class FleetSimulation {
             CancelSite( body, facility );
             return;
         }
-        var deadlines = SiteDeadlines( facility );
+        var deadlines = _sites[facility];
         if ( !InSurveyRange( worker, body ) ) {
             ++deadlines[body];
             return;
