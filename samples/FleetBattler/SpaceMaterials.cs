@@ -122,11 +122,25 @@ internal static class SpaceMaterials {
 
         float3 ToLinear(float3 color) { return pow(max(color, 0), 2.2); }
 
+        // How much of the star a surface point sees past one sphere (center, radius), from 0 in its umbra to 1 in full
+        // light. toStar is a unit vector; starAngle is the star's angular radius, which widens the penumbra with distance
+        // behind the sphere. Any frame and unit will do, as long as all four share them.
+        float ShadowOf(float3 surface, float3 toStar, float starAngle, float3 center, float radius) {
+            float3 offset = center - surface;
+            float along = dot(offset, toStar);
+            if (radius <= 0 || along <= 0) return 1;
+            float miss = length(offset - toStar * along);
+            float spread = max(along * starAngle, radius * .03);
+            float shade = smoothstep(radius - spread, radius + spread, miss);
+            return lerp(1, shade, saturate(radius * radius / (spread * spread)));
+        }
+
         // The lit color of a body's surface at sphere normal n, as a display color.
         // - light: unit direction toward the star in the same frame.
         // - spin: the body's rotation in radians; seed: a per-system offset in [0, 1) for generated worlds; time: seconds,
         //   which moves clouds and storms.
-        float3 ShadeSurface(float3 n, float3 light, uint slot, float spin, float seed, float time) {
+        // - sunlight: the share of the star the point sees, below 1 where another body's shadow falls on it.
+        float3 ShadeSurface(float3 n, float3 light, uint slot, float spin, float seed, float time, float sunlight) {
             float4 s0 = SurfaceRow(slot, 0), s1 = SurfaceRow(slot, 1), s2 = SurfaceRow(slot, 2), s3 = SurfaceRow(slot, 3);
             float4 s4 = SurfaceRow(slot, 4), s5 = SurfaceRow(slot, 5);
             uint pattern = (uint)(s0.w + .5);
@@ -147,6 +161,7 @@ internal static class SpaceMaterials {
             float3 gradient = 0;
             float specular = 0, glow = 0, cloud = 0, limbDark = 0, bump = 0;
             float3 glowColor = float3(1, .72, .36);
+            float glowByDay = .15;
 
             // One pattern per body, so the branch is the same for every pixel of it and only that pattern's noise runs.
             [branch] if (pattern == 6) {
@@ -187,7 +202,13 @@ internal static class SpaceMaterials {
                 float cap = smoothstep(1 - caps * 1.1, 1 - caps * .8, abs(latitude) + .08 * Fbm3(q * 9 + o, 3));
                 albedo = lerp(albedo, float3(.86, .9, .94), cap);
                 specular = (1 - coast) * (1 - cap);
-                glow = s5.w * coast * (1 - cap) * smoothstep(.56, .74, Fbm3(q * 22 + o + 3, 3)) * (1 - dry * .7);
+                // City lights: settled regions are broad and soft, the towns in them fine points that crowd the coasts.
+                // Each point is a value-noise peak raised to a high power, so the night side reads as specks, not patches.
+                float settled = smoothstep(.45, .72, Fbm3(q * 3.3 + o + 3, 3)) * (1 - dry * .85);
+                float shore = 1 - smoothstep(sea + .012, sea + .1, land);
+                float towns = pow(Noise3(q * 48 + o + 5), 10) * 2.2 + pow(Noise3(q * 105 + o + 8), 14) * 1.6;
+                glowByDay = 0;
+                glow = s5.w * coast * (1 - cap) * settled * (.4 + .6 * shore) * (saturate(towns) * .3 + .025);
                 float3 wind = q * float3(3, 7, 3) + float3(time * .006, 0, 0);
                 float warp = Fbm3(wind * .7 + o, 3);
                 cloud = clouds * smoothstep(.48, .74, Fbm3(wind + warp * 1.8 + o, 5));
@@ -248,7 +269,7 @@ internal static class SpaceMaterials {
 
             // The terminator follows the smooth sphere, so bumps never light the night side.
             float sun = dot(n, light);
-            float day = smoothstep(-.08, .18, sun);
+            float day = smoothstep(-.08, .18, sun) * sunlight;
             float diffuse = saturate(dot(normal, light)) * day;
             float3 color = albedo * (diffuse + .012);
             if (specular > 0) {
@@ -256,14 +277,15 @@ internal static class SpaceMaterials {
                 color += float3(.55, .62, .68) * specular * pow(saturate(dot(n, halfway)), 70) * day;
             }
             if (cloud > 0) {
-                float3 cloudLit = float3(.92, .94, .97) * (saturate(sun) * .95 + .02);
+                float3 cloudLit = float3(.92, .94, .97) * (saturate(sun) * sunlight * .95 + .02);
                 color = lerp(color * (1 - cloud * .35), cloudLit, cloud);
             }
             if (limbDark > 0) color *= lerp(1 - limbDark, 1, pow(saturate(n.z), .45));
-            color += glowColor * glow * (1 - day * .85) * (1 - cloud);
+            // City lights show only past the terminator; lava still shows a little by day. Clouds dim both.
+            color += glowColor * glow * lerp(1, glowByDay, smoothstep(-.1, .12, sun) * sunlight) * (1 - cloud * .8);
             // Daylight scatters in the atmosphere toward the limb.
             float rim = pow(1 - saturate(n.z), 3);
-            color += haze * s3.w * rim * smoothstep(-.25, .4, sun) * 1.2;
+            color += haze * s3.w * rim * smoothstep(-.25, .4, sun) * sunlight * 1.2;
             return pow(saturate(color), 1 / 2.2);
         }
 

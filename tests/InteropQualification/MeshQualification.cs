@@ -56,6 +56,7 @@ internal static unsafe class MeshQualification {
         VerifyComputeTraffic( device, compiler );
         RenderSystem( device, compiler );
         RenderReceiver( device, compiler );
+        RenderScannerCone( device, compiler );
         var diagnostics = device.GetDiagnostics( );
         if ( diagnostics.DeviceRemovedReason < 0 || diagnostics.Messages.Any(
             message => message.Contains( "SEVERITY_ERROR" ) || message.Contains( "SEVERITY_CORRUPTION" ) ||
@@ -489,6 +490,60 @@ internal static unsafe class MeshQualification {
         if ( ceramic < 60 || signal < 15 )
             throw new InvalidOperationException( $"Receiver rendering is incomplete: {ceramic} reflector and {signal} signal pixels." );
         Console.WriteLine( $"PASS: Proxima receiver rendered {ceramic} reflector and {signal} signal pixels." );
+    }
+
+    // A survey's scanner cone through the additive glow pipeline: it must brighten a grey backdrop inside the cone, leave
+    // it untouched outside, and draw from an instance offset, as the system view draws glows after the solid effects.
+    private static void RenderScannerCone( GraphicsDevice device, ShaderCompiler compiler ) {
+        const uint width = 160, height = 120;
+        using var queue = device.CreateCommandQueue( );
+        using var allocator = device.CreateCommandAllocator( );
+        using var commands = device.CreateCommandList( allocator );
+        using var root = device.CreateGraphicsConstantsRootSignature( BattleDraw.ConstantCount );
+        using var glows = BattleDraw.CreateGlows( device, root, compiler );
+        using var effects = device.CreateBuffer( 2 * BattleDraw.EffectStride, BufferMemory.Upload );
+        using var target = CreateTarget( device, width, height );
+        using var heap = device.CreateRenderTargetHeap( 1 );
+        using var depth = device.CreateDepthTarget( width, height );
+        var view = device.CreateRenderTargetView( target, heap, 0 );
+        var description = target.Native.Interface.GetDesc( );
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
+        ulong bytes;
+        device.Native.Interface.GetCopyableFootprints( &description, 0, 1, 0, &footprint, null, null, &bytes );
+        using var readback = device.CreateBuffer( bytes, BufferMemory.Readback );
+
+        // The first slot stands in for the solid effects the glow draw must skip.
+        effects.Write<BattleEffect>( [BattleDraw.ReceiverSignal( new( 2.2f, -1.4f ), 65, 1 ),
+            BattleDraw.ScannerCone( new( -2, 0 ), new( 1.5f, 0 ), 0.8f, 0, 1 )] );
+        var matrix = Matrix4x4.CreateLookAt( new( 0, 4, 4 ), Vector3.Zero, Vector3.UnitY ) *
+            Matrix4x4.CreateOrthographic( 5.6f, 4.2f, 0.1f, 14 );
+        commands.SetViewport( width, height );
+        commands.Clear( view, 0.2f, 0.2f, 0.2f );
+        commands.SetRenderTarget( view, depth, clearDepth: true );
+        BattleDraw.Record( commands, glows, effects, 1, matrix, (int)width, (int)height, 2.1f, effects: true, first: 1 );
+        commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
+        CopyPixels( commands, target, readback, footprint );
+        commands.Close( );
+        queue.Wait( queue.Submit( commands ) );
+
+        var pixels = new byte[checked((int)bytes)];
+        readback.Read<byte>( pixels );
+        int lit = 0, darkened = 0;
+        for ( uint y = 0; y < height; ++y ) {
+            for ( uint x = 0; x < width; ++x ) {
+                int offset = checked((int)(footprint.Offset + y * footprint.Footprint.RowPitch + x * 4));
+                byte r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
+                if ( b > 51 + 25 && b > r ) ++lit;
+                if ( r < 50 || g < 50 || b < 50 ) ++darkened;
+            }
+        }
+        // The cone's axis at (0.5, 0) is lit; the corner and the skipped first slot's place at (2.2, -1.4) are not.
+        ulong start = footprint.Offset, pitch = footprint.Footprint.RowPitch;
+        int Blue( uint x, uint y ) => pixels[checked((int)(start + y * pitch + x * 4 + 2))];
+        int axis = Blue( 94, 60 ), corner = Blue( 4, 4 ), skipped = Blue( 143, 32 );
+        if ( lit < 150 || darkened != 0 || axis < 51 + 40 || Math.Abs( corner - 51 ) > 2 || Math.Abs( skipped - 51 ) > 2 )
+            throw new InvalidOperationException( $"Scanner cone rendering is wrong: {lit} lit and {darkened} darkened pixels, blue {axis} on the axis, {corner} in the corner and {skipped} where the skipped slot sits." );
+        Console.WriteLine( $"PASS: scanner cone added light to {lit} pixels and darkened none." );
     }
 
     private static GpuResource CreateTarget( GraphicsDevice device, uint width = Width, uint height = Height ) {

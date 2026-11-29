@@ -123,16 +123,30 @@ internal sealed partial class FleetHud {
         _canvas.FitText( text[..length], right + 9, 120, 153, 1.05f, fleet.BlockadedSites > 0 ? SpaceDraw.Amber : Label );
 
         if ( fleet.Solar && frame.Bodies.Length == CelestialSystem.BodyCount ) {
+            float depthPerPixel = _canvas.DepthPerPixel;
+            var star = frame.Bodies[0];
             for ( int i = CelestialSystem.FrontierBodyCount; i < frame.Bodies.Length; ++i ) {
                 var center = frame.Bodies[i];
-                var light = new Vector2( frame.Bodies[0].X - center.X, frame.Bodies[0].Y - center.Y );
                 ref readonly var world = ref SolarCatalog.Get( i );
-                float radius = MathF.Max( center.Z, 2 ) * 2.2f;
+                float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
                 float spin = SolarCatalog.SpinRadians( fleet.WorldTick, frame.Interpolation, world.RotationHours );
                 uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
+                // Light and shadow in the sprite's frame: screen x, screen y down, and depth toward the eye in pixels.
+                var toStar = new Vector3( star.X - center.X, star.Y - center.Y, 0 );
+                toStar.Z = depthPerPixel > 0 ? (center.W - star.W) / depthPerPixel : new Vector2( toStar.X, toStar.Y ).Length( ) * .53f;
+                toStar = toStar.LengthSquared( ) > 1e-6f ? Vector3.Normalize( toStar ) : Vector3.UnitZ;
+                uint light = (uint)Math.Clamp( (MathF.Atan2( toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
+                    | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
+                var occluder = Vector3.Zero;
+                uint occluderEighths = 0;
+                if ( world.Parent > 0 && depthPerPixel > 0 ) {
+                    var parent = frame.Bodies[world.Parent];
+                    occluder = new Vector3( parent.X - center.X, parent.Y - center.Y, (center.W - parent.W) / depthPerPixel ) / unit;
+                    occluderEighths = (uint)Math.Clamp( parent.Z / unit * 8, 0, 511 );
+                }
                 _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                    new( world.Color, _canvas.DepthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1),
-                    BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), GlyphKind.Body );
+                    new( occluder, depthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1) | occluderEighths << 23,
+                    light, GlyphKind.Body );
             }
         }
         // Label the most important frame.Bodies first and drop any label that would overlap one already placed,

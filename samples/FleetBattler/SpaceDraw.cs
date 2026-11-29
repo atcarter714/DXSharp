@@ -54,6 +54,54 @@ internal static class SpaceDraw {
             return step(threshold, seed) * core * lerp(float3(0.41,0.58,0.93), float3(1,0.8,0.52), Hash(id+11.1));
         }
 
+        // The galaxy chart's backdrop, painted flat on the screen.
+        float3 ScreenSky(float2 p) {
+            float2 dust = p * float2(3.2,5.8) + float2(1.2,-1.8);
+            float nebula = saturate(Noise(dust)*0.66 + Noise(dust*2.5)*0.34 - 0.30);
+            float band = exp(-abs(p.y - p.x*0.34 + 0.12)*4.1);
+            float3 sky = float3(0.008,0.011,0.022) + float3(0.067,0.044,0.096)*nebula*band
+                       + float3(0.016,0.058,0.081)*saturate(1-length(p+float2(0.36,-0.23)));
+            return sky + (Stars(p, 68, 0.69)*0.39 + Stars(p+0.19, 29, 0.88)*0.74) * .20;
+        }
+
+        // Stars on a sphere of radius cells around center, seen along dir, in the sphere's own cell units. Only cells
+        // whose star lies near the shell light, so a star is never cut by its cell's edge.
+        float3 SphereStars(float3 center, float3 dir, float cells, float threshold) {
+            float3 q = center + dir * cells, id = floor(q);
+            float seed = Hash3(id);
+            float3 star = id + .3 + .4 * float3(Hash3(id + 17.7), Hash3(id + 69.1), Hash3(id + 41.3));
+            float3 toStar = star - center;
+            float shell = length(toStar);
+            float radius = lerp(0.034, 0.12, seed);
+            float core = 1 - smoothstep(radius * 0.22, radius, length(q - center - toStar * (cells / shell)));
+            return step(threshold, seed) * step(abs(shell - cells), .3) * core
+                 * lerp(float3(0.41,0.58,0.93), float3(1,0.8,0.52), Hash3(id + 11.1));
+        }
+
+        // The direction a backdrop pixel looks along: the orthographic view's forward, fanned out as if through a lens,
+        // so the sky turns with the camera's yaw and tilt but never slides with its pan or zoom, as distant stars don't.
+        float3 SkyDirection(float2 p) {
+            float3 forward = normalize(mul(float4(0,0,1,0), InverseViewProjection).xyz);
+            float3 right = normalize(mul(float4(1,0,0,0), InverseViewProjection).xyz);
+            float3 up = normalize(mul(float4(0,1,0,0), InverseViewProjection).xyz);
+            return normalize(forward + (right * p.x - up * p.y) * .9);
+        }
+
+        // A system view's sky, fixed to the stars. A faint near layer of dust drifts against them as the camera's
+        // focus moves through the system, at a fixed distance of a few orbits, so following a moving body shows motion.
+        float3 CelestialSky(float2 p) {
+            float3 dir = SkyDirection(p);
+            float3 cloud = dir * 3.4 + float3(1.2,-1.8,.7);
+            float nebula = saturate(Noise3(cloud)*0.66 + Noise3(cloud*2.5)*0.34 - 0.30);
+            float band = exp(-abs(dot(dir, float3(.31,.88,-.36)) + .06)*4.1);
+            float3 sky = float3(0.008,0.011,0.022) + float3(0.067,0.044,0.096)*nebula*band
+                       + float3(0.016,0.058,0.081)*saturate(1-length(dir - float3(-.48,-.62,.62))*1.4);
+            sky += (SphereStars(0, dir, 75, 0.48)*0.39 + SphereStars(float3(.19,.37,.53), dir, 32, 0.76)*0.74) * .50;
+            float3 focus = float3(InverseViewProjection._14, 0, InverseViewProjection._24) / max(Orbits.z * 3, 1e-3);
+            sky += SphereStars(focus * 110, dir, 110, 0.7) * float3(.13,.15,.18);
+            return sky;
+        }
+
         float Line(float distance, float thickness) {
             return 1 - smoothstep(thickness, thickness + Viewport.w * 1.4, abs(distance));
         }
@@ -70,12 +118,59 @@ internal static class SpaceDraw {
             return StellarSurface(sky, p, length(p), Viewport.z, Star.w);
         }
 
+        // World units per unit of depth along the orthographic view.
+        float WorldPerDepth() { return length(mul(float4(0,0,1,0), InverseViewProjection).xyz); }
+
+        // Depth of the orbital plane under a pixel, in the same 0..1 range the ships are drawn in.
+        float PlaneDepth(float2 pixel) {
+            float2 ndc = pixel / Viewport.xy * float2(2,-2) + float2(-1,1);
+            float3 nearPoint = mul(float4(ndc,0,1), InverseViewProjection).xyz;
+            float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
+            return -nearPoint.y / ray.y;
+        }
+
+        // Bodies are drawn as screen discs, so give each one the depth of a real sphere: the plane depth at its
+        // center, pulled toward the eye by the bulge. Ships that pass behind a body then fail the depth test.
+        float SphereDepth(float depth, float2 pixel, float4 body) {
+            if (body.z <= 0) return depth;
+            float2 p = (pixel - body.xy) / body.z;
+            float d2 = dot(p,p);
+            if (d2 >= 1) return depth;
+            return min(depth, PlaneDepth(body.xy) - sqrt(1 - d2) * body.z * Viewport.w / WorldPerDepth());
+        }
+
+        // How much of the star a point on body's visible surface sees, from 0 in another body's umbra to 1 in full light.
+        // Positions are in pixels with z toward the eye; each body's w is how far the star sits toward the eye from it,
+        // so two bodies' depths differ by the difference of their w. The penumbra widens with distance behind the
+        // occluder as the star's disc would.
+        float Occlusion(float3 surface, float3 toStar, float starAngle, float4 body, float4 occluder) {
+            if (occluder.z <= 0 || all(occluder == body)) return 1;
+            return ShadowOf(surface, toStar, starAngle, float3(occluder.x, -occluder.y, body.w - occluder.w), occluder.z);
+        }
+
+        float Sunlight(float2 pixel, float sphereDepth, float4 body) {
+            float3 surface = float3(pixel.x, -pixel.y, sphereDepth * body.z);
+            float3 star = float3(Star.x, -Star.y, body.w);
+            float3 toStar = star - surface;
+            float distance = max(length(toStar), 1);
+            toStar /= distance;
+            float starAngle = max(Star.z, 1) / distance;
+            return Occlusion(surface, toStar, starAngle, body, Giant) * Occlusion(surface, toStar, starAngle, body, Rocky)
+                 * Occlusion(surface, toStar, starAngle, body, Moon);
+        }
+
         // A planet or moon as a screen disc: its surface from the style in slot, its rings and atmosphere from the same
         // style. flatLight lights the disc face-on, for markers that sit on the plane.
-        float3 Body(float3 sky, float2 pixel, float4 body, uint slot, float spin, bool flatLight, bool moonMap) {
+        // front is the nearest body surface under the pixel (from SphereDepth): a body behind another is not painted there,
+        // whatever order the bodies are drawn in.
+        float3 Body(float3 sky, float2 pixel, float4 body, uint slot, float spin, bool flatLight, bool moonMap, float front) {
             float2 p = (pixel - body.xy) / body.z;
             [branch] if (any(abs(p) > 2.5)) return sky;
-            float d = length(p);
+            float d2 = dot(p,p);
+            float d = sqrt(d2);
+            float centerDepth = PlaneDepth(body.xy);
+            float ownDepth = d2 < 1 ? centerDepth - sqrt(1 - d2) * body.z * Viewport.w / WorldPerDepth() : centerDepth;
+            [branch] if (ownDepth > front + 1e-6) return sky;
 
             float4 ring = SurfaceRing(slot);
             float2 ringPlane = float2(p.x * 0.947 - p.y * 0.321, p.x * 0.321 + p.y * 0.947);
@@ -100,14 +195,16 @@ internal static class SpaceDraw {
             }
             // The surface is shaded only under the disc and its soft edge; the halo and rings around it need none of it.
             [branch] if (d >= 1.015) return ring.x > 0 && ringInFront ? lerp(sky, ringTint, rings*0.65) : sky;
+            // Another body's shadow on this one: the Moon on Earth in a solar eclipse, or Earth's on the Moon.
+            float sunlight = flatLight ? 1 : Sunlight(pixel, sphereDepth, body);
             float3 surface;
             if (moonMap) {
                 float2 uv = float2(0.5 + atan2(n.x,max(n.z,0.0001)) / 6.2831853, acos(clamp(n.y,-1,1)) / 3.14159265);
                 float3 albedo = MoonMap.SampleLevel(MoonSampler,float2(frac(uv.x+spin/6.2831853),clamp(uv.y,0.002,0.998)),0).rgb;
-                surface = pow(saturate(albedo*(0.14 + 0.86*saturate(dot(n, light)))),1.0/2.2);
+                surface = pow(saturate(albedo*(0.14 + 0.86*saturate(dot(n, light))*sunlight)),1.0/2.2);
             } else {
                 // Sol's own worlds carry no system seed; a generated system's seed rides in the star's temperature.
-                surface = ShadeSurface(n, light, slot, spin, frac(Star.w), Viewport.z);
+                surface = ShadeSurface(n, light, slot, spin, frac(Star.w), Viewport.z, sunlight);
             }
             sky = lerp(sky, surface, 1 - smoothstep(0.97,1.015,d));
             if (ring.x > 0 && ringInFront) sky = lerp(sky,ringTint,rings*0.65);
@@ -116,35 +213,11 @@ internal static class SpaceDraw {
 
         uint SlotOf(uint packed, uint index) { return (packed >> (index * 6)) & 63; }
 
-        // Depth of the orbital plane under a pixel, in the same 0..1 range the ships are drawn in.
-        float PlaneDepth(float2 pixel) {
-            float2 ndc = pixel / Viewport.xy * float2(2,-2) + float2(-1,1);
-            float3 nearPoint = mul(float4(ndc,0,1), InverseViewProjection).xyz;
-            float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
-            return -nearPoint.y / ray.y;
-        }
-
-        // Bodies are drawn as screen discs, so give each one the depth of a real sphere: the plane depth at its
-        // center, pulled toward the eye by the bulge. Ships that pass behind a body then fail the depth test.
-        float SphereDepth(float depth, float2 pixel, float4 body) {
-            if (body.z <= 0) return depth;
-            float2 p = (pixel - body.xy) / body.z;
-            float d2 = dot(p,p);
-            if (d2 >= 1) return depth;
-            float worldPerDepth = length(mul(float4(0,0,1,0), InverseViewProjection).xyz);
-            return min(depth, PlaneDepth(body.xy) - sqrt(1 - d2) * body.z * Viewport.w / worldPerDepth);
-        }
-
         float4 PS(float4 position : SV_Position, out float depth : SV_Depth) : SV_Target {
             float2 pixel = position.xy;
             depth = position.z;
             float2 p = (pixel - 0.5*Viewport.xy) / Viewport.y;
-            float2 dust = p * float2(3.2,5.8) + float2(1.2,-1.8);
-            float nebula = saturate(Noise(dust)*0.66 + Noise(dust*2.5)*0.34 - 0.30);
-            float band = exp(-abs(p.y - p.x*0.34 + 0.12)*4.1);
-            float3 sky = float3(0.008,0.011,0.022) + float3(0.067,0.044,0.096)*nebula*band
-                       + float3(0.016,0.058,0.081)*saturate(1-length(p+float2(0.36,-0.23)));
-            sky += (Stars(p, 68, 0.69)*0.39 + Stars(p+0.19, 29, 0.88)*0.74) * (Viewport.w == 0 ? .20 : .50);
+            float3 sky = Viewport.w == 0 ? ScreenSky(p) : CelestialSky(p);
 
             if (Viewport.w == 0) {
                 float2 center = Star.xy + Star.zw*.5 + Rocky.xy;
@@ -186,13 +259,13 @@ internal static class SpaceDraw {
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
             uint slots = solar ? SolarSlots : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
-            sky = Body(sky,pixel,Giant,SlotOf(slots,1),BodySpin.y,false,false);
-            sky = Body(sky,pixel,Rocky,SlotOf(slots,0),BodySpin.x,false,false);
-            sky = Body(sky,pixel,Moon,SlotOf(slots,2),BodySpin.z,false,MoonOrbit.w > 0);
+            sky = Body(sky,pixel,Giant,SlotOf(slots,1),BodySpin.y,false,false,bodyDepth);
+            sky = Body(sky,pixel,Rocky,SlotOf(slots,0),BodySpin.x,false,false,bodyDepth);
+            sky = Body(sky,pixel,Moon,SlotOf(slots,2),BodySpin.z,false,MoonOrbit.w > 0,bodyDepth);
             if (SiteTint.w == 0 && Site.w > 0) {
                 float belt = Orbit(world,Orbits.xy,Site.w,solar ? 0.044 : 0.06);
                 sky += float3(0.15,0.17,0.22) * belt;
-                sky = Body(sky,pixel,Site,SlotOf(slots,3),0,true,false);
+                sky = Body(sky,pixel,Site,SlotOf(slots,3),0,true,false,bodyDepth);
             }
 
             if (SiteTint.y > 0.99 && SiteTint.w == 0) {

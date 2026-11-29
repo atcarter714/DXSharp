@@ -9,13 +9,17 @@ internal static class BattleDraw {
     internal const uint EffectStride = 32;
     internal const uint ConstantCount = 20;
     internal const int RouteSegments = 48, RouteCapacity = RouteSegments + 3;
-    // Per body: a work beam for each facility, the yard's welder, and a survey's two scanner beams and footprint.
+    // Per body: a work beam for each facility, the yard's welder, and a survey's scanner cone and footprint.
     internal const int SiteEffectCapacity = (FleetSimulation.FacilityCount + 4) * CelestialSystem.BodyCount;
 
     // A survey's footprint over the body it maps: a grid painted in one band per orbit, from the limb inward, behind a
     // bright scan line that follows the scanning ship. Orbits is 0 for a timed survey, which paints a single band.
     internal static BattleEffect SurveyFootprint( Vector2 center, float radius, float heading, int orbits, float progress, float time ) =>
         new( new( center.X, center.Y, radius, 0 ), new( time, Math.Max( 1, orbits ) + Math.Clamp( progress, 0, .999f ), 11, heading ) );
+    // A survey's scanner: a cone of light from the ship to a swath of the body's surface, with pulses running down it and
+    // a bright line sweeping across it. It is light, not a solid, so it draws in the additive glow pass.
+    internal static BattleEffect ScannerCone( Vector2 ship, Vector2 swath, float halfWidth, float time, float strength ) =>
+        new( new( ship.X, ship.Y, swath.X, swath.Y ), new( time, halfWidth, 12, strength ) );
     private const int OrbitSegments = 72;
     internal const int SolarTrackCapacity = (CelestialSystem.BodyCount - CelestialSystem.FrontierBodyCount + 4) * OrbitSegments;
 
@@ -32,6 +36,8 @@ internal static class BattleDraw {
             float4 position : SV_Position;
             float2 uv : TEXCOORD0;
             nointerpolation float4 style : COLOR;
+            // A cone's width at this point, which uv is multiplied by so it interpolates evenly across the trapezoid.
+            float width : TEXCOORD1;
         };
         Output VS(Input input, uint id : SV_VertexID) {
             const float2 corners[6] = {float2(0,-1),float2(1,-1),float2(0,1),float2(0,1),float2(1,-1),float2(1,1)};
@@ -42,6 +48,7 @@ internal static class BattleDraw {
             float2 delta = (end.xy/end.w-start.xy/start.w)*screenScale;
             float2 right = float2(-delta.y,delta.x) / max(0.01,length(delta));
             float2 pos = lerp(start.xy/start.w,end.xy/end.w,uv.x) + right*uv.y*Viewport.z*2.4/screenScale;
+            float width = 1, depth = -1;
             if (input.style.z == 4 || input.style.z == 8 || input.style.z == 9) {
                 uv.x = uv.x*2-1;
                 pos = start.xy/start.w + uv*(input.style.z == 8 ? 7 : 8)*Viewport.z/screenScale;
@@ -51,18 +58,41 @@ internal static class BattleDraw {
                 float reach = input.segment.z*1.12;
                 float4 corner = mul(float4(input.segment.x+uv.x*reach,0,input.segment.y+uv.y*reach,1),ViewProjection);
                 pos = corner.xy/corner.w;
+            } else if (input.style.z == 12) {
+                // A cone from the ship (narrow, at ship height) to a swath on the body (wide, on the plane), at true depth
+                // so a body in front of it hides it.
+                float2 along = input.segment.zw - input.segment.xy;
+                float2 across = float2(-along.y, along.x) * (input.style.y / max(length(along), 1e-4));
+                width = lerp(0.04, 1, uv.x);
+                float2 world = lerp(input.segment.xy, input.segment.zw, uv.x) + across * uv.y * width;
+                float4 corner = mul(float4(world.x, lerp(0.36, 0, uv.x), world.y, 1), ViewProjection);
+                pos = corner.xy/corner.w;
+                depth = corner.z/corner.w;
             } else if (input.style.z == 1 || input.style.z == 10) {
                 uv.x = uv.x*2-1;
                 float extent = input.style.z == 10 ? 25 : 3+input.style.x*18;
                 pos = start.xy/start.w + uv*extent*Viewport.z/screenScale;
             }
             Output output;
-            output.position = float4(pos,input.style.z == 5 ? 0.9995 : input.style.z == 2 || input.style.z >= 7 || input.style.z == 4 ? 0.07 : 0.065,1);
-            output.uv = uv;
+            output.position = float4(pos,depth >= 0 ? depth : input.style.z == 5 ? 0.9995 : input.style.z == 2 || input.style.z >= 7 || input.style.z == 4 ? 0.07 : 0.065,1);
+            output.uv = uv * width;
+            output.width = width;
             output.style = input.style;
             return output;
         }
         float4 PS(Output input) : SV_Target {
+            if (input.style.z == 12) {
+                // Scanner cone, drawn additively: a soft body brighter toward the swath, pulses running down from the ship,
+                // a line sweeping side to side across the swath, and faint edges. style.w fades the whole cone.
+                float u = input.uv.x / input.width, v = input.uv.y / input.width;
+                float edge = saturate(1 - abs(v));
+                float glow = pow(edge, 1.6) * lerp(0.15, 1, u) * smoothstep(0, 0.12, u);
+                float pulses = pow(saturate(sin(u*26 - input.style.x*9)), 10) * edge * smoothstep(0, 0.2, u);
+                float sweep = exp(-pow((v - sin(input.style.x*1.7)*0.85)*7, 2)) * smoothstep(0.15, 0.7, u);
+                float rims = exp(-edge*18) * u;
+                float light = (glow*0.20 + pulses*0.32 + sweep*0.50 + rims*0.22) * input.style.w;
+                return float4(lerp(float3(0.10,0.48,0.86), float3(0.55,0.95,1), sweep) * light, 1);
+            }
             if (input.style.z == 11) {
                 // Survey footprint, in body radii: style.y packs the orbits needed and the share mapped, style.w is the
                 // scanner's bearing from the body's centre.
@@ -113,11 +143,10 @@ internal static class BattleDraw {
                 return float4(0.56,0.46,0.27,1);
             }
             if (input.style.z == 6) {
-                float scan = saturate(input.style.w);
-                float frequency = lerp(21,34,scan);
-                float spark = 0.32+0.68*pow(saturate(sin(input.uv.x*frequency-input.style.x*12)),4);
+                // A facility's or the yard's work beam: sparks running along an amber line.
+                float spark = 0.32+0.68*pow(saturate(sin(input.uv.x*21-input.style.x*12)),4);
                 clip((1-abs(input.uv.y))*spark-0.22);
-                return float4(lerp(float3(1,0.55,0.16),float3(0.23,0.86,1),input.style.w)*spark,1);
+                return float4(float3(1,0.55,0.16)*spark,1);
             }
             if (input.style.z == 5) {
                 clip(0.26-abs(input.uv.y));
@@ -205,6 +234,14 @@ internal static class BattleDraw {
             new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 )
         ], depthEnabled: true );
 
+    // The same effects drawn as light: each one adds to what is behind it and writes no depth.
+    internal static PipelineState CreateGlows( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) =>
+        device.CreateGraphicsPipeline( root, compiler.Compile( Effects, "VS", "vs_6_0" ), compiler.Compile( Effects, "PS", "ps_6_0" ), [
+            new( "POSITION", VertexFormat.Float4, 0, InstanceStepRate: 1 ),
+            new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 )
+        ], PixelFormat.Rgba8Unorm, new() { DepthEnabled = true, DepthWriteEnabled = false, DepthComparison = ComparisonFunction.Less },
+            additiveBlend: true );
+
     internal static PipelineState CreateMarkers( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) =>
         device.CreateGraphicsPipeline( root, compiler.Compile( Markers, "VS", "vs_6_0" ), compiler.Compile( Markers, "PS", "ps_6_0" ), [
             new( "TEXCOORD", VertexFormat.Float2, 0, 0, 1, 1 ),
@@ -283,14 +320,15 @@ internal static class BattleDraw {
     }
 
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource instances, uint count,
-        Matrix4x4 viewProjection, int width, int height, float halfHeight, bool effects ) {
+        Matrix4x4 viewProjection, int width, int height, float halfHeight, bool effects, uint first = 0 ) {
         if ( count == 0 ) return;
         Span<Vector4> constants = stackalloc Vector4[5];
         MemoryMarshal.Write( MemoryMarshal.AsBytes( constants[..4] ), in viewProjection );
         constants[4] = new( width, height, Math.Clamp( height / 740f, 1, 2.5f ), height / (2 * halfHeight) );
         commands.SetGraphicsPipeline( pipeline );
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( constants ) );
-        commands.SetVertexBuffer( effects ? 0u : 1u, instances, effects ? EffectStride : FleetDraw.InstanceStride );
+        uint stride = effects ? EffectStride : FleetDraw.InstanceStride;
+        commands.SetVertexBuffer( effects ? 0u : 1u, instances, stride, (ulong)first * stride );
         commands.Draw( 6, count );
     }
 }
