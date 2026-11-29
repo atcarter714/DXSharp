@@ -106,6 +106,9 @@ internal static class Program {
         using var glows = BattleDraw.CreateGlows( device, battleRoot, compiler );
         using var markers = BattleDraw.CreateMarkers( device, battleRoot, compiler );
         using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount );
+        // The AI's tactical picture is solved on the GPU from here on; every system the campaign opens inherits it.
+        using var tactics = new ComputeTactics( device, compiler );
+        fleet.TacticalSolver = tactics;
         using var audio = new FleetAudio( settings.Muted );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var space = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
@@ -137,7 +140,7 @@ internal static class Program {
         queue.Wait( queue.Submit( commands ) );
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, menuArt,
-            traffic, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
+            traffic, tactics, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
             [first, second], [firstHud, secondHud], [firstEffects, secondEffects] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );
@@ -180,7 +183,7 @@ internal static class Program {
         var input = new InputRouter( flow, audio, display, hud, archive, camera, player, view, menus, names );
         var system = new SystemView( assets, hud, player, view, camera, input, initial.Capacity );
         var flight = new FlightScreen( player, view, hud, assets, input, system );
-        var host = new AppHost( flow, audio, player, view, assets.Traffic, seed, menus, new ArchiveScreen( archive, hud, assets, view ), flight );
+        var host = new AppHost( flow, audio, player, view, assets.Traffic, assets.Tactics, seed, menus, new ArchiveScreen( archive, hud, assets, view ), flight );
         var qualification = new WindowQualification( settings, resizeTest, viewTest, flow, audio, display, hud, archive, camera, player, view, menus, names );
 
         var run = DesktopGame.Run( device, new( ) {

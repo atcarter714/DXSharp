@@ -112,20 +112,33 @@ internal sealed partial class FleetSimulation {
         }
         if ( AmberCount == 0 || Tick % 90 != 0 ) return;
 
+        // Military squads strike the player's most worn ship within 24 units, nearest first among equals, so their fire
+        // finishes ships instead of spreading damage. A badly damaged squad that is outmatched falls back to where it came in.
+        var picture = Tactics( );
         for ( int i = 0; i < SquadCount; ++i ) {
             if ( !IsHostile( (int)FactionId.Sol, _squads[i].Faction ) || ShipCount( i ) == 0 ) continue;
             if ( _squads[i].Faction == (int)FactionId.Raiders ) { PlotPirateRaid( i ); continue; }
+            if ( Outmatched( picture, i ) ) {
+                if ( _squads[i].Order.Enemy != 0 || WorldPoint.DistanceSquared( _squads[i].Order.Target, _squads[i].Home ) > 100 ) {
+                    Move( i, _squads[i].Home );
+                    ++Withdrawals;
+                }
+                continue;
+            }
             var destination = YardBody < 0 ? FirstMinePosition( ) : Shipyard;
-            int target = -1;
+            int target = -1, least = int.MaxValue;
             float distance = 24 * 24;
             for ( int ship = 0; ship < Count; ++ship ) {
                 if ( !Alive( ship ) || SideOf( ship ) != 0 ) continue;
                 float d = WorldPoint.DistanceSquared( _ships.Positions[ship], Center( i ) );
-                if ( d >= distance ) continue;
+                if ( d >= 24 * 24 ) continue;
+                int left = _ships.Hull[ship] + _ships.Shield[ship] + _ships.Armor[ship];
+                if ( left > least || left == least && d >= distance ) continue;
+                least = left;
                 distance = d;
                 target = ship;
             }
-            if ( target >= 0 ) Attack( new( i ), target );
+            if ( target >= 0 ) { if ( _squads[i].Order.Enemy != target + 1 ) Attack( new( i ), target ); }
             else if ( _squads[i].Order.Enemy != 0 || WorldPoint.DistanceSquared( _squads[i].Order.Target, destination ) > 100 ) Move( i, destination );
         }
     }

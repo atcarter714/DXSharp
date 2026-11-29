@@ -7,6 +7,7 @@ using DXSharp.Interop;
 using DXSharp.Samples;
 using DXSharp.Shaders;
 using FleetBattler;
+using FleetBattler.Engine;
 using Windows.Win32.Graphics.Direct3D12;
 using Windows.Win32.Graphics.Dxgi.Common;
 
@@ -54,6 +55,7 @@ internal static unsafe class MeshQualification {
         RenderSampledTexture( device, compiler );
         RenderFleet( device, compiler );
         VerifyComputeTraffic( device, compiler );
+        VerifyComputeTactics( device, compiler );
         RenderSystem( device, compiler );
         RenderReceiver( device, compiler );
         RenderScannerCone( device, compiler );
@@ -327,6 +329,54 @@ internal static unsafe class MeshQualification {
             commands.CopyBuffer( source, destination, size, destinationOffset: offset );
             commands.Transition( source, ResourceState.CopySource, ResourceState.Common );
         }
+    }
+
+    // The GPU tactical solver must give exactly the CPU's counts: the AI reads whichever answers first.
+    private static void VerifyComputeTactics( GraphicsDevice device, ShaderCompiler compiler ) {
+        const int contacts = 3_001, probes = 257;
+        var random = new Random( 5 );
+        var gpu = new TacticalRequest( contacts, probes );
+        var cpu = new TacticalRequest( contacts, probes );
+        for ( int i = 0; i < probes; ++i )
+            gpu.Probes[i] = new( ) { X = random.Next( -4_000, 4_000 ), Y = random.Next( -4_000, 4_000 ), Reach = i % 9 == 0 ? 0 : random.Next( 1, TacticalFrame.MaxReach ) };
+        for ( int i = 0; i < contacts; ++i ) {
+            // Every fourth contact sits exactly on, or one step past, the edge of a probe's reach.
+            ref readonly var probe = ref gpu.Probes[i % probes];
+            gpu.Contacts[i] = (i & 3) == 0
+                ? new( ) { X = probe.X + probe.Reach + (i >> 2 & 1), Y = probe.Y, Faction = i % 8, Power = 1 + i % 500 }
+                : new( ) { X = random.Next( -6_000, 6_000 ), Y = random.Next( -6_000, 6_000 ), Faction = random.Next( 8 ), Power = random.Next( 1, 2_000 ) };
+        }
+        gpu.ContactCount = cpu.ContactCount = contacts;
+        gpu.ProbeCount = cpu.ProbeCount = probes;
+        gpu.Contacts.CopyTo( cpu.Contacts, 0 );
+        gpu.Probes.CopyTo( cpu.Probes, 0 );
+        CpuTacticalSolver.Solve( cpu, InlineWorkScheduler.Instance );
+
+        using var tactics = new ComputeTactics( device, compiler );
+        using var queue = device.CreateCommandQueue( );
+        using var allocator = device.CreateCommandAllocator( );
+        using var commands = device.CreateCommandList( allocator );
+        gpu.Generation = 1;
+        tactics.Submit( gpu );
+        tactics.Record( commands, 0 );
+        commands.Close( );
+        queue.Wait( queue.Submit( commands ) );
+        if ( gpu.Solved ) throw new InvalidOperationException( "The GPU tactical picture was marked solved before its frame slot came back." );
+        // Coming back to the slot reads the result; nothing new is queued, so nothing is recorded.
+        using var nextAllocator = device.CreateCommandAllocator( );
+        using var next = device.CreateCommandList( nextAllocator );
+        tactics.Record( next, 0 );
+        next.Close( );
+        if ( !gpu.Solved || tactics.Solved != 1 ) throw new InvalidOperationException( "The GPU tactical picture never came back." );
+        var expected = MemoryMarshal.Cast<ForceReading, int>( cpu.Readings.AsSpan( 0, probes ) );
+        var actual = MemoryMarshal.Cast<ForceReading, int>( gpu.Readings.AsSpan( 0, probes ) );
+        for ( int i = 0; i < expected.Length; ++i )
+            if ( actual[i] != expected[i] )
+                throw new InvalidOperationException( $"GPU tactical reading {i / 8} faction {i % 8} is {actual[i]}, the CPU counts {expected[i]}." );
+        long total = 0;
+        foreach ( int power in expected ) total += power;
+        if ( total == 0 ) throw new InvalidOperationException( "The tactical test request covered no contacts." );
+        Console.WriteLine( $"PASS: GPU tactical picture matches the CPU across {probes} probes and {contacts} contacts." );
     }
 
     private static void RenderSystem( GraphicsDevice device, ShaderCompiler compiler ) {

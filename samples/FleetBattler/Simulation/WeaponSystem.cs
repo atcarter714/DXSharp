@@ -18,8 +18,9 @@ internal interface ICombatRules {
     void SquadDestroyed( int squad );
 }
 
-// Weapons fire and damage. Each tick, every armed ship whose reload is done picks its ordered target or the nearest hostile
-// in range and adds damage to that target's incoming column. Then incoming damage drains shields, armor and hull, in ship
+// Weapons fire and damage. Each tick, every armed ship whose reload is done picks its ordered target or, firing on its
+// own, the hostile in range with the least fight left after the damage already headed its way, and adds damage to that
+// target's incoming column. Then incoming damage drains shields, armor and hull, in ship
 // order, so the result doesn't depend on who fired first. The system reads positions and squads; it writes only the damage
 // and weapon columns, the squad store's losses and the effect log.
 internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialGrid grid, EffectLog effects, ICombatRules rules, bool frontier ) {
@@ -53,7 +54,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
             bool canAutoFire = !frontier || rules.CanAutoFire( ship );
             int target = Alive( preferred ) && rules.IsHostile( side, SideOf( preferred ) ) &&
                 WorldPoint.DistanceSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
-                ? preferred : canAutoFire ? ClosestHostile( ship, side, weapon.Range, combatOnly: frontier && side == (int)FactionId.Raiders ) : -1;
+                ? preferred : canAutoFire ? FocusTarget( ship, side, weapon.Range, combatOnly: frontier && side == (int)FactionId.Raiders ) : -1;
             if ( target < 0 ) continue;
             if ( weapon.Kind == WeaponKind.Rail ) ships.RailIncoming[target] = (ushort)Math.Min( 512, ships.RailIncoming[target] + weapon.Damage );
             else ships.Incoming[target] = (byte)Math.Min( frontier ? 255 : FleetSimulation.HullCapacity, ships.Incoming[target] + weapon.Damage );
@@ -94,6 +95,35 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
         ref readonly var squad = ref squads[index];
         if ( frontier && squad.Alive == 0 ) rules.SquadDestroyed( index );
         effects.Add( ships.Positions[ship], ships.Positions[ship], rules.Tick, squad.Faction, burst: true, EffectStyle.Pulse );
+    }
+
+    // The hostile in range to fire on: the one with the least hull, shield and armor left once this tick's incoming damage
+    // lands, nearest first among equals. Gunners hold fire rather than shoot at a ship already doomed this tick, so a
+    // squad's volleys finish one ship and move to the next instead of spreading damage or wasting rounds. combatOnly skips
+    // unarmed hulls. Searched cell by cell through the spatial grid, like ClosestHostile.
+    internal int FocusTarget( int ship, int side, float range, bool combatOnly = false ) {
+        var origin = ships.Positions[ship];
+        var cell = grid.Cell( origin );
+        int reach = (int)MathF.Ceiling( range / grid.CellSize ) + 1;
+        float limit = range * range, best = limit;
+        int target = -1, least = int.MaxValue;
+        for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( grid.Side - 2, cell.Y + reach ); ++y ) {
+            for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( grid.Side - 2, cell.X + reach ); ++x ) {
+                int other = grid.First( x, y );
+                for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = grid.Next( other ) ) {
+                    if ( !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
+                    float d = WorldPoint.DistanceSquared( origin, ships.Positions[other] );
+                    if ( d >= limit ) continue;
+                    int left = ships.Hull[other] + (frontier ? ships.Shield[other] + ships.Armor[other] : 0) -
+                        ships.Incoming[other] - ships.RailIncoming[other];
+                    if ( left <= 0 || left > least || left == least && d >= best ) continue;
+                    least = left;
+                    best = d;
+                    target = other;
+                }
+            }
+        }
+        return target;
     }
 
     // The nearest living hostile within range, searched cell by cell through the spatial grid. combatOnly skips unarmed hulls.

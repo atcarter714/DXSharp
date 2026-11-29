@@ -91,36 +91,6 @@ internal sealed partial class FleetSimulation : ICombatRules {
         return order.Target;
     }
 
-    private void UpdateRival( ) {
-        if ( !_rivalPatrol || Tick < 240 || (Tick - 240) % 90 != 0 || CyanCount == 0 ) return;
-        int reserves = Tick >= 1_140 ? 3 : Tick >= 600 ? 2 : 1;
-        int dispatched = 0;
-        for ( int i = _amberFirst; i < 2 * SquadsPerFaction && i < SquadCount && dispatched < reserves; ++i ) {
-            ref var squad = ref _squads[i];
-            if ( squad.Faction != 1 || squad.Alive == 0 ) continue;
-            ++dispatched;
-            int target = -1;
-            float nearest = MathF.Pow( SiteRadius + 20, 2 );
-            for ( int enemy = 0; enemy < Count; ++enemy ) {
-                if ( !Alive( enemy ) || SideOf( enemy ) != 0 ) continue;
-                float threat = WorldPoint.DistanceSquared( _ships.Positions[enemy], Site );
-                if ( threat >= nearest ) continue;
-                nearest = threat;
-                target = enemy;
-            }
-            if ( _battle && target >= 0 ) {
-                if ( squad.Order.Enemy != target + 1 ) Attack( new( i ), target );
-            } else if ( squad.Order.Enemy != 0 || squad.Order.Target != Site ) Move( i, Site );
-        }
-
-        for ( int i = _amberFirst; i < SquadCount; ++i ) {
-            ref var squad = ref _squads[i];
-            if ( squad.Faction != 1 || squad.Alive == 0 || squad.Order.Enemy != 0 || squad.Order.Target == Site ) continue;
-            float direction = ((Tick / 360 + i) & 1) == 0 ? -1 : 1;
-            Move( i, squad.Home + new Vector2( -5, direction * 6 ) );
-        }
-    }
-
     // The combat phase of Step. Weapons only fire while both sides have ships; frontier shields recharge regardless.
     private void ResolveVolley( ) {
         if ( _battle && CyanCount > 0 ) _weapons.Resolve( fire: AmberCount > 0 );

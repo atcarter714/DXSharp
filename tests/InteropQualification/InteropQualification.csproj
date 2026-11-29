@@ -54,6 +54,7 @@
     <Compile Include="../../samples/FleetBattler/SolarCatalog.cs" Link="SolarCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/CelestialSystem.cs" Link="CelestialSystem.cs" />
     <Compile Include="../../samples/FleetBattler/ComputeTraffic.cs" Link="ComputeTraffic.cs" />
+    <Compile Include="../../samples/FleetBattler/ComputeTactics.cs" Link="ComputeTactics.cs" />
     <PackageReference Include="NVorbis" />
     <None Update="Audio/TestTone.ogg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetCombat.cs" Link="FleetCombat.cs" />
