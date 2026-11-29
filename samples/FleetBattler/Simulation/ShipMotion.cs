@@ -45,7 +45,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                 squad.Anchor = Chase( ref squad.Order, squad.Center, i, out var facing );
                 squad.Direction = facing;
                 if ( Frontier && squad.Faction == 0 && squad.Order.Enemy == 0 )
-                    squad.Order = PlotTransfer( new( i ), 0, false, squad.Center );
+                    squad.Order = ResumeOrbit( new( i ), squad.Center );
             } else {
                 var tangent = Vector2.UnitX;
                 squad.Anchor = Frontier && squad.Order.Body != 0 ? Navigate( ref squad.Order, out tangent, out squadAim, out squadDrive )
@@ -77,7 +77,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                     continue;
                 }
                 if ( Frontier && squad.Faction == 0 && solo.Detached && solo.Body == 0 && solo.Enemy == 0 )
-                    solo = PlotTransfer( new( i, ship ), 0, false, _ships.Positions[ship] );
+                    solo = ResumeOrbit( new( i, ship ), _ships.Positions[ship] );
                 plan.Mode = onCourse ? MotionMode.OnCourse : MotionMode.Steer;
             }
         }

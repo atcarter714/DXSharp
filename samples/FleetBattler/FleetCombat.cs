@@ -156,11 +156,19 @@ internal sealed partial class FleetSimulation : ICombatRules {
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities )
                 if ( SiteWorker( body, facility )?.Squad == squad ) CancelSite( body, facility );
-        for ( int i = 0; i < SquadCount; ++i ) ClearTarget( ref _squads[i].Order, _squads[i].Center );
-        for ( int ship = 0; ship < Count; ++ship ) ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
+        for ( int i = 0; i < SquadCount; ++i ) {
+            ref var unit = ref _squads[i];
+            if ( !Targets( unit.Order ) ) continue;
+            // A player's squad goes back into orbit, as it does when Chase finds the target gone (see ResumeOrbit).
+            if ( Frontier && unit.Faction == 0 && unit.Alive > 0 ) unit.Order = ResumeOrbit( new( i ), unit.Center );
+            else ClearTarget( ref unit.Order, unit.Center );
+        }
+        for ( int ship = 0; ship < Count; ++ship )
+            if ( Targets( _ships.Orders[ship] ) ) ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
 
-        void ClearTarget( ref Order order, WorldPoint position ) {
-            if ( (uint)(order.Enemy - 1 - first) >= (uint)count ) return;
+        bool Targets( in Order order ) => (uint)(order.Enemy - 1 - first) < (uint)count;
+
+        static void ClearTarget( ref Order order, WorldPoint position ) {
             order.Enemy = 0;
             order.Target = position;
         }
