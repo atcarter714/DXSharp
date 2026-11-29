@@ -96,6 +96,8 @@ internal static class SpaceDraw {
                 float daylight = smoothstep(-0.19,0.36,dot(normalize(float3(p.x,-p.y,0) + float3(0,0,0.0001)),light));
                 sky += haze.rgb*haze.w*exp(-max(d-1,0)*34)*(0.12+0.68*daylight)*0.55;
             }
+            // The surface is shaded only under the disc and its soft edge; the halo and rings around it need none of it.
+            [branch] if (d >= 1.015) return ring.x > 0 && ringInFront ? lerp(sky, ringTint, rings*0.65) : sky;
             float3 surface;
             if (moonMap) {
                 float2 uv = float2(0.5 + atan2(n.x,max(n.z,0.0001)) / 6.2831853, acos(clamp(n.y,-1,1)) / 3.14159265);

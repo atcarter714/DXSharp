@@ -38,6 +38,37 @@ internal static class SpaceMaterials {
             return lerp(lerp(lerp(a,b,f.x), lerp(c,d,f.x), f.y), lerp(lerp(e,g,f.x), lerp(h,k,f.x), f.y), f.z);
         }
 
+        // Value noise and its gradient, for bump mapping without sampling the noise three more times: the value in w and
+        // d(value)/dp in xyz.
+        float4 NoiseD3(float3 p) {
+            float3 i = floor(p), f = frac(p);
+            float3 u = f * f * (3 - 2*f), du = 6 * f * (1 - f);
+            float a = Hash3(i), b = Hash3(i + float3(1,0,0)), c = Hash3(i + float3(0,1,0)), d = Hash3(i + float3(1,1,0));
+            float e = Hash3(i + float3(0,0,1)), g = Hash3(i + float3(1,0,1)), h = Hash3(i + float3(0,1,1)), k = Hash3(i + 1);
+            float kb = b - a, kc = c - a, ke = e - a, kbc = a - b - c + d, kbe = a - b - e + g, kce = a - c - e + h;
+            float kbce = -a + b + c - d + e - g - h + k;
+            float value = a + kb*u.x + kc*u.y + ke*u.z + kbc*u.x*u.y + kbe*u.x*u.z + kce*u.y*u.z + kbce*u.x*u.y*u.z;
+            float3 gradient = du * float3(kb + kbc*u.y + kbe*u.z + kbce*u.y*u.z,
+                                          kc + kbc*u.x + kce*u.z + kbce*u.x*u.z,
+                                          ke + kbe*u.x + kce*u.y + kbce*u.x*u.y);
+            return float4(gradient, value);
+        }
+
+        // Fbm3 with its gradient in xyz, in the same octaves, so Fbm3(p, n) equals FbmD3(p, n).w.
+        float4 FbmD3(float3 p, int octaves) {
+            float4 sum = 0;
+            float amplitude = .5, total = 0, scale = 1;
+            for (int i = 0; i < octaves; ++i) {
+                float4 n = NoiseD3(p);
+                sum += amplitude * float4(n.xyz * scale, n.w);
+                total += amplitude;
+                p = p * 2.03 + float3(17.1, 9.2, 3.7);
+                scale *= 2.03;
+                amplitude *= .5;
+            }
+            return sum / total;
+        }
+
         float Fbm3(float3 p, int octaves) {
             float sum = 0, amplitude = .5, total = 0;
             for (int i = 0; i < octaves; ++i) {
@@ -54,20 +85,22 @@ internal static class SpaceMaterials {
     private const string Surfaces = """
         // A field of craters, one per cell where the cell's roll allows: bowls below the plain, a raised rim at the edge.
         // Returns the height's gradient in xyz and the height in w, so the caller can bend the normal without sampling
-        // the field again.
+        // the field again. A crater reaches at most half a cell from its center, so only the 2x2x2 cells nearest p can
+        // touch it: eight cells a pixel rather than twenty-seven.
         float4 CraterField(float3 p, float density) {
-            float3 cell = floor(p);
+            float3 cell = floor(p - .5);
             float4 result = 0;
-            [unroll] for (int z = -1; z <= 1; ++z)
-            [unroll] for (int y = -1; y <= 1; ++y)
-            [unroll] for (int x = -1; x <= 1; ++x) {
+            [unroll] for (int z = 0; z <= 1; ++z)
+            [unroll] for (int y = 0; y <= 1; ++y)
+            [unroll] for (int x = 0; x <= 1; ++x) {
                 float3 id = cell + float3(x, y, z);
                 float3 center = id + float3(Hash3(id), Hash3(id + 7.7), Hash3(id + 3.1));
-                float radius = .16 + .30 * Hash3(id + 1.9);
+                // Radius up to .34, felt out to 1.45 radii: under half a cell.
+                float radius = .12 + .22 * Hash3(id + 1.9);
                 float3 offset = p - center;
                 float span = length(offset);
                 float d = span / radius;
-                if (Hash3(id + 5.3) <= density && d < 1.5) {
+                if (Hash3(id + 5.3) <= density && d < 1.45) {
                     float bowl = d < 1 ? .55 * (d*d - 1) : 0;
                     float slope = d < 1 ? 1.1 * d : 0;
                     float rim = .32 * exp(-(d - 1) * (d - 1) * 36);
@@ -115,7 +148,8 @@ internal static class SpaceMaterials {
             float specular = 0, glow = 0, cloud = 0, limbDark = 0, bump = 0;
             float3 glowColor = float3(1, .72, .36);
 
-            if (pattern == 6) {
+            // One pattern per body, so the branch is the same for every pixel of it and only that pattern's noise runs.
+            [branch] if (pattern == 6) {
                 // Banded: latitude bands bent by turbulence, finer streaks drifting with time, and an optional storm.
                 float warp = Fbm3(q * float3(2, 6, 2) + o, 4);
                 float y = latitude + (warp - .5) * (.10 + .14 * bands);
@@ -132,14 +166,14 @@ internal static class SpaceMaterials {
                 }
                 albedo *= lerp(1, .7, smoothstep(.62, .96, abs(latitude)));
                 limbDark = .55;
-            } else if (pattern == 4) {
+            } else [branch] if (pattern == 4) {
                 // Hazy: a smooth cloud deck with faint, slow bands; nothing of the ground shows.
                 float deck = Fbm3(q * float3(2, 5, 2) + o + float3(time * .002, 0, 0), 4);
                 float y = latitude + (deck - .5) * .3;
                 float belt = .5 + .5 * sin(y * (5 + 10 * bands));
                 albedo = lerp(low, high, saturate(deck * .7 + belt * bands * .6 + .15));
                 limbDark = .35;
-            } else if (pattern == 2) {
+            } else [branch] if (pattern == 2) {
                 // Ocean: continents above sea level, deserts and green lowlands, ice caps, then clouds over all of it.
                 float land = Fbm3(q * 1.9 + o, 6);
                 float sea = lerp(.58, .46, relief);
@@ -158,13 +192,8 @@ internal static class SpaceMaterials {
                 float warp = Fbm3(wind * .7 + o, 3);
                 cloud = clouds * smoothstep(.48, .74, Fbm3(wind + warp * 1.8 + o, 5));
                 bump = relief * coast * .6;
-                if (bump > 0) {
-                    const float h = .02;
-                    float f = Fbm3(q * 6 + o, 3);
-                    gradient = (float3(Fbm3((q + float3(h,0,0)) * 6 + o, 3), Fbm3((q + float3(0,h,0)) * 6 + o, 3),
-                                       Fbm3((q + float3(0,0,h)) * 6 + o, 3)) - f) / h * .08;
-                }
-            } else if (pattern == 5) {
+                if (bump > 0) gradient = FbmD3(q * 6 + o, 3).xyz * 6 * .08;
+            } else [branch] if (pattern == 5) {
                 // Icy: bright ice crossed by dark cracks, with a few soft craters and tinted polar frost.
                 float ridge = 1 - abs(2 * Fbm3(q * 3.3 + o, 5) - 1);
                 float cracks = smoothstep(.90, .985, ridge) + .5 * smoothstep(.93, .99, 1 - abs(2 * Fbm3(q * 7.9 + o + 4, 4) - 1));
@@ -177,7 +206,7 @@ internal static class SpaceMaterials {
                 float cap = smoothstep(1 - caps, 1 - caps * .6, abs(latitude));
                 albedo = lerp(albedo, high * float3(1, .97, .95), cap);
                 bump = .3 + relief;
-            } else if (pattern == 3) {
+            } else [branch] if (pattern == 3) {
                 // Volcanic: sulphur plains with dark, hot calderas and bright frost halos around them.
                 float plains = Fbm3(q * 3 + o, 5);
                 albedo = lerp(low, high, smoothstep(.3, .7, plains));
@@ -204,10 +233,7 @@ internal static class SpaceMaterials {
                     float cap = smoothstep(1 - caps * 1.2, 1 - caps * .7, abs(latitude) + .06 * Fbm3(q * 8 + o, 3));
                     albedo = lerp(albedo, float3(.9, .88, .86), cap);
                 }
-                const float h = .02;
-                float f = Fbm3(q * 7 + o, 3);
-                float3 roughness = (float3(Fbm3((q + float3(h,0,0)) * 7 + o, 3), Fbm3((q + float3(0,h,0)) * 7 + o, 3),
-                                           Fbm3((q + float3(0,0,h)) * 7 + o, 3)) - f) / h;
+                float3 roughness = FbmD3(q * 7 + o, 3).xyz * 7;
                 gradient = roughness * relief * .09 + (big.xyz * 3.2 + small.xyz * 9.5 * .5) * craters * .012;
                 bump = 1;
             }

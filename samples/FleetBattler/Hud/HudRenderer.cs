@@ -74,7 +74,9 @@ internal static class HudRenderer {
                 float2 sun = float2(cos(sunAngle),sin(sunAngle));
                 float3 light = normalize(float3(sun*0.9,0.48));
                 // The sprite's y runs down the screen; the surface library wants north up.
-                float3 planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0);
+                // Only the disc is shaded: a ring pixel beside the planet never needs the surface.
+                float3 planet = 0;
+                [branch] if (d <= 1) planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0);
                 if (!ringVisible) return float4(planet,1);
                 float3 ringPoint = float3(p,ringDepth);
                 float towardLight = dot(ringPoint,light);
