@@ -17,19 +17,21 @@ internal sealed class AppHost {
     private readonly PlayerState _player;
     private readonly FrameView _view;
     private readonly ComputeTraffic _traffic;
+    private readonly ComputeTactics _tactics;
     private readonly uint _seed;
     private readonly IAppScreen _menu, _archive, _flight;
 
     // Which frame slots have drawn at least once, as bits, so the resize qualification can check both were used.
     internal int FrameSlotsUsed { get; private set; }
 
-    internal AppHost( GameFlow flow, FleetAudio audio, PlayerState player, FrameView view, ComputeTraffic traffic, uint seed,
+    internal AppHost( GameFlow flow, FleetAudio audio, PlayerState player, FrameView view, ComputeTraffic traffic, ComputeTactics tactics, uint seed,
         IAppScreen menu, IAppScreen archive, IAppScreen flight ) {
         _flow = flow;
         _audio = audio;
         _player = player;
         _view = view;
         _traffic = traffic;
+        _tactics = tactics;
         _seed = seed;
         _menu = menu;
         _archive = archive;
@@ -40,6 +42,8 @@ internal sealed class AppHost {
         _view.Viewport = frame.Size;
         var fleet = _player.Fleet;
         FrameSlotsUsed |= 1 << frame.FrameSlotIndex;
+        // Collects the AI's last tactical picture from this slot and sends the next one, on every screen.
+        _tactics.Record( frame.Commands, frame.FrameSlotIndex );
         _audio.SetSituation( fleet.SystemIndex, _player.Galaxy, fleet.MusicContact(), fleet.Won,
             title: _flow.IsTitle );
         switch ( _flow.Screen ) {
@@ -61,7 +65,9 @@ internal sealed class AppHost {
         var choice = _flow.Scenario;
         var scenario = choice.Skirmish ? null : ScenarioCatalog.Load( choice.Id );
         var home = new FleetSimulation( FleetSimulation.DefaultShips, _seed, rivalPatrol: true,
-            battle: scenario?.Raids ?? true, frontier: !choice.Skirmish ) { Scheduler = _player.Home.Scheduler };
+            battle: scenario?.Raids ?? true, frontier: !choice.Skirmish ) {
+            Scheduler = _player.Home.Scheduler, TacticalSolver = _player.Home.TacticalSolver
+        };
         if ( scenario is not null ) home.StartScenario( scenario );
         home.PlayerFaction.Name = _player.FactionName;
         var campaign = new FleetCampaign( home, _seed );

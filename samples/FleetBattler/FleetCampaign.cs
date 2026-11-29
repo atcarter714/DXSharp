@@ -33,7 +33,7 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
         if ( _systems[index] is not { } system ) {
             system = new FleetSimulation( ships, unchecked(seed + (uint)index * 1177),
                 rivalPatrol: true, system: index, battle: true, frontier: sol.Frontier ) {
-                FrontierProgression = sol.FrontierProgression, Scheduler = sol.Scheduler
+                FrontierProgression = sol.FrontierProgression, Scheduler = sol.Scheduler, TacticalSolver = sol.TacticalSolver
             };
             system.AttachFaction( PlayerFaction );
             _systems[index] = system;

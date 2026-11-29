@@ -100,6 +100,9 @@ internal sealed partial class FleetSimulation {
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
         _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity );
+        _tactics = new TacticalPicture( capacity, _squads.Capacity + _bodyStore.Count + 1 );
+        _siteProbe = new int[_bodyStore.Count];
+        _siteProbeFacility = new PlanetFacility[_bodyStore.Count];
         CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;
@@ -397,6 +400,8 @@ internal sealed partial class FleetSimulation {
         AdvanceEphemeris( );
         // Spatial index over this tick's starting positions, used by separation and weapons.
         RebuildGrid( );
+        // Sensors: every Interval ticks the AI's tactical picture samples these positions, to be read Lag ticks later.
+        SampleTactics( );
         // Combat: target acquisition, then volleys resolved in ship order.
         AdvanceAggressiveOrders( );
         ResolveVolley( );

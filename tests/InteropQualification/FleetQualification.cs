@@ -38,6 +38,8 @@ internal static class FleetQualification {
         VerifySolarPresentation( );
         VerifySolarScale( );
         VerifyWorkScheduler( );
+        VerifyTacticalPicture( );
+        VerifyTacticalDoctrine( );
         VerifySystemCamera( );
         VerifyPlayerState( );
         VerifySimulationStores( );
@@ -172,6 +174,7 @@ internal static class FleetQualification {
             Enumerable.Range( 0, 36 ).Any( i => rival.Hull( i ) < FleetSimulation.HullCapacity ), "rival squad advances and lands damage" );
         Require( rival.Won && rival.WingsBuilt == FleetSimulation.WingGoal && rival.WeaponUpgrade && rival.ShipsLost > 0,
             "complete the default skirmish while developing a colony and fighting the rival" );
+        Require( rival.Withdrawals > 0 && rival.Musters > 0, "the rival pulls back a beaten squad and musters before a strike during the skirmish" );
     }
 
     private static void VerifySelection( ) {
@@ -1492,6 +1495,189 @@ internal static class FleetQualification {
         var planet = fleet.Planet( body );
         int travel = planet.SurveyUnit is { } scout ? fleet.RouteTicks( scout ) : 0;
         return travel + Math.Max( planet.SurveyRequired, fleet.SurveyTicksLeft( body ) ) + 2;
+    }
+
+    // The AI's tactical picture: integer power counts that the CPU and GPU must agree on exactly, a fixed sensor delay, and
+    // a replay that never depends on which solver answered or when.
+    private static void VerifyTacticalPicture( ) {
+        // The CPU solver against a plain double-precision count, with contacts on, just inside and just outside each reach.
+        var random = new Random( 23 );
+        var request = new TacticalRequest( 600, 40 );
+        for ( int i = 0; i < 520; ++i )
+            request.Contacts[request.ContactCount++] = new( ) {
+                X = random.Next( -9_000, 9_000 ), Y = random.Next( -9_000, 9_000 ), Faction = random.Next( (int)FactionId.Count ), Power = random.Next( 1, 800 )
+            };
+        for ( int i = 0; i < 40; ++i )
+            request.Probes[request.ProbeCount++] = new( ) { X = random.Next( -8_000, 8_000 ), Y = random.Next( -8_000, 8_000 ), Reach = random.Next( 0, TacticalFrame.MaxReach + 1 ) };
+        for ( int i = 0; i < 40; ++i ) {
+            ref readonly var probe = ref request.Probes[i];
+            request.Contacts[request.ContactCount++] = new( ) { X = probe.X + probe.Reach, Y = probe.Y, Faction = i % 8, Power = 1_000 };
+            request.Contacts[request.ContactCount++] = new( ) { X = probe.X + 3, Y = probe.Y + probe.Reach + 1, Faction = i % 8, Power = 7 };
+        }
+        CpuTacticalSolver.Solve( request, InlineWorkScheduler.Instance );
+        bool exact = request.Solved, edges = true;
+        for ( int i = 0; i < request.ProbeCount; ++i ) {
+            var expected = new long[(int)FactionId.Count];
+            var probe = request.Probes[i];
+            for ( int c = 0; c < request.ContactCount; ++c ) {
+                var contact = request.Contacts[c];
+                double dx = contact.X - probe.X, dy = contact.Y - probe.Y;
+                if ( Math.Sqrt( dx * dx + dy * dy ) <= probe.Reach ) expected[contact.Faction] += contact.Power;
+            }
+            for ( int f = 0; f < expected.Length; ++f ) exact &= request.Readings[i][f] == expected[f];
+            edges &= request.Readings[i][i % 8] >= 1_000;
+        }
+        Require( exact && edges, "the CPU tactical solver counts every contact within reach, edges included, and only those" );
+        var threaded = new ThreadPoolWorkScheduler( );
+        var copy = new ForceReading[request.ProbeCount];
+        request.Readings.AsSpan( 0, request.ProbeCount ).CopyTo( copy );
+        CpuTacticalSolver.Solve( request, threaded );
+        // Compared as ints: an inline array has no Equals of its own, and NativeAOT refuses the default one.
+        Require( MemoryMarshal.Cast<ForceReading, int>( request.Readings.AsSpan( 0, request.ProbeCount ) ).SequenceEqual( MemoryMarshal.Cast<ForceReading, int>( copy ) ),
+            "the tactical solver gives the same counts on worker threads" );
+        Require( TacticalFrame.Fix( 1.5 / TacticalFrame.Scale ) == 2 && TacticalFrame.Fix( 2.5 / TacticalFrame.Scale ) == 2 &&
+            TacticalFrame.Fix( 1e12 ) == TacticalFrame.CoordinateLimit && TacticalFrame.Reach( 1_000 ) == TacticalFrame.MaxReach,
+            "fixed-point coordinates round half to even and clamp" );
+
+        // A sample taken on tick 18 is read on tick 30, from the solver when it has answered and from the CPU when not.
+        var picture = new TacticalPicture( 8, 4 ) { Solver = new LateSolver( answer: false ) };
+        Require( TacticalPicture.SampleDue( 18 ) && !TacticalPicture.SampleDue( 30 ) && picture.Latest( 18, InlineWorkScheduler.Instance ) is null,
+            "the picture samples twelve ticks before each read and has nothing before its first sample" );
+        var sample = picture.Begin( 18 );
+        sample.Contacts[sample.ContactCount++] = new( ) { Faction = 3, Power = 9 };
+        sample.Probes[sample.ProbeCount++] = new( ) { Reach = 16 };
+        picture.Submit( );
+        Require( picture.Latest( 29, InlineWorkScheduler.Instance ) is null, "a sample isn't read before its delay is up" );
+        var read = picture.Latest( 30, InlineWorkScheduler.Instance );
+        Require( read is { Tick: 18, Solved: true } && read.Readings[0][3] == 9, "a sample the solver didn't answer in time is solved on the CPU" );
+        var answering = new LateSolver( answer: true );
+        picture.Solver = answering;
+        var next = picture.Begin( 48 );
+        Require( !ReferenceEquals( next, read ) && picture.Latest( 50, InlineWorkScheduler.Instance ) == read,
+            "the readings the AI last read stay put while the next sample is solved" );
+        next.Contacts[next.ContactCount++] = new( ) { Faction = 1, Power = 4 };
+        next.Probes[next.ProbeCount++] = new( ) { Reach = 16 };
+        picture.Submit( );
+        Require( picture.Latest( 60, InlineWorkScheduler.Instance ) is { Tick: 48 } answered && answered.Readings[0][1] == 4 && answering.Answered == 1,
+            "a sample the solver answered is read as it gave it" );
+
+        // The same battles land on the same state whichever solver answers, whether it answers in time and on any scheduler.
+        Require( TacticalSkirmish( null, null ) == TacticalSkirmish( new LateSolver( answer: true ), threaded ) &&
+            TacticalSkirmish( null, null ) == TacticalSkirmish( new FlakySolver( 5 ), null ),
+            "a rival skirmish replays the same with the CPU, an early solver, a flaky solver and worker threads" );
+        Require( TacticalRaid( null ) == TacticalRaid( new FlakySolver( 11 ) ), "a frontier raid replays the same with a flaky tactical solver" );
+        var sandbox = new FleetSimulation( 72, 37 ) { TacticalSolver = new LateSolver( answer: true ) };
+        for ( int i = 0; i < 120; ++i ) sandbox.Step( );
+        Require( ((LateSolver)sandbox.TacticalSolver).Submitted == 0, "a sandbox without combat AI takes no tactical samples" );
+
+        static ulong TacticalSkirmish( ITacticalSolver? solver, IWorkScheduler? scheduler ) {
+            var fleet = new FleetSimulation( 72, 37, rivalPatrol: true, battle: true ) { Scheduler = scheduler ?? InlineWorkScheduler.Instance };
+            if ( solver is not null ) fleet.TacticalSolver = solver;
+            fleet.Move( 0, fleet.Site );
+            fleet.Move( 2, fleet.Site );
+            for ( int i = 0; i < 1_500; ++i ) {
+                fleet.Step( );
+                if ( i == 700 ) fleet.Move( 1, fleet.Site );
+            }
+            Require( fleet.ShotsFired > 0, "the tactical skirmish fixture fights" );
+            return fleet.StateHash( );
+        }
+
+        static ulong TacticalRaid( ITacticalSolver? solver ) {
+            const int body = 2;
+            var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+            if ( solver is not null ) fleet.TacticalSolver = solver;
+            Require( fleet.BeginSurvey( new( 0 ), body ), "tactical raid fixture surveys a prospect" );
+            AdvanceSurvey( fleet, body, "tactical raid fixture survey completes" );
+            Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "tactical raid fixture opens a trade route" );
+            AdvanceUntil( fleet, () => fleet.PiracyCycles > 0, "tactical raid fixture draws raiders", 9000 );
+            for ( int i = 0; i < 600; ++i ) fleet.Step( );
+            return fleet.StateHash( );
+        }
+    }
+
+    // A solver that answers every sample itself the moment it is submitted, or never.
+    private sealed class LateSolver( bool answer ) : ITacticalSolver {
+        internal int Submitted, Answered;
+        public void Submit( TacticalRequest request ) {
+            ++Submitted;
+            if ( !answer ) return;
+            CpuTacticalSolver.Solve( request, InlineWorkScheduler.Instance );
+            ++Answered;
+        }
+        public bool Claim( TacticalRequest request ) => request.Solved;
+    }
+
+    // A solver that answers some samples and loses others, like a GPU that sometimes falls behind.
+    private sealed class FlakySolver( int seed ) : ITacticalSolver {
+        private readonly Random _random = new( seed );
+        public void Submit( TacticalRequest request ) {
+            if ( _random.Next( 3 ) != 0 ) CpuTacticalSolver.Solve( request, InlineWorkScheduler.Instance );
+        }
+        public bool Claim( TacticalRequest request ) => request.Solved;
+    }
+
+    // What the computer-run factions decide from the picture: focus fire, mustering short of a defended site, contesting the
+    // capture zone, and pulling back squads that are beaten.
+    private static void VerifyTacticalDoctrine( ) {
+        // Gunners finish the most worn ship in range, and hold off one already doomed by fire this tick.
+        var ships = new ShipStore( 4, refits: false );
+        var crews = new SquadStore( 2 );
+        crews.Place( 0, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, First = 0, Count = 1, Alive = 1 } );
+        crews.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Rival, First = 1, Count = 3, Alive = 3 } );
+        ships.SquadOf[1] = ships.SquadOf[2] = ships.SquadOf[3] = 1;
+        ships.Positions[1] = new Vector2( 3, 0 );
+        ships.Positions[2] = new Vector2( 9, 0 );
+        ships.Positions[3] = new Vector2( 12, 0 );
+        ships.Hull[0] = ships.Hull[1] = FleetSimulation.HullCapacity;
+        ships.Hull[2] = 30;
+        ships.Hull[3] = 30;
+        var cells = new SpatialGrid( 4, navigationRadius: 20, cellSize: 2.55f );
+        for ( int i = 3; i >= 0; --i ) cells.Insert( i, ships.Positions[i] );
+        var weapons = new WeaponSystem( ships, crews, cells, new EffectLog( 8 ), new FixedCombatRules( ), frontier: false );
+        Require( weapons.ClosestHostile( 0, 0, 16 ) == 1 && weapons.FocusTarget( 0, 0, 16 ) == 2 && weapons.FocusTarget( 0, 0, 10 ) == 2 &&
+            weapons.FocusTarget( 0, 0, 5 ) == 1, "focus fire picks the most worn hostile in range, nearest first among equals" );
+        ships.Incoming[2] = 30;
+        Require( weapons.FocusTarget( 0, 0, 16 ) == 3, "focus fire skips a ship that this tick's incoming fire already destroys" );
+        ships.Incoming[3] = 40;
+        ships.Incoming[1] = 80;
+        Require( weapons.FocusTarget( 0, 0, 16 ) == -1, "gunners hold fire when every ship in range is already doomed" );
+
+        // The rival won't feed one squad into a defence it can't outweigh: it musters short of the site instead.
+        var muster = new FleetSimulation( 72, 37, rivalPatrol: true, battle: true );
+        var edge = Edge( muster, muster.SiteRadius + 9 );
+        for ( int squad = 0; squad < 6; ++squad ) muster.Move( squad, edge );
+        while ( muster.Tick <= 240 ) muster.Step( );
+        Require( muster.Musters == 1 && Rivals( muster ).All( i => muster.EnemyOf( i ) < 0 ) &&
+            Rivals( muster ).Count( i => Math.Abs( WorldPoint.Distance( muster.OrderTarget( i ), muster.Site ) - (muster.SiteRadius + 16) ) < 0.01f ) == 1,
+            "an outweighed rival musters one squad short of the site rather than attacking" );
+
+        // A player squad in the capture zone is contested however strong it is.
+        var contest = new FleetSimulation( 72, 37, rivalPatrol: true, battle: true );
+        for ( int squad = 0; squad < 6; ++squad ) contest.Move( squad, squad == 0 ? contest.Site : Edge( contest, contest.SiteRadius + 9 ) );
+        while ( contest.Tick <= 240 ) contest.Step( );
+        Require( contest.Musters == 0 && Rivals( contest ).Count( i => contest.EnemyOf( i ) >= 0 && contest.SquadronOf( contest.EnemyOf( i ) ) == 0 ) == 1,
+            "the rival contests a squad in the capture zone" );
+
+        // Against a lone squad near the site, the rival sends enough squads to outweigh it and keeps the rest back, even once
+        // it may send three.
+        var strike = new FleetSimulation( 72, 37, rivalPatrol: true, battle: true );
+        for ( int squad = 0; squad < 5; ++squad ) strike.Move( squad, Edge( strike, strike.SiteRadius + 90 ) );
+        for ( int tick = 0; tick <= 1_140; ++tick ) {
+            if ( tick == 960 ) strike.Move( 5, Edge( strike, strike.SiteRadius + 9 ) );
+            strike.Step( );
+        }
+        var sent = Rivals( strike ).Where( i => strike.EnemyOf( i ) >= 0 ).ToArray( );
+        Require( sent.Length == 2 && sent.All( i => strike.SquadronOf( strike.EnemyOf( i ) ) == 5 ),
+            "the rival strikes a lone squad with just enough squads to outweigh it" );
+
+        static WorldPoint Edge( FleetSimulation fleet, float distance ) {
+            var away = fleet.Center( 0 ) - fleet.Site;
+            return fleet.Site + Vector2.Normalize( away ) * distance;
+        }
+
+        static IEnumerable<int> Rivals( FleetSimulation fleet ) =>
+            Enumerable.Range( 0, fleet.SquadCount ).Where( i => !fleet.IsPlayerSquad( i ) && fleet.ShipCount( i ) > 0 );
     }
 
     private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 900 ) {

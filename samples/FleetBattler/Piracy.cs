@@ -71,11 +71,15 @@ internal sealed partial class FleetSimulation {
 
     private bool PirateRaidBody( int body ) => !Solar || body != Homeworld && SolarCatalog.Get( body ).Parent != Homeworld;
 
+    // Raiders go for the richest site they can take: one whose guard, as the tactical picture shows it, is under four fifths
+    // of the raiders' own power plus any raiders already there. Nearer and richer sites score higher, and so do sites whose
+    // guard is weaker. Raiders facing more power than their own around them break off and run.
     private void PlotPirateRaid( int squad ) {
         ref var raider = ref _squads[squad];
         var center = Center( squad );
-        int strength = ShipCount( squad );
-        int escorts = LocalEscortStrength( center, 42, out var threat );
+        int strength = SquadPower( squad );
+        var picture = Tactics( );
+        int escorts = HostileNearSquad( picture, squad );
         int targetBody = -1;
         PlanetFacility targetFacility = default;
         float score = float.NegativeInfinity;
@@ -84,9 +88,14 @@ internal sealed partial class FleetSimulation {
                 if ( RaidTarget( body ) is not { } facility ) continue;
                 int income = ExtractionIncome( body, Tick );
                 var site = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
-                int guard = LocalEscortStrength( site, 36, out _ );
-                if ( guard >= strength ) continue;
-                float value = income * 4 - guard * 12 - WorldPoint.Distance( center, site ) * 0.08f;
+                int probe = SiteProbe( picture, body, facility );
+                int guard = PowerAround( picture, probe, site, SiteReach, raider.Faction, hostile: true );
+                int allies = PowerAround( picture, probe, site, SiteReach, raider.Faction, hostile: false );
+                // The squad's own ships may already be in the count of raiders at the site.
+                int force = Math.Max( strength, allies );
+                if ( guard * 5 >= force * 4 ) continue;
+                float odds = guard / (float)force;
+                float value = income * 4 * (1 - odds) - WorldPoint.Distance( center, site ) * 0.08f;
                 if ( value > score ) { targetBody = body; targetFacility = facility; score = value; }
             }
         }
@@ -105,6 +114,7 @@ internal sealed partial class FleetSimulation {
         }
 
         raider.Stance = FleetStance.Passive;
+        escorts = LocalEscortStrength( center, SquadReach, out var threat );
         var away = center - (escorts > 0 ? threat : _bodyStore.Poses[0].Center);
         var direction = away.LengthSquared( ) < 0.01f ? Vector2.UnitX : Vector2.Normalize( away );
         // An undefended escape vector stays on the chart and avoids diving through the patrol.
