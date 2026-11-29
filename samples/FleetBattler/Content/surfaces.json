@@ -1,0 +1,417 @@
+{
+  "version": 1,
+  "about": "Procedural surfaces for every body without static artwork. A row's id is a Sol body id from bodies.json or one of the archetypes that dress generated worlds, skirmish boards and any Sol body without a row of its own (that body then wears its class's archetype in its own catalog color). pattern is Cratered, Desert, Ocean, Volcanic, Hazy, Icy or Banded. Colors are display colors from 0 to 1: low and high are the ends of the main ramp (ocean and land, dark and light bands), accent paints the pattern's features (maria, storms, cracks, calderas), haze is the atmosphere at the limb with hazeStrength its thickness. relief, craters, clouds, caps and bands run from 0 to 1. lights is city light on Ocean worlds and lava glow on Volcanic ones. storm places an oval by latitude and longitude in radians and size in planet radii. rings take opacity, inner and outer radii in planet radii, banding and color. seed moves the noise. A content pack can replace a whole row by id.",
+  "surfaces": [
+    {
+      "id": "earth",
+      "pattern": "Ocean",
+      "low": [0.04, 0.15, 0.38],
+      "high": [0.24, 0.42, 0.17],
+      "accent": [0.66, 0.56, 0.38],
+      "haze": [0.36, 0.62, 1],
+      "hazeStrength": 0.55,
+      "relief": 0.48,
+      "clouds": 0.55,
+      "caps": 0.22,
+      "lights": 0.8,
+      "seed": 1
+    },
+    {
+      "id": "moon",
+      "pattern": "Cratered",
+      "low": [0.3, 0.3, 0.31],
+      "high": [0.7, 0.69, 0.66],
+      "accent": [0.17, 0.17, 0.19],
+      "relief": 0.45,
+      "craters": 0.8,
+      "seed": 3
+    },
+    {
+      "id": "mercury",
+      "pattern": "Cratered",
+      "low": [0.31, 0.28, 0.26],
+      "high": [0.71, 0.65, 0.58],
+      "accent": [0.24, 0.22, 0.21],
+      "relief": 0.5,
+      "craters": 0.9,
+      "seed": 5
+    },
+    {
+      "id": "venus",
+      "pattern": "Hazy",
+      "low": [0.8, 0.62, 0.36],
+      "high": [0.98, 0.89, 0.68],
+      "accent": [0.7, 0.5, 0.28],
+      "haze": [1, 0.82, 0.52],
+      "hazeStrength": 0.7,
+      "bands": 0.25,
+      "seed": 6
+    },
+    {
+      "id": "mars",
+      "pattern": "Desert",
+      "low": [0.52, 0.22, 0.11],
+      "high": [0.86, 0.53, 0.31],
+      "accent": [0.3, 0.16, 0.11],
+      "haze": [0.95, 0.62, 0.45],
+      "hazeStrength": 0.18,
+      "relief": 0.6,
+      "craters": 0.3,
+      "caps": 0.14,
+      "seed": 7
+    },
+    {
+      "id": "jupiter",
+      "pattern": "Banded",
+      "low": [0.55, 0.38, 0.28],
+      "high": [0.97, 0.88, 0.72],
+      "accent": [0.78, 0.36, 0.22],
+      "haze": [0.92, 0.76, 0.56],
+      "hazeStrength": 0.15,
+      "bands": 0.7,
+      "storm": {
+        "latitude": -0.36,
+        "longitude": 0.4,
+        "size": 0.09
+      },
+      "seed": 2
+    },
+    {
+      "id": "saturn",
+      "pattern": "Banded",
+      "low": [0.72, 0.6, 0.42],
+      "high": [0.97, 0.89, 0.69],
+      "accent": [0.86, 0.76, 0.56],
+      "haze": [0.96, 0.86, 0.62],
+      "hazeStrength": 0.12,
+      "bands": 0.45,
+      "seed": 8,
+      "rings": {
+        "opacity": 0.85,
+        "inner": 1.24,
+        "outer": 2.05,
+        "banding": 0.7,
+        "color": [0.8, 0.72, 0.56]
+      }
+    },
+    {
+      "id": "uranus",
+      "pattern": "Banded",
+      "low": [0.55, 0.8, 0.84],
+      "high": [0.72, 0.91, 0.93],
+      "accent": [0.5, 0.74, 0.8],
+      "haze": [0.62, 0.9, 1],
+      "hazeStrength": 0.3,
+      "bands": 0.08,
+      "seed": 9,
+      "rings": {
+        "opacity": 0.25,
+        "inner": 1.6,
+        "outer": 1.8,
+        "banding": 0.9,
+        "color": [0.5, 0.55, 0.6]
+      }
+    },
+    {
+      "id": "neptune",
+      "pattern": "Banded",
+      "low": [0.15, 0.29, 0.74],
+      "high": [0.38, 0.58, 0.93],
+      "accent": [0.07, 0.13, 0.4],
+      "haze": [0.45, 0.66, 1],
+      "hazeStrength": 0.3,
+      "bands": 0.2,
+      "storm": {
+        "latitude": -0.3,
+        "longitude": -1.2,
+        "size": 0.06
+      },
+      "seed": 10
+    },
+    {
+      "id": "arrokoth",
+      "pattern": "Cratered",
+      "low": [0.3, 0.16, 0.11],
+      "high": [0.63, 0.39, 0.27],
+      "accent": [0.25, 0.12, 0.08],
+      "relief": 0.8,
+      "craters": 0.3,
+      "seed": 4
+    },
+    {
+      "id": "ceres",
+      "pattern": "Cratered",
+      "low": [0.29, 0.28, 0.27],
+      "high": [0.58, 0.56, 0.53],
+      "accent": [0.22, 0.22, 0.22],
+      "relief": 0.5,
+      "craters": 0.7,
+      "seed": 11
+    },
+    {
+      "id": "vesta",
+      "pattern": "Cratered",
+      "low": [0.4, 0.35, 0.3],
+      "high": [0.79, 0.69, 0.57],
+      "accent": [0.3, 0.27, 0.24],
+      "relief": 0.7,
+      "craters": 0.7,
+      "seed": 12
+    },
+    {
+      "id": "pluto",
+      "pattern": "Icy",
+      "low": [0.45, 0.3, 0.22],
+      "high": [0.93, 0.87, 0.79],
+      "accent": [0.42, 0.23, 0.14],
+      "haze": [0.6, 0.72, 0.92],
+      "hazeStrength": 0.1,
+      "relief": 0.4,
+      "craters": 0.15,
+      "seed": 13
+    },
+    {
+      "id": "halley",
+      "pattern": "Cratered",
+      "low": [0.12, 0.11, 0.1],
+      "high": [0.31, 0.29, 0.27],
+      "accent": [0.08, 0.08, 0.08],
+      "relief": 0.9,
+      "craters": 0.2,
+      "seed": 14
+    },
+    {
+      "id": "charon",
+      "pattern": "Cratered",
+      "low": [0.35, 0.33, 0.32],
+      "high": [0.67, 0.63, 0.61],
+      "accent": [0.4, 0.21, 0.15],
+      "relief": 0.4,
+      "craters": 0.5,
+      "caps": 0.18,
+      "seed": 15
+    },
+    {
+      "id": "europa",
+      "pattern": "Icy",
+      "low": [0.72, 0.66, 0.56],
+      "high": [0.96, 0.94, 0.89],
+      "accent": [0.55, 0.36, 0.22],
+      "relief": 0.2,
+      "craters": 0.05,
+      "seed": 16
+    },
+    {
+      "id": "titan",
+      "pattern": "Hazy",
+      "low": [0.62, 0.4, 0.15],
+      "high": [0.87, 0.63, 0.31],
+      "accent": [0.55, 0.35, 0.12],
+      "haze": [0.96, 0.66, 0.3],
+      "hazeStrength": 0.8,
+      "bands": 0.15,
+      "seed": 17
+    },
+    {
+      "id": "triton",
+      "pattern": "Icy",
+      "low": [0.62, 0.58, 0.56],
+      "high": [0.91, 0.87, 0.83],
+      "accent": [0.52, 0.4, 0.36],
+      "relief": 0.3,
+      "craters": 0.1,
+      "caps": 0.35,
+      "seed": 18
+    },
+    {
+      "id": "io",
+      "pattern": "Volcanic",
+      "low": [0.78, 0.68, 0.3],
+      "high": [0.99, 0.93, 0.56],
+      "accent": [0.18, 0.1, 0.06],
+      "relief": 0.4,
+      "lights": 0.15,
+      "seed": 21
+    },
+    {
+      "id": "ganymede",
+      "pattern": "Cratered",
+      "low": [0.34, 0.31, 0.27],
+      "high": [0.71, 0.67, 0.61],
+      "accent": [0.27, 0.24, 0.21],
+      "relief": 0.45,
+      "craters": 0.6,
+      "caps": 0.2,
+      "seed": 22
+    },
+    {
+      "id": "callisto",
+      "pattern": "Cratered",
+      "low": [0.19, 0.17, 0.15],
+      "high": [0.51, 0.47, 0.41],
+      "accent": [0.15, 0.13, 0.12],
+      "relief": 0.5,
+      "craters": 1,
+      "seed": 23
+    },
+    {
+      "id": "enceladus",
+      "pattern": "Icy",
+      "low": [0.84, 0.9, 0.95],
+      "high": [0.99, 0.99, 1],
+      "accent": [0.55, 0.7, 0.86],
+      "relief": 0.15,
+      "craters": 0.2,
+      "seed": 25
+    },
+    {
+      "id": "iapetus",
+      "pattern": "Cratered",
+      "low": [0.1, 0.08, 0.06],
+      "high": [0.89, 0.87, 0.83],
+      "accent": [0.12, 0.09, 0.07],
+      "relief": 0.3,
+      "craters": 0.6,
+      "seed": 30
+    },
+    {
+      "id": "ocean-world",
+      "pattern": "Ocean",
+      "low": [0.05, 0.18, 0.42],
+      "high": [0.28, 0.45, 0.2],
+      "accent": [0.68, 0.58, 0.4],
+      "haze": [0.4, 0.65, 1],
+      "hazeStrength": 0.5,
+      "relief": 0.5,
+      "clouds": 0.5,
+      "caps": 0.2,
+      "seed": 41
+    },
+    {
+      "id": "desert-world",
+      "pattern": "Desert",
+      "low": [0.5, 0.3, 0.16],
+      "high": [0.88, 0.66, 0.42],
+      "accent": [0.34, 0.2, 0.12],
+      "haze": [0.95, 0.72, 0.52],
+      "hazeStrength": 0.2,
+      "relief": 0.6,
+      "craters": 0.25,
+      "caps": 0.08,
+      "seed": 42
+    },
+    {
+      "id": "cratered-world",
+      "pattern": "Cratered",
+      "low": [0.3, 0.27, 0.25],
+      "high": [0.7, 0.64, 0.57],
+      "accent": [0.22, 0.2, 0.19],
+      "relief": 0.5,
+      "craters": 0.85,
+      "seed": 43
+    },
+    {
+      "id": "volcanic-world",
+      "pattern": "Volcanic",
+      "low": [0.3, 0.11, 0.06],
+      "high": [0.7, 0.38, 0.14],
+      "accent": [0.08, 0.05, 0.04],
+      "haze": [1, 0.48, 0.2],
+      "hazeStrength": 0.2,
+      "relief": 0.6,
+      "lights": 0.7,
+      "seed": 44
+    },
+    {
+      "id": "hothouse-world",
+      "pattern": "Hazy",
+      "low": [0.82, 0.72, 0.46],
+      "high": [0.99, 0.93, 0.74],
+      "accent": [0.74, 0.6, 0.36],
+      "haze": [1, 0.88, 0.6],
+      "hazeStrength": 0.75,
+      "bands": 0.3,
+      "seed": 45
+    },
+    {
+      "id": "gas-giant",
+      "pattern": "Banded",
+      "low": [0.52, 0.34, 0.24],
+      "high": [0.95, 0.84, 0.66],
+      "accent": [0.76, 0.34, 0.2],
+      "haze": [0.92, 0.76, 0.56],
+      "hazeStrength": 0.15,
+      "bands": 0.65,
+      "storm": {
+        "latitude": 0.28,
+        "longitude": -0.7,
+        "size": 0.08
+      },
+      "seed": 46
+    },
+    {
+      "id": "ringed-gas-giant",
+      "pattern": "Banded",
+      "low": [0.58, 0.34, 0.28],
+      "high": [0.97, 0.78, 0.56],
+      "accent": [0.71, 0.32, 0.19],
+      "haze": [0.95, 0.8, 0.58],
+      "hazeStrength": 0.12,
+      "bands": 0.6,
+      "storm": {
+        "latitude": -0.27,
+        "longitude": 0.38,
+        "size": 0.1
+      },
+      "seed": 47,
+      "rings": {
+        "opacity": 0.65,
+        "inner": 1.24,
+        "outer": 2.05,
+        "banding": 0.75,
+        "color": [0.76, 0.66, 0.48]
+      }
+    },
+    {
+      "id": "ice-giant",
+      "pattern": "Banded",
+      "low": [0.16, 0.32, 0.67],
+      "high": [0.55, 0.84, 0.93],
+      "accent": [0.1, 0.18, 0.45],
+      "haze": [0.5, 0.75, 1],
+      "hazeStrength": 0.3,
+      "bands": 0.18,
+      "seed": 48
+    },
+    {
+      "id": "cratered-moon",
+      "pattern": "Cratered",
+      "low": [0.29, 0.29, 0.3],
+      "high": [0.69, 0.68, 0.66],
+      "accent": [0.18, 0.18, 0.2],
+      "relief": 0.45,
+      "craters": 0.8,
+      "seed": 49
+    },
+    {
+      "id": "icy-moon",
+      "pattern": "Icy",
+      "low": [0.7, 0.72, 0.74],
+      "high": [0.95, 0.96, 0.97],
+      "accent": [0.5, 0.42, 0.36],
+      "relief": 0.25,
+      "craters": 0.15,
+      "seed": 50
+    },
+    {
+      "id": "asteroid",
+      "pattern": "Cratered",
+      "low": [0.22, 0.19, 0.17],
+      "high": [0.55, 0.49, 0.43],
+      "accent": [0.16, 0.14, 0.13],
+      "relief": 0.9,
+      "craters": 0.6,
+      "seed": 51
+    }
+  ]
+}

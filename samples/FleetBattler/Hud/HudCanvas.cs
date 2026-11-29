@@ -11,7 +11,7 @@ internal enum GlyphKind : uint {
     Backing = 1, Fill = 2, Accent = 3,
     // A tile of the 3x3 art atlas.
     AtlasTile = 4,
-    // A shaded planet sprite, with rings, spin and the Sun's direction packed into its bits.
+    // A planet sprite: its body index (which picks its surface style), spin and the Sun's direction packed into its bits.
     Body = 6,
     // A 7x7 bitmap icon.
     Icon = 7,

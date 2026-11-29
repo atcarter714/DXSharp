@@ -21,6 +21,7 @@ internal static class FleetQualification {
         VerifySelection( );
         VerifySurveyOrders( );
         VerifyOrbitalSurveys( );
+        VerifyPlanetSurfaces( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -241,6 +242,68 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.Planet( body ).Surveyed, "assigned corvette squad completes the survey" );
         Require( fleet.CompletedSurveys == 1 && fleet.LastSurveyBody == body && fleet.LastSurveyUnit == new FleetSelection( 2 ) &&
             fleet.Planet( body ).SurveyUnit is null && fleet.Ore == 40, "completion is attributed once and pays the reward" );
+    }
+
+    private static void VerifyPlanetSurfaces( ) {
+        // Every Sol body and every archetype has a style, and the table fits the six bits the shaders read.
+        var catalog = SurfaceCatalog.Current;
+        Require( catalog.Count == CelestialSystem.BodyCount + Enum.GetValues<SurfaceArchetype>( ).Length && catalog.Count <= SurfaceCatalog.SlotCount,
+            "the surface table holds every Sol body and archetype within the shader's slots" );
+        Require( catalog[1].Pattern == SurfacePattern.Ocean && catalog[1].Lights > 0 && catalog[2].Pattern == SurfacePattern.Banded &&
+            catalog[2].Storm.Z > 0 && catalog[8].Rings.Opacity > 0 && catalog[2].Rings.Opacity == 0 && catalog[7].Pattern == SurfacePattern.Desert &&
+            catalog[SolarCatalog.Europa].Pattern == SurfacePattern.Icy && catalog[SolarCatalog.Titan].Pattern == SurfacePattern.Hazy,
+            "Sol's worlds wear their own surfaces" );
+        // A moon without a row of its own wears the cratered-moon archetype in its catalog color, with its own noise.
+        const int mimas = 24, tethys = 26;
+        var moonArchetype = catalog[SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.CrateredMoon )];
+        Require( catalog[mimas].Pattern == moonArchetype.Pattern && catalog[mimas].High == Vector3.Min( SolarCatalog.Get( mimas ).Color * 1.08f, Vector3.One ) &&
+            catalog[mimas].Seed != catalog[tethys].Seed, "a body without a row takes its class archetype in its own color and noise" );
+
+        // The four backdrop slots pack into a word a float carries exactly.
+        Require( SurfaceCatalog.Solar.Packed == (1u | 2u << 6 | 3u << 12 | 4u << 18), "Sol paints Earth, Jupiter, the Moon and the belt body" );
+        for ( int system = 0; system < CelestialSystem.SystemCount; ++system ) {
+            var slots = SurfaceCatalog.ForSystem( system );
+            uint packed = slots.Packed;
+            float seed = SurfaceCatalog.SystemSeed( system );
+            Require( packed < 1u << 24 && (uint)(float)packed == packed && slots == SurfaceCatalog.ForSystem( system ) &&
+                seed is >= 0 and < 1 && (system >= CelestialSystem.AuthoredCount || seed == 0) &&
+                (packed & 63) == slots.Rocky && (packed >> 18 & 63) == slots.Site, $"system {system} surface slots" );
+            if ( system < CelestialSystem.AuthoredCount ) continue;
+            ref readonly var profile = ref Exoplanets.Get( system );
+            Require( (slots.Rocky == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.OceanWorld )) == (profile.Habitability >= 70) &&
+                (slots.Giant == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.IceGiant )) == (profile.OuterClass == BodyClass.IceGiant),
+                $"system {system} dresses its worlds from its profile" );
+        }
+        Require( SurfaceCatalog.ForSystem( 0 ) == SurfaceCatalog.Solar && SurfaceCatalog.ForSystem( 1 ) == SurfaceCatalog.Classic &&
+            Enumerable.Range( CelestialSystem.AuthoredCount, 40 ).Select( SurfaceCatalog.SystemSeed ).Distinct( ).Count( ) > 30,
+            "Sol keeps its bodies, authored systems keep the classic look, and generated systems differ" );
+
+        // The shader table always holds every slot, with no trailing comma or bad number.
+        string hlsl = catalog.Hlsl( );
+        int rows = hlsl.Split( "float4(" ).Length - 1;
+        Require( rows == SurfaceCatalog.SlotCount * SurfaceCatalog.RowsPerStyle && hlsl.Contains( $"SurfaceTable[{rows}]" ) &&
+            !hlsl.Contains( ",\n};" ) && !hlsl.Contains( "NaN" ) && !hlsl.Contains( "E+" ) && !hlsl.Contains( "E-" ), "the generated surface table is well formed" );
+
+        // Content mistakes are caught when the catalog loads.
+        string archetypes = string.Join( ",", Enum.GetValues<SurfaceArchetype>( ).Select( archetype =>
+            $$"""{"id":"{{SurfaceCatalog.ArchetypeId( archetype )}}","pattern":"Cratered","low":[0,0,0],"high":[1,1,1]}""" ) );
+        Require( !Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}}]}""" ) ), "the archetypes alone make a catalog" );
+        Require( Throws( ( ) => ParseSurfaces( """{"surfaces":[{"id":"gas-giant","pattern":"Banded","low":[0,0,0],"high":[1,1,1]}]}""" ) ) &&
+            Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}},{"id":"vulcan","pattern":"Desert","low":[0,0,0],"high":[1,1,1]}]}""" ) ) &&
+            Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}},{"id":"sun","pattern":"Hazy","low":[0,0,0],"high":[1,1,1]}]}""" ) ) &&
+            Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}},{"id":"mars","pattern":"Desert","low":[0,0,2],"high":[1,1,1]}]}""" ) ) &&
+            Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}},{"id":"mars","pattern":"Swamp","low":[0,0,0],"high":[1,1,1]}]}""" ) ) &&
+            Throws( ( ) => ParseSurfaces( $$$"""{"surfaces":[{{{archetypes}}},{"id":"saturn","pattern":"Banded","low":[0,0,0],"high":[1,1,1],"rings":{"inner":2,"outer":1.9}}]}""" ) ),
+            "surface content rejects a missing archetype, an unknown body, the Sun, a bad color, an unknown pattern and inverted rings" );
+
+        static void ParseSurfaces( string json ) {
+            using var document = JsonDocument.Parse( json );
+            SurfaceCatalog.Parse( document.RootElement, id => id switch { "sun" => 0, "mars" => 7, "saturn" => 8, _ => -1 } );
+        }
+        static bool Throws( Action action ) {
+            try { action( ); } catch ( InvalidDataException ) { return true; }
+            return false;
+        }
     }
 
     private static void VerifyOrbitalSurveys( ) {

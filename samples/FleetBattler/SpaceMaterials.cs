@@ -1,41 +1,275 @@
 namespace FleetBattler;
 
-// Shared procedural material functions. Coordinates and directions are body-local.
+// Shared shader functions for drawing bodies: noise, the procedural planet surfaces that SurfaceCatalog styles, and the
+// Sun's disc and flare. Both the system backdrop (SpaceDraw) and the HUD's planet sprites (HudRenderer) include it, so
+// every planet, wherever it is drawn, is painted by the same code from the same table.
+//
+// Directions are body-local and view-aligned: x to the right, y up (north), z toward the viewer.
 internal static class SpaceMaterials {
-    internal const string Hlsl = """
-        struct BodyMaterial {
-            float3 albedo;
-            float3 normal;
-            float height;
-            float metalness;
-            float roughness;
-        };
+    // The shader source for this catalog: its style table first, then the functions that read it.
+    internal static string Hlsl( SurfaceCatalog catalog ) => Noise + catalog.Hlsl( ) + Surfaces + Stellar;
 
-        float TerrainHeight(float2 p) {
-            return .53 * Noise(p * 6) + .28 * Noise(p * 17) + .13 * Noise(p * 47) + .06 * Noise(p * 123);
+    private const string Noise = """
+        float Hash(float2 p) {
+            float3 q = frac(p.xyx * 0.1031);
+            q += dot(q, q.yzx + 33.33);
+            return frac((q.x + q.y) * q.z);
         }
 
-        BodyMaterial RockMaterial(float3 n, float spin) {
-            float longitude = atan2(n.x,n.z) + spin;
-            float2 p = float2(cos(longitude),sin(longitude))*sqrt(saturate(1-n.y*n.y)) + n.y*float2(1.6,2.4);
-            BodyMaterial m;
-            m.height = TerrainHeight(p);
-            float dx = TerrainHeight(p + float2(.008,0)) - m.height;
-            float dy = TerrainHeight(p + float2(0,.008)) - m.height;
-            m.normal = normalize(n - float3(dx,dy,0)*1.2);
-            m.albedo = lerp(float3(.22,.18,.17),float3(.66,.51,.39),smoothstep(.23,.79,m.height));
-            m.roughness = lerp(.97,.62,m.height);
-            m.metalness = .055 * smoothstep(.68,.79,m.height);
-            return m;
+        float Noise(float2 p) {
+            float2 i = floor(p), f = frac(p);
+            f = f * f * (3 - 2*f);
+            return lerp(lerp(Hash(i), Hash(i + float2(1,0)), f.x),
+                        lerp(Hash(i + float2(0,1)), Hash(i + 1), f.x), f.y);
         }
 
-        float3 Regolith(float3 n, float3 light, float spin) {
-            BodyMaterial m = RockMaterial(n,spin);
-            float incidence = saturate(dot(m.normal,light));
-            float highlight = pow(saturate(dot(m.normal,normalize(light + float3(.001,0,1)))),lerp(48,5,m.roughness));
-            return m.albedo*(.075 + .925*incidence)*(1-m.metalness) + highlight*incidence*lerp(.018,m.albedo,m.metalness);
+        float Hash3(float3 p) {
+            p = frac(p * 0.1031);
+            p += dot(p, p.zyx + 31.32);
+            return frac((p.x + p.y) * p.z);
         }
 
+        // Value noise on a sphere's direction, so a surface has no seam at the date line and no pinch at the poles.
+        float Noise3(float3 p) {
+            float3 i = floor(p), f = frac(p);
+            f = f * f * (3 - 2*f);
+            float a = Hash3(i), b = Hash3(i + float3(1,0,0)), c = Hash3(i + float3(0,1,0)), d = Hash3(i + float3(1,1,0));
+            float e = Hash3(i + float3(0,0,1)), g = Hash3(i + float3(1,0,1)), h = Hash3(i + float3(0,1,1)), k = Hash3(i + 1);
+            return lerp(lerp(lerp(a,b,f.x), lerp(c,d,f.x), f.y), lerp(lerp(e,g,f.x), lerp(h,k,f.x), f.y), f.z);
+        }
+
+        // Value noise and its gradient, for bump mapping without sampling the noise three more times: the value in w and
+        // d(value)/dp in xyz.
+        float4 NoiseD3(float3 p) {
+            float3 i = floor(p), f = frac(p);
+            float3 u = f * f * (3 - 2*f), du = 6 * f * (1 - f);
+            float a = Hash3(i), b = Hash3(i + float3(1,0,0)), c = Hash3(i + float3(0,1,0)), d = Hash3(i + float3(1,1,0));
+            float e = Hash3(i + float3(0,0,1)), g = Hash3(i + float3(1,0,1)), h = Hash3(i + float3(0,1,1)), k = Hash3(i + 1);
+            float kb = b - a, kc = c - a, ke = e - a, kbc = a - b - c + d, kbe = a - b - e + g, kce = a - c - e + h;
+            float kbce = -a + b + c - d + e - g - h + k;
+            float value = a + kb*u.x + kc*u.y + ke*u.z + kbc*u.x*u.y + kbe*u.x*u.z + kce*u.y*u.z + kbce*u.x*u.y*u.z;
+            float3 gradient = du * float3(kb + kbc*u.y + kbe*u.z + kbce*u.y*u.z,
+                                          kc + kbc*u.x + kce*u.z + kbce*u.x*u.z,
+                                          ke + kbe*u.x + kce*u.y + kbce*u.x*u.y);
+            return float4(gradient, value);
+        }
+
+        // Fbm3 with its gradient in xyz, in the same octaves, so Fbm3(p, n) equals FbmD3(p, n).w.
+        float4 FbmD3(float3 p, int octaves) {
+            float4 sum = 0;
+            float amplitude = .5, total = 0, scale = 1;
+            for (int i = 0; i < octaves; ++i) {
+                float4 n = NoiseD3(p);
+                sum += amplitude * float4(n.xyz * scale, n.w);
+                total += amplitude;
+                p = p * 2.03 + float3(17.1, 9.2, 3.7);
+                scale *= 2.03;
+                amplitude *= .5;
+            }
+            return sum / total;
+        }
+
+        float Fbm3(float3 p, int octaves) {
+            float sum = 0, amplitude = .5, total = 0;
+            for (int i = 0; i < octaves; ++i) {
+                sum += amplitude * Noise3(p);
+                total += amplitude;
+                p = p * 2.03 + float3(17.1, 9.2, 3.7);
+                amplitude *= .5;
+            }
+            return sum / total;
+        }
+
+        """;
+
+    private const string Surfaces = """
+        // A field of craters, one per cell where the cell's roll allows: bowls below the plain, a raised rim at the edge.
+        // Returns the height's gradient in xyz and the height in w, so the caller can bend the normal without sampling
+        // the field again. A crater reaches at most half a cell from its center, so only the 2x2x2 cells nearest p can
+        // touch it: eight cells a pixel rather than twenty-seven.
+        float4 CraterField(float3 p, float density) {
+            float3 cell = floor(p - .5);
+            float4 result = 0;
+            [unroll] for (int z = 0; z <= 1; ++z)
+            [unroll] for (int y = 0; y <= 1; ++y)
+            [unroll] for (int x = 0; x <= 1; ++x) {
+                float3 id = cell + float3(x, y, z);
+                float3 center = id + float3(Hash3(id), Hash3(id + 7.7), Hash3(id + 3.1));
+                // Radius up to .34, felt out to 1.45 radii: under half a cell.
+                float radius = .12 + .22 * Hash3(id + 1.9);
+                float3 offset = p - center;
+                float span = length(offset);
+                float d = span / radius;
+                if (Hash3(id + 5.3) <= density && d < 1.45) {
+                    float bowl = d < 1 ? .55 * (d*d - 1) : 0;
+                    float slope = d < 1 ? 1.1 * d : 0;
+                    float rim = .32 * exp(-(d - 1) * (d - 1) * 36);
+                    slope += rim * -72 * (d - 1);
+                    result.w += bowl + rim;
+                    result.xyz += slope * offset / max(span * radius, 1e-4);
+                }
+            }
+            return result;
+        }
+
+        float4 SurfaceRow(uint slot, uint row) { return SurfaceTable[min(slot, 63u) * SurfaceRows + row]; }
+
+        // The atmosphere a slot's style draws at the limb: color in rgb and thickness in w.
+        float4 SurfaceHaze(uint slot) { return SurfaceRow(slot, 3); }
+        // A slot's rings: opacity, inner and outer radius in planet radii, and banding.
+        float4 SurfaceRing(uint slot) { return SurfaceRow(slot, 6); }
+        float3 SurfaceRingColor(uint slot) { return SurfaceRow(slot, 7).rgb; }
+
+        float3 ToLinear(float3 color) { return pow(max(color, 0), 2.2); }
+
+        // The lit color of a body's surface at sphere normal n, as a display color.
+        // - light: unit direction toward the star in the same frame.
+        // - spin: the body's rotation in radians; seed: a per-system offset in [0, 1) for generated worlds; time: seconds,
+        //   which moves clouds and storms.
+        float3 ShadeSurface(float3 n, float3 light, uint slot, float spin, float seed, float time) {
+            float4 s0 = SurfaceRow(slot, 0), s1 = SurfaceRow(slot, 1), s2 = SurfaceRow(slot, 2), s3 = SurfaceRow(slot, 3);
+            float4 s4 = SurfaceRow(slot, 4), s5 = SurfaceRow(slot, 5);
+            uint pattern = (uint)(s0.w + .5);
+            float relief = s1.w, craters = s2.w, clouds = s4.x, caps = s4.y, bands = s4.z;
+            // A generated world nudges its colors as well as its noise, so two of one archetype differ at a glance.
+            float3 shift = 1 + (float3(frac(seed * 7.31), frac(seed * 3.17), frac(seed * 5.71)) - .5) * (seed > 0 ? .18 : 0);
+            float3 low = ToLinear(saturate(s0.rgb * shift)), high = ToLinear(saturate(s1.rgb * shift)), accent = ToLinear(s2.rgb);
+            float3 haze = ToLinear(s3.rgb);
+
+            // Turn the view direction into the body's own frame, so its features turn with it.
+            float c = cos(spin), s = sin(spin);
+            float3 q = float3(n.x*c + n.z*s, n.y, n.z*c - n.x*s);
+            float base = s4.w * 1.618 + seed * 31.7;
+            float3 o = float3(base * 7.13, base * 3.71, base * 5.27);
+            float latitude = q.y;
+
+            float3 albedo = low;
+            float3 gradient = 0;
+            float specular = 0, glow = 0, cloud = 0, limbDark = 0, bump = 0;
+            float3 glowColor = float3(1, .72, .36);
+
+            // One pattern per body, so the branch is the same for every pixel of it and only that pattern's noise runs.
+            [branch] if (pattern == 6) {
+                // Banded: latitude bands bent by turbulence, finer streaks drifting with time, and an optional storm.
+                float warp = Fbm3(q * float3(2, 6, 2) + o, 4);
+                float y = latitude + (warp - .5) * (.10 + .14 * bands);
+                float streak = Fbm3(q * float3(6, 34, 6) + o + float3(time * .004, 0, 0), 3);
+                float belt = .5 + .5 * sin(y * (8 + 26 * bands) + (streak - .5) * 4);
+                albedo = lerp(low, high, saturate(belt * (.55 + .45 * bands) + (streak - .5) * .5 + .5 * (1 - bands) * .4));
+                if (s5.z > 0) {
+                    float longitude = atan2(q.x, q.z);
+                    float across = atan2(sin(longitude - s5.y), cos(longitude - s5.y)) * sqrt(saturate(1 - latitude*latitude));
+                    float2 e = float2(across / (s5.z * 2.1), (latitude - s5.x) / s5.z);
+                    float r = length(e);
+                    float swirl = .5 + .5 * sin(r * 13 - atan2(e.y, e.x) * 2 + streak * 4);
+                    albedo = lerp(albedo, accent * (.75 + .35 * swirl), 1 - smoothstep(.62, 1.05, r));
+                }
+                albedo *= lerp(1, .7, smoothstep(.62, .96, abs(latitude)));
+                limbDark = .55;
+            } else [branch] if (pattern == 4) {
+                // Hazy: a smooth cloud deck with faint, slow bands; nothing of the ground shows.
+                float deck = Fbm3(q * float3(2, 5, 2) + o + float3(time * .002, 0, 0), 4);
+                float y = latitude + (deck - .5) * .3;
+                float belt = .5 + .5 * sin(y * (5 + 10 * bands));
+                albedo = lerp(low, high, saturate(deck * .7 + belt * bands * .6 + .15));
+                limbDark = .35;
+            } else [branch] if (pattern == 2) {
+                // Ocean: continents above sea level, deserts and green lowlands, ice caps, then clouds over all of it.
+                float land = Fbm3(q * 1.9 + o, 6);
+                float sea = lerp(.58, .46, relief);
+                float coast = smoothstep(sea, sea + .012, land);
+                float elevation = saturate((land - sea) / (1 - sea));
+                // Deserts gather in the subtropics, about 25 degrees from the equator.
+                float dry = smoothstep(.45, .62, Fbm3(q * 3.1 + o + 11, 4) + .25 * exp(-pow((abs(latitude) - .42) / .15, 2)) - .08);
+                float3 ground = lerp(high, accent, dry) * (.85 + .3 * elevation);
+                float3 water = lerp(low * .7, low * 1.6 + .01, smoothstep(sea - .07, sea, land));
+                albedo = lerp(water, ground, coast);
+                float cap = smoothstep(1 - caps * 1.1, 1 - caps * .8, abs(latitude) + .08 * Fbm3(q * 9 + o, 3));
+                albedo = lerp(albedo, float3(.86, .9, .94), cap);
+                specular = (1 - coast) * (1 - cap);
+                glow = s5.w * coast * (1 - cap) * smoothstep(.56, .74, Fbm3(q * 22 + o + 3, 3)) * (1 - dry * .7);
+                float3 wind = q * float3(3, 7, 3) + float3(time * .006, 0, 0);
+                float warp = Fbm3(wind * .7 + o, 3);
+                cloud = clouds * smoothstep(.48, .74, Fbm3(wind + warp * 1.8 + o, 5));
+                bump = relief * coast * .6;
+                if (bump > 0) gradient = FbmD3(q * 6 + o, 3).xyz * 6 * .08;
+            } else [branch] if (pattern == 5) {
+                // Icy: bright ice crossed by dark cracks, with a few soft craters and tinted polar frost.
+                float ridge = 1 - abs(2 * Fbm3(q * 3.3 + o, 5) - 1);
+                float cracks = smoothstep(.90, .985, ridge) + .5 * smoothstep(.93, .99, 1 - abs(2 * Fbm3(q * 7.9 + o + 4, 4) - 1));
+                float mottling = Fbm3(q * 4 + o + 9, 4);
+                albedo = lerp(low, high, smoothstep(.3, .75, mottling));
+                albedo = lerp(albedo, accent, saturate(cracks) * .8);
+                float4 field = CraterField(q * 5 + o, craters);
+                gradient = field.xyz * .04;
+                albedo *= 1 + field.w * .2;
+                float cap = smoothstep(1 - caps, 1 - caps * .6, abs(latitude));
+                albedo = lerp(albedo, high * float3(1, .97, .95), cap);
+                bump = .3 + relief;
+            } else [branch] if (pattern == 3) {
+                // Volcanic: sulphur plains with dark, hot calderas and bright frost halos around them.
+                float plains = Fbm3(q * 3 + o, 5);
+                albedo = lerp(low, high, smoothstep(.3, .7, plains));
+                float4 vents = CraterField(q * 6 + o + 2.7, .55);
+                float caldera = saturate(-vents.w * 1.6);
+                float halo = saturate(vents.w * 2.5);
+                albedo = lerp(albedo, high * 1.1, halo * .4);
+                albedo = lerp(albedo, accent, caldera);
+                glow = s5.w * caldera * (.6 + .4 * Noise3(q * 30 + o + time * .2));
+                glowColor = float3(1, .42, .12);
+                gradient = vents.xyz * .03;
+                bump = relief;
+            } else {
+                // Cratered and Desert: rough ground, dark basins or albedo marks, craters at two scales, and caps.
+                float ground = Fbm3(q * 3 + o, 5);
+                float basins = smoothstep(.52, .40, Fbm3(q * 1.3 + o + 21, 4));
+                float4 big = CraterField(q * 3.2 + o, craters * .9);
+                float4 small = CraterField(q * 9.5 + o + 13, craters);
+                albedo = lerp(low, high, smoothstep(.28, .78, ground + (big.w + small.w * .4) * .35));
+                albedo = lerp(albedo, accent, basins * (pattern == 1 ? .75 : .6));
+                // Fresh craters throw bright rays and rims; old basins stay dark.
+                albedo *= 1 + saturate(big.w) * .35 + saturate(small.w) * .2;
+                if (pattern == 1) {
+                    float cap = smoothstep(1 - caps * 1.2, 1 - caps * .7, abs(latitude) + .06 * Fbm3(q * 8 + o, 3));
+                    albedo = lerp(albedo, float3(.9, .88, .86), cap);
+                }
+                float3 roughness = FbmD3(q * 7 + o, 3).xyz * 7;
+                gradient = roughness * relief * .09 + (big.xyz * 3.2 + small.xyz * 9.5 * .5) * craters * .012;
+                bump = 1;
+            }
+
+            // Bend the normal by the ground's slope, in the body's frame, then turn it back into the view's.
+            float3 bodyNormal = q;
+            if (bump > 0) {
+                float3 tangential = gradient - dot(gradient, q) * q;
+                bodyNormal = normalize(q - tangential * bump);
+            }
+            float3 normal = float3(bodyNormal.x*c - bodyNormal.z*s, bodyNormal.y, bodyNormal.z*c + bodyNormal.x*s);
+
+            // The terminator follows the smooth sphere, so bumps never light the night side.
+            float sun = dot(n, light);
+            float day = smoothstep(-.08, .18, sun);
+            float diffuse = saturate(dot(normal, light)) * day;
+            float3 color = albedo * (diffuse + .012);
+            if (specular > 0) {
+                float3 halfway = normalize(light + float3(0, 0, 1));
+                color += float3(.55, .62, .68) * specular * pow(saturate(dot(n, halfway)), 70) * day;
+            }
+            if (cloud > 0) {
+                float3 cloudLit = float3(.92, .94, .97) * (saturate(sun) * .95 + .02);
+                color = lerp(color * (1 - cloud * .35), cloudLit, cloud);
+            }
+            if (limbDark > 0) color *= lerp(1 - limbDark, 1, pow(saturate(n.z), .45));
+            color += glowColor * glow * (1 - day * .85) * (1 - cloud);
+            // Daylight scatters in the atmosphere toward the limb.
+            float rim = pow(1 - saturate(n.z), 3);
+            color += haze * s3.w * rim * smoothstep(-.25, .4, sun) * 1.2;
+            return pow(saturate(color), 1 / 2.2);
+        }
+
+        """;
+
+    private const string Stellar = """
         float3 StellarSurface(float3 sky, float2 p, float radius, float time, float kelvin) {
             float a = atan2(p.y,p.x);
             float limb = max(radius - 1,0);
