@@ -67,7 +67,7 @@ internal sealed partial class FleetSimulation {
     internal void SetPlating( bool plating ) => Design = Design with { Plating = plating };
 
     private void OpenFrontier( ) {
-        _survey[Homeworld] = SurveyRequired;
+        _sites.Survey[Homeworld] = SurveyRequired;
         _population[Homeworld] = 8;
         _nextGrowth[Homeworld] = ColonyGrowthInterval;
         Ore = 50;
@@ -147,7 +147,7 @@ internal sealed partial class FleetSimulation {
     private Vector2 FirstMinePosition( ) {
         int body = FirstMineBody( beyondHome: FrontierProgression );
         if ( body == 0 ) return _bodyStore.Poses[Homeworld].Center;
-        var facility = Remaining( _mines[body] ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
+        var facility = Remaining( _sites[PlanetFacility.Mine][body] ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
         return SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
     }
 

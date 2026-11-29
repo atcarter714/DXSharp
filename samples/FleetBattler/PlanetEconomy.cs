@@ -17,13 +17,9 @@ internal sealed partial class FleetSimulation {
     internal const int YardCost = 55, YardDuration = 360, IndustryCost = 24, DepotCost = 40;
     internal const int YardNavalCapacity = 6, DepotNavalCapacity = 3, DriveCost = 36;
     internal const int StandardWingDuration = 480, ImprovedWingDuration = 300, ImprovedWingCost = 42;
-    private readonly FleetSelection?[] _surveyUnits = new FleetSelection?[CelestialSystem.BodyCount];
     private readonly WingOrder[] _wingQueue = new WingOrder[WingGoal];
-    private readonly int[] _yards = new int[CelestialSystem.BodyCount], _depots = new int[CelestialSystem.BodyCount];
     private int _wingFinishTick;
-    private readonly int[] _survey = new int[CelestialSystem.BodyCount];
-    private readonly int[] _mines = new int[CelestialSystem.BodyCount];
-    private readonly int[] _labs = new int[CelestialSystem.BodyCount];
+    private readonly SiteStore _sites = new( CelestialSystem.BodyCount );
 
     internal int Science { get; private set; }
     internal bool WeaponUpgrade => Researched( ResearchTopic.Weapons );
@@ -42,11 +38,11 @@ internal sealed partial class FleetSimulation {
     }
     internal int YardRemaining => YardBody is >= 0 and var body ? YardAt( body ) : -1;
     internal Vector2 Shipyard => YardBody is >= 0 and var body ? YardPosition( body, Tick ) : default;
-    internal int YardAt( int body ) => Remaining( _yards[body] );
-    internal int DepotAt( int body ) => Remaining( _depots[body] );
+    internal int YardAt( int body ) => Remaining( _sites[PlanetFacility.Yard][body] );
+    internal int DepotAt( int body ) => Remaining( _sites[PlanetFacility.Depot][body] );
     internal Vector2 YardAtPosition( int body ) => YardPosition( body, Tick );
-    internal int YardCount => Online( _yards );
-    internal int DepotCount => Online( _depots );
+    internal int YardCount => _sites.OnlineCount( PlanetFacility.Yard, Tick );
+    internal int DepotCount => _sites.OnlineCount( PlanetFacility.Depot, Tick );
     internal const int HabitatNavalCapacity = 4;
     internal int NavalCapacity => Frontier ? StructureOutput( PlanetFacility.Yard ) + StructureOutput( PlanetFacility.Depot ) +
         StructureOutput( PlanetFacility.Habitat ) : YardCount * YardNavalCapacity;
@@ -59,13 +55,6 @@ internal sealed partial class FleetSimulation {
         }
     }
     internal int NavalReserved => Frontier ? _navalReserved : QueuedWings * WingSize;
-
-    private int Online( ReadOnlySpan<int> projects ) {
-        int count = 0;
-        foreach ( int deadline in projects )
-            if ( deadline > 0 && deadline <= Tick ) ++count;
-        return count;
-    }
 
     private Vector2 YardPosition( int body, int tick ) =>
         SitePositionAt( body, PlanetFacility.Yard, tick, _bodyStore.Poses[body].Center );
@@ -85,16 +74,16 @@ internal sealed partial class FleetSimulation {
     internal FleetSelection LastSurveyUnit { get; private set; }
 
     internal PlanetStatus Planet( int body ) =>
-        new( _survey[body], ExtractionRemaining( body ), Remaining( _labs[body] ), _surveyUnits[body], SurveyRequired );
+        new( _sites.Survey[body], ExtractionRemaining( body ), Remaining( _sites[PlanetFacility.Lab][body] ), _sites.SurveyUnits[body], SurveyRequired );
 
     private int SurveyRequired => !Frontier ? SurveyDuration : FrontierProgression ? Pacing.Table.SurveyTicks : FrontierSurveyDuration;
 
     private int Remaining( int deadline ) => deadline == 0 ? -1 : Math.Max( 0, deadline - Tick );
 
-    internal bool SurveyWorking( int body ) => _surveyUnits[body] is { } unit && InSurveyRange( unit, body );
+    internal bool SurveyWorking( int body ) => _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body );
 
     internal bool CanSurvey( FleetSelection unit, int body ) =>
-        body > 0 && body < _bodyStore.Poses.Length && _survey[body] < SurveyRequired && _surveyUnits[body] is null &&
+        body > 0 && body < _bodyStore.Poses.Length && _sites.Survey[body] < SurveyRequired && _sites.SurveyUnits[body] is null &&
         (uint)unit.Squad < (uint)SquadCount && IsPlayerSquad( unit.Squad ) && (!Frontier || IsScoutSquad( unit.Squad )) &&
         (unit.IsShip ? Alive( unit.Ship ) && SquadronOf( unit.Ship ) == unit.Squad : ShipCount( unit.Squad ) > 0) && (!Frontier || CanReach( unit, body ));
 
@@ -105,23 +94,23 @@ internal sealed partial class FleetSimulation {
         order.Service = ServiceOrder.None;
         order.Settlement = false;
         SetOrder( unit, order );
-        _surveyUnits[body] = unit;
+        _sites.SurveyUnits[body] = unit;
         return true;
     }
 
     internal bool CancelSurvey( int body ) {
-        if ( body <= 0 || body >= _bodyStore.Poses.Length || _surveyUnits[body] is not { } unit ) return false;
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || _sites.SurveyUnits[body] is not { } unit ) return false;
         ref var order = ref (unit.IsShip ? ref _ships.Orders[unit.Ship] : ref _squads[unit.Squad].Order);
         order.Survey = false;
-        _surveyUnits[body] = null;
+        _sites.SurveyUnits[body] = null;
         return true;
     }
 
     private void RefreshSurveys( ) {
-        for ( int body = 1; body < _surveyUnits.Length; ++body ) {
-            if ( _surveyUnits[body] is not { } unit ) continue;
+        for ( int body = 1; body < _sites.SurveyUnits.Length; ++body ) {
+            if ( _sites.SurveyUnits[body] is not { } unit ) continue;
             var order = unit.IsShip ? _ships.Orders[unit.Ship] : _squads[unit.Squad].Order;
-            if ( !order.Survey || order.Body != body + 1 ) _surveyUnits[body] = null;
+            if ( !order.Survey || order.Body != body + 1 ) _sites.SurveyUnits[body] = null;
             else if ( unit.IsShip ? !Alive( unit.Ship ) : !SquadCanSurvey( unit.Squad ) ) CancelSurvey( body );
         }
     }
@@ -135,9 +124,9 @@ internal sealed partial class FleetSimulation {
 
     internal bool BuildYard( int body, FleetSelection? worker = null ) {
         if ( Frontier ) return StartConstruction( body, PlanetFacility.Yard, worker );
-        if ( body <= 0 || body >= _bodyStore.Poses.Length || _yards[body] != 0 || YardBody >= 0 || !Planet( body ).Surveyed || Lost || Ore < YardCost ) return false;
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || _sites[PlanetFacility.Yard][body] != 0 || YardBody >= 0 || !Planet( body ).Surveyed || Lost || Ore < YardCost ) return false;
         Ore -= YardCost;
-        _yards[body] = Tick + YardDuration;
+        _sites[PlanetFacility.Yard][body] = Tick + YardDuration;
         return true;
     }
 
@@ -180,7 +169,7 @@ internal sealed partial class FleetSimulation {
         if ( facility == PlanetFacility.Yard ) return BuildYard( body );
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed || Lost ||
              facility is not (PlanetFacility.Mine or PlanetFacility.Lab) ) return false;
-        var projects = SiteDeadlines( facility );
+        var projects = _sites[facility];
         int cost = Facility( facility ).Cost.Ore;
         if ( projects[body] != 0 || Ore < cost ) return false;
         Ore -= cost;
@@ -188,11 +177,11 @@ internal sealed partial class FleetSimulation {
         return true;
     }
 
-    internal int SiteRemaining( int body, PlanetFacility facility ) => Remaining( SiteDeadlines( facility )[body] );
+    internal int SiteRemaining( int body, PlanetFacility facility ) => Remaining( _sites[facility][body] );
 
     internal bool CancelSite( int body, PlanetFacility facility ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return false;
-        var projects = SiteDeadlines( facility );
+        var projects = _sites[facility];
         if ( projects[body] <= Tick ) return false;
         projects[body] = 0;
         ref var site = ref Construction( body, facility );
@@ -201,14 +190,6 @@ internal sealed partial class FleetSimulation {
         Refund( Facility( facility ).Cost );
         return true;
     }
-
-    private int[] SiteDeadlines( PlanetFacility facility ) => facility switch {
-        PlanetFacility.Mine => _mines, PlanetFacility.Lab => _labs, PlanetFacility.Depot => _depots,
-        PlanetFacility.Yard => _yards, PlanetFacility.Solar => _solarArrays, PlanetFacility.Habitat => _habitats,
-        PlanetFacility.Observatory => _observatories, PlanetFacility.Skimmer => _skimmers,
-        PlanetFacility.SurfaceStore => _surfaceStores, PlanetFacility.OrbitalStore => _orbitalStores, PlanetFacility.Soletta => _solettas,
-        _ => throw new ArgumentOutOfRangeException( nameof(facility) )
-    };
 
     internal bool ResearchWeapons( ) {
         if ( Frontier ) return StartResearch( ResearchTopic.Weapons );
@@ -223,11 +204,11 @@ internal sealed partial class FleetSimulation {
         int extraction = 0;
         bool production = (Tick + 1) % EconomyInterval == 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-            if ( _surveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
+            if ( _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
                 int rate = IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
-                if ( _survey[body] == 0 ) ++StartedScans;
-                _survey[body] = Math.Min( SurveyRequired, _survey[body] + rate );
-                if ( _survey[body] == SurveyRequired ) {
+                if ( _sites.Survey[body] == 0 ) ++StartedScans;
+                _sites.Survey[body] = Math.Min( SurveyRequired, _sites.Survey[body] + rate );
+                if ( _sites.Survey[body] == SurveyRequired ) {
                     Ore = Math.Min( ResourceCapacity.Ore, Ore + (Frontier ? 10 + PlayerFaction.Survey + (Researched( ResearchTopic.WideSearch ) ? Tech( ResearchTopic.WideSearch ).SurveyBonus : 0) +
                         (Researched( ResearchTopic.Occultation ) ? Tech( ResearchTopic.Occultation ).SurveyBonus : 0) : 40) );
                     if ( Frontier ) RevealProspect( body );
@@ -241,14 +222,14 @@ internal sealed partial class FleetSimulation {
                 AdvanceColony( body );
                 foreach ( var facility in Facilities ) {
                     AdvanceConstruction( body, facility );
-                    MarkSite( body, facility, SiteDeadlines( facility )[body] );
+                    MarkSite( body, facility, _sites[facility][body] );
                 }
             }
             if ( production ) extraction += ExtractionIncome( body, Tick + 1 );
             if ( (Tick + 1) % ScienceInterval != 0 ) continue;
-            if ( _labs[body] > 0 && _labs[body] <= Tick + 1 ) Science = Math.Min( ResourceCapacity.Science,
+            if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
                 Science + SiteOutput( body, PlanetFacility.Lab ) );
-            if ( _observatories[body] > 0 && _observatories[body] <= Tick + 1 ) Science = Math.Min( ResourceCapacity.Science,
+            if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
                 Science + SiteOutput( body, PlanetFacility.Observatory ) );
         }
         if ( extraction > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + AfterRoyalty( extraction ) );

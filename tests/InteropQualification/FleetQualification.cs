@@ -1524,6 +1524,27 @@ internal static class FleetQualification {
         squads.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, Count = 2, Alive = 2 } );
         Require( squads.Count == 2 && squads.ShipsOf( (int)FactionId.Sol ) == 6, "a retired squad's slot is reused without growing the store" );
 
+        var sites = new SiteStore( 4 );
+        sites[PlanetFacility.Mine][1] = 10;
+        sites[PlanetFacility.Mine][2] = 30;
+        sites[PlanetFacility.Lab][2] = 5;
+        Require( sites.Online( PlanetFacility.Mine, 1, 10 ) && !sites.Online( PlanetFacility.Mine, 2, 10 ) && !sites.Online( PlanetFacility.Mine, 3, 10 ) &&
+            sites.OnlineCount( PlanetFacility.Mine, 30 ) == 2 && sites.OnlineCount( PlanetFacility.Lab, 30 ) == 1 &&
+            SiteStore.Slot( 2, PlanetFacility.Lab ) == 2 * SiteStore.FacilityCount + (int)PlanetFacility.Lab,
+            "site deadlines come online at their tick, one row per facility" );
+
+        var yards = new YardQueues( 3 );
+        var corvette = new ShipyardOrder( HullBlueprint.Corvette, default, new( 10, 2 ), 40 );
+        var scout = new ShipyardOrder( HullBlueprint.Scout, default, new( 4, 0 ), 25 );
+        int front = yards.Add( 1, corvette ), back = yards.Add( 1, scout );
+        yards.ReadyTick[1] = 40;
+        var removed = yards.Remove( 1, 0, start: 100 );
+        Require( front == 0 && back == 1 && removed == corvette && yards.Size( 1 ) == 1 && yards[1][0] == scout &&
+            yards.ReadyTick[1] == 125 && yards.Total == 1 && !yards.Full( 1 ), "removing the front order shifts the queue and restarts its launch" );
+        yards.Remove( 1, 0, start: 200 );
+        for ( int i = 0; i < YardQueues.Limit; ++i ) yards.Add( 2, scout );
+        Require( yards.ReadyTick[1] == 0 && yards.Full( 2 ) && yards.Total == YardQueues.Limit, "an empty queue clears its launch and a full one says so" );
+
         // The weapon system runs on its stores and a rules object alone, without a FleetSimulation.
         var ships = new ShipStore( 2, refits: false );
         var crews = new SquadStore( 2 );
