@@ -91,39 +91,6 @@ internal sealed partial class FleetSimulation : ICombatRules {
         return order.Target;
     }
 
-    private void FlyCombatIntercept( int ship, int target, Vector2 destination, FlightStats flight ) {
-        const float dt = (float)StepSeconds;
-        var displacement = destination - _ships.Positions[ship];
-        float distance = displacement.Length();
-        // A chase across interplanetary space gets the same time compression as a paced transfer (see PaceRatio), easing
-        // back to true speed and thrust within a couple of board radii of the contact, where the fight happens.
-        float pace = Solar ? Math.Clamp( distance / (2 * BoardRadius), 1, 1 / PaceRatio ) : 1;
-        float cruise = flight.Cruise * pace;
-        // Match the contact's velocity at stand-off. The closing speed falls with remaining braking distance.
-        float acceleration = flight.Acceleration * .42f * pace;
-        float speed = MathF.Min( cruise * .72f, MathF.Sqrt( 2 * acceleration * distance ) );
-        var closing = distance > .05f ? displacement * (speed / distance) : Vector2.Zero;
-        _ships.Velocities[ship] += GravityAt( _ships.Positions[ship] ) * dt;
-        // Two ships intercepting each other would otherwise keep matching each other's velocity and race off the chart.
-        var wanted = _ships.Velocities[target] + closing;
-        float wantedSpeed = wanted.Length();
-        if ( wantedSpeed > cruise ) wanted *= cruise / wantedSpeed;
-        var relative = wanted - _ships.Velocities[ship];
-        float correction = relative.Length();
-        if ( correction < .03f ) {
-            _ships.Positions[ship] += _ships.Velocities[ship] * dt;
-            _ships.Thrust[ship] = float.Lerp( _ships.Thrust[ship], 0, .18f );
-            return;
-        }
-        var burn = relative / correction;
-        _ships.Headings[ship] = TurnToward( _ships.Headings[ship], burn, OrbitalTurnStep * flight.TurnRate );
-        float alignment = Math.Clamp( (Vector2.Dot( _ships.Headings[ship], burn ) - .86f) / .14f, 0, 1 );
-        float impulse = MathF.Min( correction, acceleration * dt * alignment );
-        _ships.Velocities[ship] += burn * impulse;
-        _ships.Positions[ship] += _ships.Velocities[ship] * dt;
-        _ships.Thrust[ship] = float.Lerp( _ships.Thrust[ship], impulse / (acceleration * dt), .18f );
-    }
-
     private void UpdateRival( ) {
         if ( !_rivalPatrol || Tick < 240 || (Tick - 240) % 90 != 0 || CyanCount == 0 ) return;
         int reserves = Tick >= 1_140 ? 3 : Tick >= 600 ? 2 : 1;

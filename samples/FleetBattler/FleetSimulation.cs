@@ -48,8 +48,8 @@ internal sealed partial class FleetSimulation {
     internal const int CaptureDuration = 90, IncomeInterval = 60, IncomeAmount = 15;
     internal const double StepSeconds = 1.0 / 60;
     private const int SquadsPerFaction = 6;
-    private const float Pitch = 3.9f, MaxSpeed = 36, ApproachGain = 1.8f, Response = 0.09f;
-    private const float AvoidRadius = 2.55f, TurnStep = 5.3f * (float)StepSeconds;
+    private const float Pitch = 3.9f, MaxSpeed = 36, Response = 0.09f;
+    private const float TurnStep = 5.3f * (float)StepSeconds;
     internal const float OrbitalTurnStep = 2.8f * (float)StepSeconds;
     private readonly SpatialGrid _grid;
     private readonly ShipStore _ships;
@@ -95,8 +95,9 @@ internal sealed partial class FleetSimulation {
         int largestSquad = (cyan + SquadsPerFaction - 1) / SquadsPerFaction;
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
         BoardRadius = MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
-        _grid = new SpatialGrid( capacity, NavigationRadius, AvoidRadius );
+        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
+        _motion = new ShipMotionSystem( _ships, _grid, this, capacity, _squads.Capacity );
         CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;
@@ -200,10 +201,6 @@ internal sealed partial class FleetSimulation {
     internal Vector2 Center( int squad ) => _squads[squad].Center;
     internal Vector2 Target( int squad ) => _squads[squad].Anchor;
     internal Vector2 Center( FleetSelection selected ) => selected.IsShip ? _ships.Positions[selected.Ship] : Center( selected.Squad );
-    // Vector2.Lerp may fuse its multiply and add when the CPU has FMA, so the JIT and NativeAOT builds round
-    // differently and the same replay drifts apart. Simulation state blends with this unfused form instead.
-    private static Vector2 Mix( Vector2 from, Vector2 to, float amount ) => from * (1 - amount) + to * amount;
-
     internal Vector2 VisualPosition( int ship, float interpolation ) => Vector2.Lerp( _ships.PreviousPositions[ship], _ships.Positions[ship], interpolation );
     internal Vector2 VisualCenter( FleetSelection selected, float interpolation ) {
         if ( selected.IsShip ) return VisualPosition( selected.Ship, interpolation );
@@ -389,14 +386,6 @@ internal sealed partial class FleetSimulation {
         EvaluateBodies( WorldTick + 1, _bodyStore.Poses );
     }
 
-    private static Vector2 TurnToward( Vector2 facing, Vector2 goal, float limit ) {
-        float cross = facing.X * goal.Y - facing.Y * goal.X;
-        float dot = Vector2.Dot( facing, goal );
-        float angle = dot < -0.999f && MathF.Abs( cross ) < 0.002f ? MathF.PI : MathF.Atan2( cross, dot );
-        var (sin, cos) = MathF.SinCos( Math.Clamp( angle, -limit, limit ) );
-        return Vector2.Normalize( new Vector2( facing.X * cos - facing.Y * sin, facing.X * sin + facing.Y * cos ) );
-    }
-
     private Vector2 Resolve( ref Order order, int count, out Vector2 tangent ) {
         tangent = Vector2.UnitX;
         if ( order.Body == 0 ) return order.Target;
@@ -407,28 +396,6 @@ internal sealed partial class FleetSimulation {
         tangent = new( -sin, cos );
         order.Target = _bodyStore.Poses[body].Center + new Vector2( cos, sin ) * radius;
         return order.Target;
-    }
-
-    private Vector2 Separation( int ship ) {
-        var position = _ships.Positions[ship];
-        var cell = _grid.Cell( position );
-        var steering = Vector2.Zero;
-        for ( int y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
-            for ( int x = cell.X - 1; x <= cell.X + 1; ++x ) {
-                int other = _grid.First( x, y );
-                // Bound work even when a stress scenario piles many units into one cell.
-                for ( int visited = 0; other >= 0 && visited < 6; ++visited, other = _grid.Next( other ) ) {
-                    if ( other == ship || !Alive( other ) ) continue;
-                    var delta = position - _ships.Positions[other];
-                    float distanceSquared = delta.LengthSquared( );
-                    if ( distanceSquared >= AvoidRadius * AvoidRadius ) continue;
-                    float distance = MathF.Sqrt( distanceSquared );
-                    var away = distance > 0.001f ? delta / distance : new Vector2( ship < other ? -1 : 1, 0 );
-                    steering += away * (AvoidRadius - distance) * 3.8f;
-                }
-            }
-        }
-        return steering;
     }
 
     private static Vector2 RotateSlot( Vector2 offset, Vector2 heading ) =>
