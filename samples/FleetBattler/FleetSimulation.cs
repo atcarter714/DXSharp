@@ -212,14 +212,16 @@ internal sealed partial class FleetSimulation {
     internal WorldPoint Center( int squad ) => _squads[squad].Center;
     internal WorldPoint Target( int squad ) => _squads[squad].Anchor;
     internal WorldPoint Center( FleetSelection selected ) => selected.IsShip ? _ships.Positions[selected.Ship] : Center( selected.Squad );
-    internal Vector2 VisualPosition( int ship, float interpolation ) => Vector2.Lerp( _ships.PreviousPositions[ship].ToVector2( ), _ships.Positions[ship].ToVector2( ), interpolation );
-    internal Vector2 VisualCenter( FleetSelection selected, float interpolation ) {
+    // Where a ship or unit is drawn between ticks. These stay in doubles: far from the Sun a float steps several pixels
+    // at close zoom, so the renderer subtracts the camera's origin before it narrows a point to a float.
+    internal WorldPoint VisualPosition( int ship, float interpolation ) => WorldPoint.Mix( _ships.PreviousPositions[ship], _ships.Positions[ship], interpolation );
+    internal WorldPoint VisualCenter( FleetSelection selected, float interpolation ) {
         if ( selected.IsShip ) return VisualPosition( selected.Ship, interpolation );
         ref readonly var squad = ref _squads[selected.Squad];
-        var sum = Vector2.Zero;
+        var sum = new WorldSum( );
         for ( int ship = squad.First; ship < squad.First + squad.Count; ++ship )
-            if ( Alive( ship ) ) sum += VisualPosition( ship, interpolation );
-        return squad.Alive == 0 ? squad.Center.ToVector2( ) : sum / squad.Alive;
+            if ( Alive( ship ) ) sum.Add( VisualPosition( ship, interpolation ) );
+        return squad.Alive == 0 ? squad.Center : sum.Mean( squad.Alive );
     }
 
     private Order EffectiveOrder( FleetSelection selected ) => selected.IsShip && _ships.Orders[selected.Ship].Detached
@@ -441,8 +443,11 @@ internal sealed partial class FleetSimulation {
         }
     }
 
+    // Writes one instance per living ship. Centers are offsets from origin, the camera's render origin, so they keep
+    // their precision however far from the Sun the ships are.
     internal int FillInstances( Span<ShipInstance> destination, FleetSelection selected, ReadOnlySpan<bool> selection = default,
-        bool groupHulls = false, float interpolation = 1, bool groupMiners = false, bool groupFrigates = false, Span<int> roleCounts = default ) {
+        bool groupHulls = false, float interpolation = 1, bool groupMiners = false, bool groupFrigates = false, Span<int> roleCounts = default,
+        WorldPoint origin = default ) {
         if ( destination.Length != ActiveCount ) throw new ArgumentException( "Instance span must match the active ship count.", nameof(destination) );
         Span<int> roleOffsets = stackalloc int[roleCounts.Length];
         if ( !roleCounts.IsEmpty ) {
@@ -477,7 +482,7 @@ internal sealed partial class FleetSimulation {
                 bool highlighted = selection.IsEmpty ? ship == selected.Ship || !selected.IsShip && i == selected.Squad : selection[ship];
                 var color = squad.Role == HullRole.Colony ? new Vector4( 0.58f, 1.9f, 1.31f, 1 ) : tint;
                 if ( highlighted ) color.W = 1.66f;
-                destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( VisualPosition( ship, interpolation ),
+                destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( VisualPosition( ship, interpolation ) - origin,
                     interpolation == 1 ? _ships.Headings[ship] : Vector2.Normalize( Vector2.Lerp( _ships.PreviousHeadings[ship], _ships.Headings[ship], interpolation ) ), color,
                     new Vector4( _ships.Thrust[ship], exhaust + (ship % 173) / 173f,
                         displayScale, (float)_ships.Hull[ship] / hullPoints + (highlighted ? 2 : 0) ) );

@@ -120,35 +120,35 @@ internal sealed partial class FleetSimulation {
         return leg.Phase( progress );
     }
 
-    internal Vector2? TrackedRouteTarget( FleetSelection unit, float interpolation ) {
+    internal WorldPoint? TrackedRouteTarget( FleetSelection unit, float interpolation ) {
         var order = EffectiveOrder( unit );
         if ( Alive( order.Enemy - 1 ) ) return VisualPosition( order.Enemy - 1, interpolation );
         return order.Body > 1 && order.Transfer.End > Tick
             ? order.Service is ServiceOrder.Repair or ServiceOrder.Refit
-                ? SitePosition( order.Body - 1, PlanetFacility.Yard, interpolation ).ToVector2( )
-                : VisualBody( order.Body - 1, interpolation ).Center.ToVector2( )
+                ? SitePosition( order.Body - 1, PlanetFacility.Yard, interpolation )
+                : VisualBody( order.Body - 1, interpolation ).Center
             : null;
     }
 
-    internal bool CopyRoute( FleetSelection unit, Span<Vector2> points, out Vector2 destination, float interpolation = 1 ) {
+    internal bool CopyRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, float interpolation = 1 ) {
         var order = EffectiveOrder( unit );
         var leg = order.Transfer;
-        destination = leg.To.ToVector2( );
+        destination = leg.To;
         if ( points.Length < 2 ) return false;
         var origin = VisualCenter( unit, interpolation );
         int target = order.Enemy - 1;
         if ( Alive( target ) ) {
             float standOff = IsPlayerSquad( unit.Squad ) && WeaponUpgrade ? 12 : 10;
-            destination = InterceptPoint( origin, VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff ).ToVector2( );
+            destination = InterceptPoint( origin, VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff );
             for ( int i = 0; i < points.Length; ++i )
-                points[i] = Vector2.Lerp( origin, destination, (float)i / (points.Length - 1) );
+                points[i] = WorldPoint.Mix( origin, destination, (double)i / (points.Length - 1) );
             return true;
         }
         if ( leg.End <= Tick ) return false;
         float start = Math.Clamp( (Tick - 1 + interpolation - leg.Start) / (leg.End - leg.Start), 0, 1 );
         points[0] = origin;
         for ( int i = 1; i < points.Length; ++i )
-            points[i] = leg.Position( float.Lerp( start, 1, (float)i / (points.Length - 1) ) ).ToVector2( );
+            points[i] = leg.Position( float.Lerp( start, 1, (float)i / (points.Length - 1) ) );
         return true;
     }
 

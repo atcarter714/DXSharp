@@ -183,7 +183,7 @@ internal sealed class WindowQualification {
                 _player.Briefings.Clear();
                 _player.Panels.BuildCatalog = false;
                 _player.Planet = 0;
-                _camera.LookAt( _player.Fleet, _player.Fleet.Bodies[0].Center.ToVector2( ) );
+                _camera.LookAt( _player.Fleet, _player.Fleet.Bodies[0].Center );
                 _camera.Zoom = .28f;
                 _player.Paused = true;
             }

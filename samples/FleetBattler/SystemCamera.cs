@@ -3,8 +3,19 @@ using System.Numerics;
 namespace FleetBattler;
 
 // The matrices and extents one frame draws with.
+//
+// The matrices look at the scene from Origin, the view's focus held in doubles: a world point p is drawn at the float
+// offset p - Origin, which stays small and exact wherever in the system the camera is. Far from the Sun a float steps
+// several pixels at close zoom, so narrowing absolute positions would make ships, moons and the view itself shake.
+// AbsoluteViewProjection takes absolute float positions instead, for content the GPU simulates in world coordinates.
 internal readonly record struct CameraFrame( float HalfHeight, float EyeDistance, Matrix4x4 View, Matrix4x4 Projection,
-    Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection );
+    Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, WorldPoint Origin ) {
+    internal Matrix4x4 AbsoluteViewProjection =>
+        Matrix4x4.CreateTranslation( -(float)Origin.X, 0, -(float)Origin.Y ) * ViewProjection;
+
+    // A world point as the matrices see it.
+    internal Vector2 Local( WorldPoint point ) => point - Origin;
+}
 
 // The system view's camera: what it looks at and follows, the targets input sets, and the smoothed values each frame
 // draws. It reads the simulation and never changes it, and it knows nothing of windows or input devices, so the
@@ -12,12 +23,12 @@ internal readonly record struct CameraFrame( float HalfHeight, float EyeDistance
 //
 // Targets (Focus, Zoom, Tilt, Yaw) move at once; the View values glide toward them in Update.
 internal sealed class SystemCamera {
-    internal Vector2 Focus { get; private set; }
+    internal WorldPoint Focus { get; private set; }
     internal float Zoom { get; set; }
     internal float Tilt { get; private set; }
     internal float Yaw { get; private set; }
 
-    internal Vector2 ViewFocus { get; private set; }
+    internal WorldPoint ViewFocus { get; private set; }
     internal float ViewZoom { get; private set; }
     internal float ViewTilt { get; private set; }
     internal float ViewYaw { get; private set; }
@@ -45,7 +56,7 @@ internal sealed class SystemCamera {
         Zoom = DefaultZoom( fleet );
         Yaw = 0;
         Tilt = CameraLimits.Current.TiltDefault;
-        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( ) : default;
+        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
         ViewFocus = Focus;
         ViewZoom = Zoom;
         ViewTilt = Tilt;
@@ -58,7 +69,7 @@ internal sealed class SystemCamera {
     internal void TrackBody( FleetSimulation fleet, int body, float interpolation ) {
         TrackedBody = body;
         TrackedUnit = null;
-        Focus = fleet.VisualBody( body, interpolation ).Center.ToVector2( );
+        Focus = fleet.VisualBody( body, interpolation ).Center;
     }
 
     // Follow a body and frame it with its moons.
@@ -82,12 +93,12 @@ internal sealed class SystemCamera {
     }
 
     // Stop following and look at a point, kept inside the navigable area.
-    internal void LookAt( FleetSimulation fleet, Vector2 position ) {
+    internal void LookAt( FleetSimulation fleet, WorldPoint position ) {
         TrackedBody = -1;
         TrackedUnit = null;
-        Focus = float.IsFinite( position.X ) && float.IsFinite( position.Y )
-            ? Vector2.Clamp( position, new( -fleet.NavigationRadius ), new( fleet.NavigationRadius ) )
-            : fleet.Bodies[FleetSimulation.Homeworld].Center.ToVector2( );
+        Focus = double.IsFinite( position.X ) && double.IsFinite( position.Y )
+            ? position.Clamp( fleet.NavigationRadius )
+            : fleet.Bodies[FleetSimulation.Homeworld].Center;
     }
 
     // Move the focus one step in a screen direction (x right, y down, as the arrow keys give it), scaled to the view.
@@ -105,7 +116,7 @@ internal sealed class SystemCamera {
     }
 
     // Zoom by wheel notches. When nothing is followed, the point under the cursor (anchor) stays put on screen.
-    internal void ZoomBy( FleetSimulation fleet, float notches, Vector2? anchor ) {
+    internal void ZoomBy( FleetSimulation fleet, float notches, WorldPoint? anchor ) {
         float next = Math.Clamp( Zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, notches ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
         if ( !Tracking && anchor is { } point ) LookAt( fleet, Focus + (point - Focus) * (1 - next / Zoom) );
         Zoom = next;
@@ -127,7 +138,7 @@ internal sealed class SystemCamera {
                 // Zoom * radius is the half extent of the view's shorter side.
                 float fits = radius * Zoom * (FollowAnchor == parked ? .92f : .72f);
                 int anchor = parked >= 0 && orbit < fits ? parked : -1;
-                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center.ToVector2( ) : position;
+                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : position;
                 // Carry the view with the target, but glide when the anchor switches between the unit and its body.
                 if ( anchor == FollowAnchor ) ViewFocus += center - Focus;
                 FollowAnchor = anchor;
@@ -136,14 +147,14 @@ internal sealed class SystemCamera {
             else TrackedUnit = null;
         }
         if ( TrackedBody >= 0 ) {
-            var center = fleet.VisualBody( TrackedBody, interpolation ).Center.ToVector2( );
+            var center = fleet.VisualBody( TrackedBody, interpolation ).Center;
             ViewFocus += center - Focus;
             Focus = center;
         }
         // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
         // start and the destination stay in view, then settle back down as the camera arrives.
-        ViewFocus = Vector2.Lerp( ViewFocus, Focus, 1 - MathF.Exp( -6 * seconds ) );
-        ViewLift = float.Lerp( ViewLift, Vector2.Distance( ViewFocus, Focus ) / radius * .7f, blend );
+        ViewFocus = WorldPoint.Mix( ViewFocus, Focus, 1 - MathF.Exp( -6 * seconds ) );
+        ViewLift = float.Lerp( ViewLift, WorldPoint.Distance( ViewFocus, Focus ) / radius * .7f, blend );
         // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
         ViewZoom = MathF.Exp( float.Lerp( MathF.Log( ViewZoom ), MathF.Log( Zoom ), blend ) );
         ViewTilt = float.Lerp( ViewTilt, Tilt, blend );
@@ -154,7 +165,8 @@ internal sealed class SystemCamera {
     internal CameraFrame Frame( float boardRadius, float aspect ) {
         float radius = boardRadius;
         float halfHeight = radius * MathF.Max( ViewZoom, ViewLift ) / MathF.Min( aspect, 1 );
-        var cameraTarget = new Vector3( ViewFocus.X, 0, ViewFocus.Y );
+        // The view focus is the render origin, so the matrices look at (0, 0) and every drawn offset stays small.
+        var cameraTarget = Vector3.Zero;
         var (elevation, horizontal) = MathF.SinCos( ViewTilt );
         var (side, forward) = MathF.SinCos( ViewYaw );
         // Back the eye off as the view widens or flattens, so the plane's near edge stays in front of the eye and a
@@ -165,10 +177,10 @@ internal sealed class SystemCamera {
         var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 2 * eyeDistance + 3.17f * radius );
         var viewProjection = view * projection;
         Matrix4x4.Invert( viewProjection, out var inverse );
-        return new( halfHeight, eyeDistance, view, projection, viewProjection, inverse );
+        return new( halfHeight, eyeDistance, view, projection, viewProjection, inverse, ViewFocus );
     }
 
-    internal static Vector2 UnitPosition( FleetSimulation fleet, FleetSelection unit, float interpolation ) =>
+    internal static WorldPoint UnitPosition( FleetSimulation fleet, FleetSelection unit, float interpolation ) =>
         unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
 
     // The body a unit sits parked around, or -1 while it flies or outside the campaign.

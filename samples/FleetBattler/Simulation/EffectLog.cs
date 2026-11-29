@@ -10,23 +10,25 @@ internal sealed class EffectLog( int capacity ) {
     private readonly Entry[] _entries = new Entry[capacity];
     private int _cursor, _count;
 
-    private readonly record struct Entry( Vector2 From, Vector2 To, int Tick, int Faction, bool Burst, EffectStyle Effect );
+    private readonly record struct Entry( WorldPoint From, WorldPoint To, int Tick, int Faction, bool Burst, EffectStyle Effect );
 
     internal void Add( WorldPoint from, WorldPoint to, int tick, int faction, bool burst, EffectStyle effect ) {
-        _entries[_cursor] = new( from.ToVector2( ), to.ToVector2( ), tick, faction, burst, effect );
+        _entries[_cursor] = new( from, to, tick, faction, burst, effect );
         _cursor = (_cursor + 1) % _entries.Length;
         _count = Math.Min( _count + 1, _entries.Length );
     }
 
     // Writes every effect still visible at this tick, oldest slot first, and returns how many it wrote.
-    internal int Fill( Span<BattleEffect> output, int tick ) {
+    // Positions are written relative to origin, the render origin of the frame drawing them.
+    internal int Fill( Span<BattleEffect> output, int tick, WorldPoint origin = default ) {
         int count = 0;
         for ( int i = 0; i < _count && count < output.Length; ++i ) {
             var entry = _entries[i];
             int lifetime = entry.Burst ? BurstDuration : ShotDuration;
             int age = tick - entry.Tick;
             if ( age >= lifetime ) continue;
-            output[count++] = new( new Vector4( entry.From.X, entry.From.Y, entry.To.X, entry.To.Y ),
+            Vector2 from = entry.From - origin, to = entry.To - origin;
+            output[count++] = new( new Vector4( from.X, from.Y, to.X, to.Y ),
                 new Vector4( (float)age / lifetime, entry.Faction, entry.Burst ? 1 : 0, (float)entry.Effect ) );
         }
         return count;

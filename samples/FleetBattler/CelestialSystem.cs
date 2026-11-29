@@ -102,9 +102,12 @@ internal static class CelestialSystem {
     }
 
     // minPixels keeps a body visible as a point when the whole true-scale solar system is in view.
-    internal static Vector4 Project( BodyPose body, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight, float displayScale = 1,
-        float minPixels = 0 ) {
-        var clip = Vector4.Transform( new Vector4( (float)body.Center.X, 0, (float)body.Center.Y, 1 ), viewProjection );
+    // A body as a screen disc: its center in pixels, its radius in pixels and its depth. origin is the render origin the
+    // matrix was built around (see CameraFrame).
+    internal static Vector4 Project( BodyPose body, WorldPoint origin, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight,
+        float displayScale = 1, float minPixels = 0 ) {
+        var local = body.Center - origin;
+        var clip = Vector4.Transform( new Vector4( local.X, 0, local.Y, 1 ), viewProjection );
         float pixels = body.Radius * displayScale * height / (2 * halfHeight);
         return new( (clip.X / clip.W + 1) * width * 0.5f, (1 - clip.Y / clip.W) * height * 0.5f,
             body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );

@@ -180,5 +180,5 @@ internal sealed partial class FleetSimulation : ICombatRules {
     private void Emit( WorldPoint from, WorldPoint to, int faction, bool burst, EffectStyle effect = EffectStyle.Pulse ) =>
         _effects.Add( from, to, Tick, faction, burst, effect );
 
-    internal int FillEffects( Span<BattleEffect> output ) => _effects.Fill( output, Tick );
+    internal int FillEffects( Span<BattleEffect> output, WorldPoint origin = default ) => _effects.Fill( output, Tick, origin );
 }

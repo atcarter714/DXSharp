@@ -6,7 +6,9 @@ namespace FleetBattler;
 // sites landed in pixels. Drawing writes it once a frame; input reads it to turn clicks into picks and world points.
 internal sealed class FrameView( int siteSlots ) {
     internal Size Viewport;
+    // The matrices are built around Origin, the camera's render origin (see CameraFrame).
     internal Matrix4x4 ViewProjection, InverseViewProjection;
+    internal WorldPoint Origin;
     internal float Interpolation = 1;
     internal readonly Vector4[] ScreenBodies = new Vector4[CelestialSystem.BodyCount];
     internal readonly MapSite[] ScreenSites = new MapSite[siteSlots];
@@ -14,7 +16,11 @@ internal sealed class FrameView( int siteSlots ) {
     internal NavigatorView? Navigator;
 
     // The point on the system plane under a pixel.
-    internal bool TryPick( Point pixel, out Vector2 point ) => TryPick( pixel, Viewport, InverseViewProjection, out point );
+    internal bool TryPick( Point pixel, out WorldPoint point ) {
+        bool hit = TryPick( pixel, Viewport, InverseViewProjection, out var local );
+        point = Origin + local;
+        return hit;
+    }
 
     internal int PickSite( Vector2 pixel ) {
         float best = MathF.Pow( MathF.Max( 11, Viewport.Height * 0.013f ), 2 );
@@ -42,6 +48,7 @@ internal sealed class FrameView( int siteSlots ) {
         return body;
     }
 
+    // The plane point under a pixel, relative to the origin the inverse matrix was built around.
     internal static bool TryPick( Point pixel, Size viewport, Matrix4x4 inverse, out Vector2 point ) {
         point = default;
         if ( viewport.Width <= 0 || viewport.Height <= 0 ||
