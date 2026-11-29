@@ -10,6 +10,7 @@ namespace FleetBattler;
 // 3. TallySquads, one thread: squad centres and capture-zone counts, summed in slot order.
 internal sealed partial class FleetSimulation : IMotionField {
     private readonly ShipMotionSystem _motion;
+    private readonly BodyClearance _clearance;
 
     // Links every living ship into its grid cell. Ships are pushed in reverse slot order, so each cell lists them ascending.
     private void RebuildGrid( ) {
@@ -28,6 +29,7 @@ internal sealed partial class FleetSimulation : IMotionField {
 
     private void PlanMotion( ) {
         _motion.BeginPlanning( Count );
+        _clearance.Rebuild( _bodyStore, (float)StepSeconds );
         for ( int i = 0; i < SquadCount; ++i ) {
             ref var squad = ref _squads[i];
             if ( squad.Alive == 0 ) continue;

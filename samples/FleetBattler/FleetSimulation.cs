@@ -98,7 +98,8 @@ internal sealed partial class FleetSimulation {
         BoardRadius = MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
         _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
-        _motion = new ShipMotionSystem( _ships, _grid, this, capacity, _squads.Capacity );
+        _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
+        _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity );
         CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;
@@ -160,15 +161,24 @@ internal sealed partial class FleetSimulation {
         (!Frontier || system == 0 || AstrometryUpgrade);
     internal bool Solar => Frontier && SystemIndex == 0;
     internal string BodyName( int body ) => _bodyNames[body] ?? (Solar ? SolarCatalog.Get( body ).Name : CelestialSystem.Name( SystemIndex, body ));
-    internal string BodyClassName( int body ) {
+    internal BodyClass BodyClassOf( int body ) {
+        if ( Solar ) return SolarCatalog.Get( body ).Class;
         var profile = Exoplanets.Get( SystemIndex );
-        var type = Solar ? SolarCatalog.Get( body ).Class : body switch {
+        return body switch {
             0 => BodyClass.Star, 3 => BodyClass.Moon,
             1 => SystemIndex < CelestialSystem.AuthoredCount ? BodyClass.Terrestrial : profile.InnerClass,
             2 => SystemIndex < CelestialSystem.AuthoredCount ? BodyClass.GasGiant : profile.OuterClass,
             _ => BodyClass.SmallBody
         };
-        return type switch {
+    }
+
+    // The body a body orbits: the star (0) for a planet, the planet for a moon. Off the solar chart the one moon circles
+    // the rocky world.
+    internal int BodyParent( int body ) => body == 0 ? 0 : Solar ? SolarCatalog.Get( body ).Parent : body == 3 ? 1 : 0;
+
+    internal string BodyClassName( int body ) {
+        var profile = Exoplanets.Get( SystemIndex );
+        return BodyClassOf( body ) switch {
             BodyClass.Star => SystemIndex >= CelestialSystem.AuthoredCount ? $"MAIN SEQUENCE / {profile.Temperature} K" : "PRIMARY STAR",
             BodyClass.Terrestrial => "TERRESTRIAL", BodyClass.SuperEarth => "SUPER-EARTH",
             BodyClass.IceGiant => "ICE GIANT", BodyClass.GasGiant => "GAS GIANT",

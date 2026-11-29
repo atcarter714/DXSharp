@@ -93,7 +93,11 @@ internal static class FleetQualification {
         var selected = fleet.Pick( old[0], group: false, 1 );
         Require( selected == new FleetSelection( 0, 0 ) && fleet.Pick( old[0], group: true, 1 ) == new FleetSelection( 0 ),
             "pick an individual ship or its squad" );
-        var waypoint = old[0] + new Vector2( 18, 13 );
+        // Ahead of the formation and just below the star: no ship may fly into a body, so a waypoint inside one would
+        // never be reached.
+        var waypoint = old[0] + new Vector2( 20, 3 );
+        Require( fleet.Bodies.ToArray( ).All( body => WorldPoint.Distance( waypoint, body.Center ) > BodyClearance.KeepRadius( body.Radius ) ),
+            "the solo waypoint lies in open space" );
         fleet.Move( selected, waypoint );
         var shipData = new ShipInstance[fleet.Count];
         for ( int i = 0; i < 25; ++i ) fleet.Step( );
@@ -1406,12 +1410,15 @@ internal static class FleetQualification {
         Require( Raid( threaded ) == Raid( InlineWorkScheduler.Instance ), "a frontier raid matches on the threaded scheduler" );
 
         // The integrator alone, with every motion mode mixed through the same batches: steering with crowded separation,
-        // coasts and gravity intercepts. A fixed field stands in for the solar system.
+        // coasts and gravity intercepts. A fixed field stands in for the solar system, and a drifting planet in the middle
+        // of the crowd makes every mode steer around it or be held outside it.
         static double[] Integrate( IWorkScheduler scheduler ) {
             const int ships = 3000, squads = 3;
             var store = new ShipStore( ships, refits: false );
             var grid = new SpatialGrid( ships, 120, ShipMotionSystem.AvoidRadius );
-            var motion = new ShipMotionSystem( store, grid, new FixedMotionField( ), ships, squads );
+            var bodies = new BodyStore( 2 );
+            var clearance = new BodyClearance( 2, body => body == 0 ? BodyClass.Star : BodyClass.Terrestrial, _ => 0 );
+            var motion = new ShipMotionSystem( store, grid, new FixedMotionField( ), clearance, ships, squads );
             for ( int ship = 0; ship < ships; ++ship ) {
                 store.Positions[ship] = new( (ship * 37 % 160 - 80) * .5f, (ship * 91 % 160 - 80) * .5f );
                 store.Velocities[ship] = new( ship % 7 - 3, ship % 5 - 2 );
@@ -1419,6 +1426,11 @@ internal static class FleetQualification {
                 store.Hull[ship] = (byte)(ship % 11 == 0 ? 0 : 1);
             }
             for ( int tick = 0; tick < 40; ++tick ) {
+                bodies.Poses.CopyTo( bodies.PreviousPoses, 0 );
+                bodies.Poses[0] = new( new WorldPoint( 400, 0 ), 20 );
+                bodies.Poses[1] = new( new WorldPoint( tick * .05, -4 ), 9 );
+                if ( tick == 0 ) bodies.Poses.CopyTo( bodies.PreviousPoses, 0 );
+                clearance.Rebuild( bodies, (float)FleetSimulation.StepSeconds );
                 grid.Clear( );
                 for ( int ship = ships - 1; ship >= 0; --ship )
                     if ( store.Hull[ship] > 0 ) grid.Insert( ship, store.Positions[ship] );
@@ -1437,6 +1449,10 @@ internal static class FleetQualification {
                     plan.ContactVelocity = new( 1, -1 );
                 }
                 motion.Run( scheduler );
+                float hull = BodyClearance.HullRadius( bodies.Poses[1].Radius ) - .001f;
+                for ( int ship = 0; ship < ships; ++ship )
+                    Require( store.Hull[ship] == 0 || WorldPoint.Distance( store.Positions[ship], bodies.Poses[1].Center ) >= hull,
+                        "no ship ends a tick inside a planet, whatever its motion mode" );
             }
             var state = new double[ships * 7];
             for ( int ship = 0; ship < ships; ++ship ) {
