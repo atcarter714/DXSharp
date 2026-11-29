@@ -14,20 +14,21 @@ internal sealed partial class FleetHud {
     private static readonly Vector4 Panel = HudTheme.Panel, Well = HudTheme.Well, Active = HudTheme.Active,
         Disabled = HudTheme.Disabled, Label = HudTheme.Label, White = HudTheme.White;
     private readonly HudCanvas _canvas = new( );
+    // Every panel closed, for hit tests that pass none. Never changed.
+    private static readonly HudPanels Closed = new( );
     private readonly SampledTexture2D _atlas;
 
     internal FleetHud( SampledTexture2D atlas ) => _atlas = atlas;
 
 
-    internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
-        FleetSelection selected, int width, int height, bool oreShort, ReadOnlySpan<Vector4> bodies = default,
-        int selectionCount = -1, int planet = -1, string? notice = null, Vector4? drag = null, Vector2? beacon = null,
-        ReadOnlySpan<bool> selectedShips = default, float speed = 1, bool paused = false, FleetSelection? surveyUnit = null, BodyMenu? menu = null, Vector2? yard = null, CommandTab commandTab = CommandTab.Hidden, int dispatch = 0, ReadOnlySpan<MapSite> sites = default, MapHover hover = default, int yardInspector = -1, bool buildCatalog = false, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, string? hostileAlert = null, int fleetScroll = 0, ShipDesigner? designer = null, Briefing? briefing = null, ReadOnlySpan<Vector2> kuiperLabels = default, bool shipDetails = false, int campaignTick = 0, int yardPage = 0, Vector2? pointer = null, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, float interpolation = 1, NavigatorView? navigatorView = null, float depthPerPixel = 0 ) {
-        if ( width < 350 || height < 240 ) return;
+    // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
+    internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, in FlightHudFrame frame, HudPanels panels ) {
+        var fleet = frame.Fleet;
+        if ( frame.Width < 350 || frame.Height < 240 ) return;
         _calendar = fleet.FrontierProgression;
-        _canvas.Begin( width, height );
-        _canvas.DepthPerPixel = depthPerPixel;
-        var layout = new Layout( width / _canvas.Scale, height / _canvas.Scale );
+        _canvas.Begin( frame.Width, frame.Height );
+        _canvas.DepthPerPixel = frame.DepthPerPixel;
+        var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
         var site = fleet.Contested ? "CONTESTED" : fleet.Capturing == 0 ? "CYAN CAPTURING"
@@ -41,16 +42,16 @@ internal sealed partial class FleetHud {
             if ( fleet.Frontier ) Wallet( fleet, 23, 38 );
             else _canvas.Text( text[..length], 23, 39, 1.05f, Label );
         }
-        ClockPanel( layout, campaignTick, speed, paused, "GALAXY" );
+        ClockPanel( layout, frame.CampaignTick, frame.Speed, frame.Paused, "GALAXY" );
         if ( fleet.ChartOnly ) {
-            for ( int i = 0; i < Math.Min( bodies.Length, CelestialSystem.OuterBelt ); ++i ) {
-                var body = bodies[i];
+            for ( int i = 0; i < Math.Min( frame.Bodies.Length, CelestialSystem.OuterBelt ); ++i ) {
+                var body = frame.Bodies[i];
                 MapLabel( new( body.X, body.Y + body.Z ), fleet.BodyName( i ), layout, fleet, -1 );
             }
-            ChartSummary( layout, fleet, planet );
-            DrawMinorNotices( layout, notices, noticeNow );
-            if ( briefing is { } chartBriefing ) DrawBriefing( layout, chartBriefing );
-            Submit( commands, pipeline, upload, width, height );
+            ChartSummary( layout, fleet, frame.Planet );
+            DrawMinorNotices( layout, frame.Notices, frame.NoticeNow );
+            if ( frame.Briefing is { } chartBriefing ) DrawBriefing( layout, chartBriefing );
+            Submit( commands, pipeline, upload, frame.Width, frame.Height );
             return;
         }
 
@@ -59,7 +60,7 @@ internal sealed partial class FleetHud {
         if ( fleet.Frontier ) text.TryWrite( $"{fleet.CyanCount} {fleet.PlayerFaction.Name} / {fleet.AmberCount} HOSTILE", out length );
         else text.TryWrite( $"{fleet.CyanCount} CYAN   {fleet.AmberCount} AMBER", out length );
         _canvas.FitText( text[..length], 23, 89, 139, 1.05f, Label );
-        int offset = Math.Clamp( fleetScroll, 0, layout.ScrollLimit( fleet ) );
+        int offset = Math.Clamp( panels.FleetScroll, 0, layout.ScrollLimit( fleet ) );
         int skip = offset;
         int row = 0;
         for ( int squad = 0; squad < fleet.SquadCount && row < layout.MaxRows; ++squad ) {
@@ -73,11 +74,11 @@ internal sealed partial class FleetHud {
                 text.TryWrite( $"FLEET {fleet.FleetId( squad ):D2} / {alive} HULLS", out length );
             if ( fleet.Frontier && FleetOutlinerName( fleet, squad ) is { } fleetName )
                 length = CopyStatus( fleetName, text );
-            bool active = selectionCount != 0 && selected.Squad == squad;
-            if ( !selectedShips.IsEmpty ) {
+            bool active = frame.SelectionCount != 0 && frame.Selected.Squad == squad;
+            if ( !frame.SelectedShips.IsEmpty ) {
                 for ( int member = 0; member < fleet.SquadCount; ++member )
                     if ( (member == squad || fleet.Frontier && fleet.FleetId( member ) == fleet.FleetId( squad )) &&
-                         fleet.AnySelectedInSquad( member, selectedShips ) ) { active = true; break; }
+                         fleet.AnySelectedInSquad( member, frame.SelectedShips ) ) { active = true; break; }
             }
             float rowTop = 106 + row++ * 24;
             if ( fleet.Frontier ) {
@@ -96,12 +97,12 @@ internal sealed partial class FleetHud {
 
         if ( fleet.Frontier && layout.FleetControls( fleet ) + 21 < layout.Bottom ) {
             float top = layout.FleetControls( fleet );
-            IconButton( 14, top, 76, HudIcon.Merge, "MERGE", fleet.CanMergeFleets( selectedShips ) );
-            IconButton( 95, top, 76, HudIcon.Split, "SPLIT", fleet.CanSplitFleets( selectedShips ) );
+            IconButton( 14, top, 76, HudIcon.Merge, "MERGE", fleet.CanMergeFleets( frame.SelectedShips ) );
+            IconButton( 95, top, 76, HudIcon.Split, "SPLIT", fleet.CanSplitFleets( frame.SelectedShips ) );
         }
-        if ( fleet.Frontier && selectionCount > 0 ) DrawFleetOrders( layout, fleet, selectedShips );
-        if ( fleet.Frontier && surveyUnit is { } navigator )
-            FlightCard( layout, fleet, navigator, speed );
+        if ( fleet.Frontier && frame.SelectionCount > 0 ) DrawFleetOrders( layout, fleet, frame.SelectedShips );
+        if ( fleet.Frontier && frame.SurveyUnit is { } navigator )
+            FlightCard( layout, fleet, navigator, frame.Speed );
         float right = layout.Right;
         PanelAt( right, 63, 171, 76, siteTint );
         if ( fleet.Frontier ) site = fleet.PirateControlledBody >= 0 ? "PIRATE BLOCKADE" : fleet.ExpeditionArrived ? fleet.ReceiverSecured ? "RECEIVER SECURED" : "RESTORE THE RECEIVER" : !fleet.Established ? "NO SOL PRESENCE" : fleet.Recovering ? "REBUILD THE FLEET" : fleet.ActiveRaids == 0 ? "SURVEY THE FRONTIER" : fleet.PirateControlledBody >= 0 ? "PIRATES RAIDING TRADE" : fleet.AmberCount > 0 ? "RAID IN PROGRESS" : "RAIDERS CLEARED";
@@ -115,48 +116,48 @@ internal sealed partial class FleetHud {
         _canvas.Rect( right + 9, 108, 153, 2, Well );
         if ( fraction > 0 ) _canvas.Rect( right + 9, 108, 153 * fraction, 2, siteTint );
         if ( fleet.BlockadedSites > 0 ) text.TryWrite( $"-{fleet.BlockadeOrePerCycle} ORE -{fleet.BlockadeEnergyPerCycle} EN / CYCLE", out length );
-        else if ( fleet.RaidWarningTicks > 0 ) text.TryWrite( $"INBOUND / {TimeLeft( fleet.RaidWarningTicks, speed )}", out length );
+        else if ( fleet.RaidWarningTicks > 0 ) text.TryWrite( $"INBOUND / {TimeLeft( fleet.RaidWarningTicks, frame.Speed )}", out length );
         else if ( fleet.OreRoyalty > 0 ) text.TryWrite( $"CERES COMBINE / {fleet.OreRoyalty}% ORE LEVY", out length );
         else if ( fleet.Frontier ) text.TryWrite( $"NAVAL {fleet.NavalUsed}+{fleet.NavalReserved}/{fleet.NavalCapacity}", out length );
         else text.TryWrite( $"WINGS {fleet.WingsBuilt}/{FleetSimulation.WingGoal}  AMBER {fleet.AmberCount}", out length );
         _canvas.FitText( text[..length], right + 9, 120, 153, 1.05f, fleet.BlockadedSites > 0 ? SpaceDraw.Amber : Label );
 
-        if ( fleet.Solar && bodies.Length == CelestialSystem.BodyCount ) {
-            for ( int i = CelestialSystem.FrontierBodyCount; i < bodies.Length; ++i ) {
-                var center = bodies[i];
-                var light = new Vector2( bodies[0].X - center.X, bodies[0].Y - center.Y );
+        if ( fleet.Solar && frame.Bodies.Length == CelestialSystem.BodyCount ) {
+            for ( int i = CelestialSystem.FrontierBodyCount; i < frame.Bodies.Length; ++i ) {
+                var center = frame.Bodies[i];
+                var light = new Vector2( frame.Bodies[0].X - center.X, frame.Bodies[0].Y - center.Y );
                 ref readonly var world = ref SolarCatalog.Get( i );
                 float radius = MathF.Max( center.Z, 2 ) * 2.2f;
-                float spin = SolarCatalog.SpinRadians( fleet.WorldTick, interpolation, world.RotationHours );
+                float spin = SolarCatalog.SpinRadians( fleet.WorldTick, frame.Interpolation, world.RotationHours );
                 uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
                 _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
                     new( world.Color, _canvas.DepthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1) | (world.Rings ? 1u : 0u),
                     BitConverter.SingleToUInt32Bits( MathF.Atan2( light.Y, light.X ) ), GlyphKind.Body );
             }
         }
-        // Label the most important bodies first and drop any label that would overlap one already placed,
+        // Label the most important frame.Bodies first and drop any label that would overlap one already placed,
         // so the crowded inner system at full zoom shows the planets instead of a pile of names.
-        Span<int> order = stackalloc int[bodies.Length];
+        Span<int> order = stackalloc int[frame.Bodies.Length];
         int ordered = 0;
         for ( int rank = 0; rank <= (fleet.Solar ? 4 : 0); ++rank )
             for ( int i = 0; i < order.Length; ++i )
-                if ( !fleet.Solar || LabelRank( i, planet ) == rank ) order[ordered++] = i;
+                if ( !fleet.Solar || LabelRank( i, frame.Planet ) == rank ) order[ordered++] = i;
         foreach ( int i in order ) {
-            var body = bodies[i] / _canvas.Scale;
-            if ( fleet.Solar && i != planet && SolarCatalog.Get( i ).Parent > 0 ) {
-                var parent = bodies[SolarCatalog.Get( i ).Parent] / _canvas.Scale;
+            var body = frame.Bodies[i] / _canvas.Scale;
+            if ( fleet.Solar && i != frame.Planet && SolarCatalog.Get( i ).Parent > 0 ) {
+                var parent = frame.Bodies[SolarCatalog.Get( i ).Parent] / _canvas.Scale;
                 if ( Vector2.DistanceSquared( new( parent.X, parent.Y ), new( body.X, body.Y ) ) < 42 * 42 ) continue;
             }
             var name = fleet.BodyName( i );
             float textWidth = _canvas.TextWidth( name.Length, 1 );
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             if ( x < 0 || x + textWidth > layout.Width || y < 3 || y > layout.Bottom - 12 ||
-                layout.Blocks( new( body.X, y ), fleet, planet ) ) continue;
+                layout.Blocks( new( body.X, y ), fleet, frame.Planet ) ) continue;
             var labelBox = new Vector4( x - 4, y - 3, textWidth + 8, 7 * _canvas.GlyphPitch( 1 ) / _canvas.Scale + 6 );
             bool crowded = !_canvas.PlaceLabel( labelBox );
             if ( !crowded ) {
                 _canvas.Rect( labelBox.X, labelBox.Y, labelBox.Z, labelBox.W, Panel, 1 );
-                _canvas.Text( name, x, y, 1, i == planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
+                _canvas.Text( name, x, y, 1, i == frame.Planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
             }
             if ( i > 0 ) {
                 if ( !crowded && fleet.IsPirateControlled( i ) ) _canvas.FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
@@ -169,63 +170,63 @@ internal sealed partial class FleetHud {
         if ( fleet.Solar ) {
             float nearest = 56;
             Vector2 anchor = default;
-            for ( int i = 0; i < kuiperLabels.Length; ++i ) {
-                var candidate = kuiperLabels[i] / _canvas.Scale;
+            for ( int i = 0; i < frame.KuiperLabels.Length; ++i ) {
+                var candidate = frame.KuiperLabels[i] / _canvas.Scale;
                 float distance = Vector2.DistanceSquared( candidate, new( layout.Width * 0.5f, 76 ) );
                 if ( candidate.X < 175 || candidate.X > layout.Width - 185 || candidate.Y < 60 ||
                      candidate.Y > layout.Bottom - 13 || distance >= nearest * nearest ) continue;
                 nearest = MathF.Sqrt( distance );
-                anchor = kuiperLabels[i];
+                anchor = frame.KuiperLabels[i];
             }
-            if ( anchor != default ) MapLabel( anchor, "KUIPER BELT", layout, fleet, planet );
+            if ( anchor != default ) MapLabel( anchor, "KUIPER BELT", layout, fleet, frame.Planet );
         }
 
-        if ( beacon is { } beaconPixel ) {
+        if ( frame.Beacon is { } beaconPixel ) {
             var p = beaconPixel / _canvas.Scale;
-            if ( p.X >= 30 && p.X <= layout.Width - 30 && p.Y > 16 && p.Y < layout.Bottom - 15 && !layout.Blocks( p, fleet, planet ) ) {
+            if ( p.X >= 30 && p.X <= layout.Width - 30 && p.Y > 16 && p.Y < layout.Bottom - 15 && !layout.Blocks( p, fleet, frame.Planet ) ) {
                 _canvas.Rect( p.X - 22, p.Y + 6, 44, 12, Panel, 1 );
                 _canvas.Text( "RELAY", p.X - _canvas.TextWidth( 5, 1 ) / 2, p.Y + 9, 1, siteTint );
             }
         }
 
-        if ( yard is { } yardPixel ) MapLabel( yardPixel, "YARD", layout, fleet, planet );
-        if ( planet >= 0 && layout.PlanetVisible ) {
-            if ( fleet.Frontier ) InspectPlanet( layout, fleet, planet, surveyUnit, selectedShips, speed, buildCatalog, catalogLayer );
-            else PlanetPanel( fleet, planet, right, surveyUnit );
+        if ( frame.Yard is { } yardPixel ) MapLabel( yardPixel, "YARD", layout, fleet, frame.Planet );
+        if ( frame.Planet >= 0 && layout.PlanetVisible ) {
+            if ( fleet.Frontier ) InspectPlanet( layout, fleet, frame.Planet, frame.SurveyUnit, frame.SelectedShips, frame.Speed, panels.BuildCatalog, panels.CatalogLayer );
+            else PlanetPanel( fleet, frame.Planet, right, frame.SurveyUnit );
         }
         else if ( layout.PlanetVisible ) {
             PanelAt( right, 147, 171, 91, SpaceDraw.Cyan );
             _canvas.Text( "SELECTION", right + 9, 156, 1.35f, White );
-            if ( selectionCount == 0 ) text.TryWrite( $"NO SHIPS SELECTED", out length );
-            else if ( selected.IsShip ) {
-                if ( fleet.ShipName( selected.Ship ) is { } name ) length = CopyStatus( name, text );
-                else text.TryWrite( $"SHIP {selected.Ship + 1:D2}  HULL {fleet.Hull( selected.Ship )}/{FleetSimulation.MaxHull( fleet.Role( selected.Squad ) )}", out length );
+            if ( frame.SelectionCount == 0 ) text.TryWrite( $"NO SHIPS SELECTED", out length );
+            else if ( frame.Selected.IsShip ) {
+                if ( fleet.ShipName( frame.Selected.Ship ) is { } name ) length = CopyStatus( name, text );
+                else text.TryWrite( $"SHIP {frame.Selected.Ship + 1:D2}  HULL {fleet.Hull( frame.Selected.Ship )}/{FleetSimulation.MaxHull( fleet.Role( frame.Selected.Squad ) )}", out length );
             }
-            else if ( surveyUnit is { } unit ) text.TryWrite( $"SQUAD {unit.Squad + 1:D2}  {fleet.ShipCount( unit.Squad )} SHIPS", out length );
-            else text.TryWrite( $"{(selectionCount < 0 ? fleet.ShipCount( selected.Squad ) : selectionCount)} SHIPS SELECTED", out length );
+            else if ( frame.SurveyUnit is { } unit ) text.TryWrite( $"SQUAD {unit.Squad + 1:D2}  {fleet.ShipCount( unit.Squad )} SHIPS", out length );
+            else text.TryWrite( $"{(frame.SelectionCount < 0 ? fleet.ShipCount( frame.Selected.Squad ) : frame.SelectionCount)} SHIPS SELECTED", out length );
             _canvas.Text( text[..length], right + 9, 174, 1.1f, Label );
-            if ( selectionCount > 1 && surveyUnit is null )
+            if ( frame.SelectionCount > 1 && frame.SurveyUnit is null )
                 _canvas.Text( "SELECT ONE FOR PLAN", right + 9, 192, 1, Label );
-            else if ( selectionCount != 0 ) {
-                var plan = fleet.Plan( selected );
+            else if ( frame.SelectionCount != 0 ) {
+                var plan = fleet.Plan( frame.Selected );
                 if ( plan.Body >= 0 ) text.TryWrite( $"{(plan.Order == FlightOrder.Survey ? "SURVEY" : "ORBIT")} {fleet.BodyName( plan.Body )}", out length );
                 else if ( plan.Target >= 0 ) text.TryWrite( $"ATTACK SHIP {plan.Target + 1:D2}", out length );
                 else length = CopyStatus( plan.Order == FlightOrder.Move ? "MOVING TO WAYPOINT" : fleet.Frontier ? "PARKED IN ORBIT" : "HOLDING POSITION", text );
                 _canvas.Text( text[..length], right + 9, 192, 1.05f, SpaceDraw.Cyan );
             }
-            if ( fleet.Frontier && selectionCount == 1 && selected.IsShip && FleetSimulation.IsWarship( fleet.Role( selected.Squad ) ) ) {
-                text.TryWrite( $"SHD {fleet.Shield( selected.Ship )}  ARM {fleet.Armor( selected.Ship )}", out length );
+            if ( fleet.Frontier && frame.SelectionCount == 1 && frame.Selected.IsShip && FleetSimulation.IsWarship( fleet.Role( frame.Selected.Squad ) ) ) {
+                text.TryWrite( $"SHD {fleet.Shield( frame.Selected.Ship )}  ARM {fleet.Armor( frame.Selected.Ship )}", out length );
                 _canvas.Text( text[..length], right + 9, 213, 1, Label );
             } else _canvas.Text( fleet.Frontier ? "F2 RENAME / RIGHT CLICK" : "RIGHT CLICK BODY", right + 9, 213, 1, Label );
-            if ( fleet.Frontier && selectionCount > 0 ) {
-                Button( right + 96, 151, 66, shipDetails ? "CLOSE" : "DETAILS", true );
-                if ( shipDetails ) SelectionDetails( layout, fleet, selectedShips, selected, speed );
+            if ( fleet.Frontier && frame.SelectionCount > 0 ) {
+                Button( right + 96, 151, 66, panels.ShipDetails ? "CLOSE" : "DETAILS", true );
+                if ( panels.ShipDetails ) SelectionDetails( layout, fleet, frame.SelectedShips, frame.Selected, frame.Speed );
             }
         }
 
-        if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, speed );
+        if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, frame.Speed );
 
-        if ( drag is { } box ) {
+        if ( frame.Drag is { } box ) {
             box /= _canvas.Scale;
             float w = box.Z - box.X, h = box.W - box.Y;
             _canvas.Rect( box.X, box.Y, w, 1, SpaceDraw.Cyan );
@@ -235,18 +236,18 @@ internal sealed partial class FleetHud {
         }
 
         PanelAt( 14, layout.Bottom, layout.Width - 28, 50, SpaceDraw.Cyan );
-        int routeTicks = selectionCount > 0 && fleet.Frontier && surveyUnit is not null ? fleet.RouteTicks( selected ) : 0;
-        string? flightStatus = routeTicks > 0 ? $"{PhaseName( fleet.RoutePhase( selected ) )} / ETA {TimeLeft( routeTicks, speed )}" : null;
-        string instruction = notice ?? (fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
+        int routeTicks = frame.SelectionCount > 0 && fleet.Frontier && frame.SurveyUnit is not null ? fleet.RouteTicks( frame.Selected ) : 0;
+        string? flightStatus = routeTicks > 0 ? $"{PhaseName( fleet.RoutePhase( frame.Selected ) )} / ETA {TimeLeft( routeTicks, frame.Speed )}" : null;
+        string instruction = frame.Notice ?? (fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
             : flightStatus ?? (fleet.Frontier ? fleet.Objective
             : fleet.Lost ? "DEFEAT / CYAN FLEET LOST"
             : fleet.Won ? fleet.AmberCount == 0 ? "VICTORY / AMBER DEFEATED" : "VICTORY / WING GOAL MET"
             : fleet.InBattle ? "ENGAGEMENT / RIGHT CLICK HOSTILE TO ATTACK"
-            : selectionCount != 0 && fleet.Orbiting( selected ) ? "ORBIT ORDER ACTIVE"
-            : oreShort && fleet.Ore < fleet.CurrentWingCost ? "NEED ORE TO QUEUE A WING"
+            : frame.SelectionCount != 0 && fleet.Orbiting( frame.Selected ) ? "ORBIT ORDER ACTIVE"
+            : frame.OreShort && fleet.Ore < fleet.CurrentWingCost ? "NEED ORE TO QUEUE A WING"
             : fleet.Owner == 0 ? "HOLD THE RELAY TO MINE ORE" : "CAPTURE THE RELAY OR DEFEAT AMBER"));
         float instructionScale = layout.Width < 530 ? 1 : 1.16f;
-        bool navigating = navigatorView is not null && Navigator( layout ) is not null;
+        bool navigating = frame.NavigatorView is not null && Navigator( layout ) is not null;
         float instructionRight = navigating ? Navigator( layout )!.Value.X - 8 : layout.Width - 136;
         int instructionCapacity = (int)((instructionRight - 23) / _canvas.TextWidth( 1, instructionScale ));
         _canvas.Text( instruction.AsSpan( 0, Math.Min( instruction.Length, instructionCapacity ) ), 23, layout.Bottom + 9, instructionScale,
@@ -256,23 +257,23 @@ internal sealed partial class FleetHud {
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
         Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.Solar ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
-        if ( navigating ) DrawNavigator( layout, fleet, navigatorView!.Value );
-        if ( fleet.Frontier ) CommandPanel( layout, fleet, commandTab, dispatch, speed, researchBranch );
-        if ( fleet.Frontier ) OperationsFeedback( layout, fleet, bodies, sites, hover, speed, planet );
-        if ( yardInspector >= 0 && fleet.CanOpenYard( yardInspector ) ) DrawShipyard( layout, fleet, yardInspector, speed, yardPage );
-        if ( hostileAlert is not null ) {
+        if ( navigating ) DrawNavigator( layout, fleet, frame.NavigatorView!.Value );
+        if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch );
+        if ( fleet.Frontier ) OperationsFeedback( layout, fleet, frame.Bodies, frame.Sites, frame.Hover, frame.Speed, frame.Planet );
+        if ( panels.YardInspector >= 0 && fleet.CanOpenYard( panels.YardInspector ) ) DrawShipyard( layout, fleet, panels.YardInspector, frame.Speed, panels.YardPage );
+        if ( frame.HostileAlert is not null ) {
             float alertWidth = MathF.Min( layout.Width - 28, 318 ), x = (layout.Width - alertWidth) / 2;
             float y = layout.Bottom - 56;
             PanelAt( x, y, alertWidth, 48, SpaceDraw.Amber );
             _canvas.Text( "HOSTILE CONTACT", x + 9, y + 8, 1.28f, SpaceDraw.Amber );
             int characters = (int)((alertWidth - 18) / _canvas.TextWidth( 1, 1.05f ));
-            _canvas.Text( hostileAlert.AsSpan( 0, Math.Min( hostileAlert.Length, characters ) ), x + 9, y + 29, 1.05f, White );
+            _canvas.Text( frame.HostileAlert.AsSpan( 0, Math.Min( frame.HostileAlert.Length, characters ) ), x + 9, y + 29, 1.05f, White );
         }
-        if ( menu is { } popup ) ContextPanel( layout, fleet, popup, surveyUnit, selectionCount != 0 );
-        DrawMinorNotices( layout, notices, noticeNow );
-        if ( commandTab == CommandTab.Fleet && designer is not null ) DrawDesigner( layout, fleet, designer, pointer );
-        if ( briefing is { } prompt ) DrawBriefing( layout, prompt );
-        Submit( commands, pipeline, upload, width, height );
+        if ( panels.Menu is { } popup ) ContextPanel( layout, fleet, popup, frame.SurveyUnit, frame.SelectionCount != 0 );
+        DrawMinorNotices( layout, frame.Notices, frame.NoticeNow );
+        if ( panels.CommandTab == CommandTab.Fleet && frame.Designer is not null ) DrawDesigner( layout, fleet, frame.Designer, frame.Pointer );
+        if ( frame.Briefing is { } prompt ) DrawBriefing( layout, prompt );
+        Submit( commands, pipeline, upload, frame.Width, frame.Height );
     }
 
     private static int CopyStatus( ReadOnlySpan<char> status, Span<char> destination ) {
@@ -419,15 +420,17 @@ internal sealed partial class FleetHud {
         _canvas.Rect( x + 7, y + 3, 2, 1, color );
     }
 
-    internal static HudHit Hit( Vector2 pixel, int width, int height, FleetSimulation fleet, int planet, BodyMenu? menu = null, CommandTab commandTab = CommandTab.Hidden, int yardInspector = -1,
-        bool buildCatalog = false, bool hasSelection = false, int dispatch = 0, ResearchBranch researchBranch = ResearchBranch.Industry, SiteLayer catalogLayer = SiteLayer.Orbit, int fleetScroll = 0, Briefing? briefing = null, bool shipDetails = false, int yardPage = 0, bool navigator = false ) {
+    // What a click at pixel would hit on the flight HUD drawn with the same panels.
+    internal static HudHit Hit( Vector2 pixel, int width, int height, FleetSimulation fleet, int planet, HudPanels? panels = null,
+        bool hasSelection = false, Briefing? briefing = null, bool navigator = false ) {
+        panels ??= Closed;
         if ( width < 350 || height < 240 ) return default;
         float scale = HudCanvas.ScaleFor( width, height );
         var layout = new Layout( width / scale, height / scale );
         var p = pixel / scale;
         if ( briefing is not null ) return HitBriefing( layout, p );
         if ( fleet.ChartOnly ) return HitChart( layout, p, planet );
-        if ( menu is { } popup ) {
+        if ( panels.Menu is { } popup ) {
             var area = layout.Context( popup, scale, fleet.Frontier );
             if ( Contains( p, area.X, area.Y, area.Z, area.W ) ) {
                 float row = p.Y - area.Y - 23;
@@ -445,15 +448,15 @@ internal sealed partial class FleetHud {
             return default;
         }
         if ( fleet.Frontier ) {
-            if ( yardInspector >= 0 && fleet.CanOpenYard( yardInspector ) ) {
-                var yard = HitShipyard( layout, p, fleet, yardInspector, yardPage );
+            if ( panels.YardInspector >= 0 && fleet.CanOpenYard( panels.YardInspector ) ) {
+                var yard = HitShipyard( layout, p, fleet, panels.YardInspector, panels.YardPage );
                 if ( yard.Action != HudAction.None ) return yard;
             }
-            var command = HitCommand( layout, p, fleet, commandTab, dispatch, researchBranch );
+            var command = HitCommand( layout, p, fleet, panels.CommandTab, panels.Dispatch, panels.ResearchBranch );
             if ( command.Action != HudAction.None ) return command;
         }
         if ( fleet.Frontier && planet >= 0 && layout.PlanetVisible ) {
-            var inspector = HitInspector( layout, p, planet, fleet, buildCatalog, catalogLayer );
+            var inspector = HitInspector( layout, p, planet, fleet, panels.BuildCatalog, panels.CatalogLayer );
             if ( inspector.Action != HudAction.None ) return inspector;
         }
         if ( fleet.Frontier && layout.FleetControls( fleet ) + 21 < layout.Bottom ) {
@@ -467,7 +470,7 @@ internal sealed partial class FleetHud {
         }
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
-            if ( shipDetails ) {
+            if ( panels.ShipDetails ) {
                 var panel = SelectionDetailsArea( layout );
                 if ( Contains( p, panel.X, panel.Y, panel.Z, panel.W ) ) return new( HudAction.Panel );
             }
@@ -489,7 +492,7 @@ internal sealed partial class FleetHud {
             float rowY = p.Y - 106;
             int wanted = (int)(rowY / 24);
             if ( wanted < layout.MaxRows && rowY % 24 < 21 ) {
-                wanted += Math.Clamp( fleetScroll, 0, limit );
+                wanted += Math.Clamp( panels.FleetScroll, 0, limit );
                 for ( int squad = 0; squad < fleet.SquadCount; ++squad )
                     if ( fleet.IsPlayerSquad( squad ) && (!fleet.Frontier || fleet.IsFleetLeader( squad )) && wanted-- == 0 ) return new( HudAction.Squad, squad );
             }

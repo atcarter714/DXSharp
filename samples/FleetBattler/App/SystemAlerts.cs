@@ -106,8 +106,8 @@ internal sealed class SystemAlerts {
                 _hostileAlert = FleetHud.IncidentTitle( received );
                 _hostileAlertUntil = Environment.TickCount64 + 9_000;
             }
-            _player.Dispatch = _dispatchesSeen - 1;
-            var incident = fleet.Dispatch( _player.Dispatch );
+            _player.Panels.Dispatch = _dispatchesSeen - 1;
+            var incident = fleet.Dispatch( _player.Panels.Dispatch );
             _player.Notify( FleetHud.IncidentTitle( incident ) );
             _cues.Cue( hostile ? "hostile" : incident == FrontierEvent.MerchantOffer ? "dispatch" : "order" );
         }

@@ -35,12 +35,8 @@ internal sealed class PlayerState {
 
     // System view panels.
     internal int Planet;
-    internal BodyMenu? Menu;
-    internal CommandTab CommandTab = CommandTab.Hidden;
-    internal int Dispatch, FleetScroll, YardInspector = -1, YardPage;
-    internal bool ShipDetails, BuildCatalog, OreShort;
-    internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
-    internal SiteLayer CatalogLayer = SiteLayer.Orbit;
+    internal readonly HudPanels Panels = new( );
+    internal bool OreShort;
     internal ShipDesigner Designer { get; private set; } = new( );
     internal ResearchDesk ResearchDesk { get; private set; } = new( );
 
@@ -93,7 +89,7 @@ internal sealed class PlayerState {
         GalaxyView = GalaxyView.Overview;
         RouteTarget = FleetSimulation.Proxima;
         RouteNotice = null;
-        RosterPage = YardPage = 0;
+        RosterPage = Panels.YardPage = 0;
         Enter( 0 );
         Designer.Open( Fleet, HullBlueprint.Corvette );
     }
@@ -103,7 +99,7 @@ internal sealed class PlayerState {
         Galaxy = !Galaxy;
         GalaxyRoster = Galaxy && Fleet.CyanCount > 0;
         RouteNotice = null;
-        Menu = null;
+        Panels.Menu = null;
         GalaxyToggled?.Invoke( );
     }
 
@@ -144,10 +140,10 @@ internal sealed class PlayerState {
                         "OPEN RESEARCH", "DISMISS", tech.Benefit ), () => {
                         if ( Fleet != system ) Enter( system.SystemIndex );
                         Galaxy = false;
-                        ResearchBranch = ResearchCatalog.Current.PageOf( entry.Technology );
+                        Panels.ResearchBranch = ResearchCatalog.Current.PageOf( entry.Technology );
                         ResearchDesk.Select( entry.Technology );
-                        YardInspector = -1;
-                        CommandTab = CommandTab.Research;
+                        Panels.YardInspector = -1;
+                        Panels.CommandTab = CommandTab.Research;
                     }, null) );
                     _cues.Cue( "launch" );
                     break;
@@ -287,7 +283,7 @@ internal sealed class PlayerState {
             case GalaxyAction.FusionResearch:
                 Galaxy = false;
                 SelectTab( CommandTab.Research );
-                ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
+                Panels.ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
                 ResearchDesk.Select( ResearchTopic.Fusion );
                 break;
             case GalaxyAction.Move: IssueTravel( survey: false ); break;
@@ -308,8 +304,6 @@ internal sealed class PlayerState {
     }
 
     internal void Enter( int index ) {
-        FleetScroll = 0;
-        ShipDetails = false;
         Fleet = Campaign.System( index );
         if ( Selections[index] is not { } activeSelection ) {
             Selections[index] = activeSelection = new CommandSelection( Fleet.Capacity );
@@ -319,14 +313,8 @@ internal sealed class PlayerState {
         Selection.Prune( Fleet );
         GalaxyRoster = false;
         Planet = Fleet.Established ? FleetSimulation.Homeworld : -1;
-        YardInspector = -1;
         Alerts.Reset( Fleet );
-        CatalogLayer = SiteLayer.Orbit;
-        BuildCatalog = false;
-        ResearchBranch = ResearchBranch.Industry;
-        CommandTab = CommandTab.Hidden;
-        Dispatch = Math.Max( 0, Alerts.DispatchesSeen - 1 );
-        Menu = null;
+        Panels.Reset( Math.Max( 0, Alerts.DispatchesSeen - 1 ) );
         OreShort = Galaxy = false;
         if ( !Home.Frontier ) Clock.Reset( );
         SystemEntered?.Invoke( );
@@ -346,7 +334,7 @@ internal sealed class PlayerState {
     internal void Command( CommandAction action ) {
         switch ( action ) {
             case CommandAction.Toggle:
-                SelectTab( CommandTab == CommandTab.Hidden ? CommandTab.Economy : CommandTab );
+                SelectTab( Panels.CommandTab == CommandTab.Hidden ? CommandTab.Economy : Panels.CommandTab );
                 break;
             case CommandAction.Economy: SelectTab( CommandTab.Economy ); break;
             case CommandAction.Fleet: SelectTab( CommandTab.Fleet ); break;
@@ -354,23 +342,23 @@ internal sealed class PlayerState {
             case CommandAction.Events: SelectTab( CommandTab.Events ); break;
             case CommandAction.Research: SelectTab( CommandTab.Research ); break;
             case CommandAction.CancelResearch: CancelOrder( Fleet.CancelResearch( ) ); break;
-            case CommandAction.Earlier: Dispatch = Math.Max( 0, Dispatch - 1 ); break;
-            case CommandAction.Later: Dispatch = Math.Clamp( Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
+            case CommandAction.Earlier: Panels.Dispatch = Math.Max( 0, Panels.Dispatch - 1 ); break;
+            case CommandAction.Later: Panels.Dispatch = Math.Clamp( Panels.Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
         }
     }
 
     internal void SelectTab( CommandTab tab ) {
-        YardInspector = -1;
-        CommandTab = CommandTab == tab ? CommandTab.Hidden : tab;
-        if ( CommandTab == CommandTab.Fleet ) Designer.Open( Fleet, Designer.Hull );
+        Panels.YardInspector = -1;
+        Panels.CommandTab = Panels.CommandTab == tab ? CommandTab.Hidden : tab;
+        if ( Panels.CommandTab == CommandTab.Fleet ) Designer.Open( Fleet, Designer.Hull );
     }
 
     internal void OpenYard( int body ) {
         if ( !Fleet.CanOpenYard( body ) ) return;
-        YardInspector = Planet = body;
-        YardPage = 0;
-        BuildCatalog = false;
-        CommandTab = CommandTab.Hidden;
+        Panels.YardInspector = Planet = body;
+        Panels.YardPage = 0;
+        Panels.BuildCatalog = false;
+        Panels.CommandTab = CommandTab.Hidden;
     }
 
     internal void CycleStance( ) {
@@ -415,7 +403,7 @@ internal sealed class PlayerState {
         var builder = Selection.SurveyUnit( Fleet );
         if ( Fleet.ConstructionBlock( body, facility, builder ) is { } reason ) { Notify( reason ); return; }
         if ( Fleet.BuildFacility( body, facility, builder ) ) {
-            BuildCatalog = false;
+            Panels.BuildCatalog = false;
             string crew = FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface ? "LOCAL CREW WORKING"
                 : $"{UnitName( builder!.Value )} DISPATCHED";
             Notify( $"{crew} / {FleetHud.SiteName( facility )}" );
@@ -441,12 +429,12 @@ internal sealed class PlayerState {
     internal void PlanetOrder( PlanetAction action, int body ) {
         if ( action is PlanetAction.Inspect or PlanetAction.Construction ) {
             Planet = body;
-            YardInspector = -1;
-            BuildCatalog = action == PlanetAction.Construction;
-            CatalogLayer = SiteLayer.Orbit;
+            Panels.YardInspector = -1;
+            Panels.BuildCatalog = action == PlanetAction.Construction;
+            Panels.CatalogLayer = SiteLayer.Orbit;
             return;
         }
-        if ( action == PlanetAction.Close ) { Planet = -1; YardInspector = -1; BuildCatalog = false; return; }
+        if ( action == PlanetAction.Close ) { Planet = -1; Panels.YardInspector = -1; Panels.BuildCatalog = false; return; }
         if ( Fleet.Frontier && action is PlanetAction.Research or PlanetAction.Industry or PlanetAction.Drive ) {
             SelectTab( CommandTab.Research );
             return;

@@ -197,9 +197,9 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 1_020, 358 ), 1_280, 800, fleet, 1 ) == new HudHit( HudAction.Planet, (int)PlanetAction.Mine ),
             "HUD scales its hit regions with the viewport" );
         var popup = new BodyMenu( new( 320, 200 ), 1 );
-        Require( FleetHud.Hit( new( 348, 263 ), 640, 400, fleet, 1, popup ) ==
+        Require( FleetHud.Hit( new( 348, 263 ), 640, 400, fleet, 1, new HudPanels { Menu = popup } ) ==
             new HudHit( HudAction.Context, (int)PlanetAction.Survey ) &&
-            FleetHud.Hit( new( 510, 179 ), 640, 400, fleet, 1, popup ).Action == HudAction.None,
+            FleetHud.Hit( new( 510, 179 ), 640, 400, fleet, 1, new HudPanels { Menu = popup } ).Action == HudAction.None,
             "context menu takes precedence over world and panel input" );
     }
 
@@ -529,7 +529,7 @@ internal static class FleetQualification {
             fleet.Orbit( scout, FleetSimulation.Homeworld ), "scout remains in host-relative orbit and can plot a return" );
         Require( FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt ).Action == HudAction.Panel &&
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
-            FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, buildCatalog: true ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
+            FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
             "only the separate catalog offers orbital extraction on the belt" );
 
         var flyby = new FleetSimulation( 3, 37, frontier: true );
@@ -551,8 +551,8 @@ internal static class FleetQualification {
         var scout = new FleetSelection( 0 );
         var miner = new FleetSelection( 1 );
         int originalOre = fleet.Ore, originalEnergy = fleet.Energy;
-        Require( FleetHud.Hit( new( 300, 205 ), 660, 500, fleet, home, yardInspector: home ).Action == HudAction.BuildShip &&
-            FleetHud.Hit( new( 357, 205 ), 660, 500, fleet, home, yardInspector: home ).Action == HudAction.Panel,
+        Require( FleetHud.Hit( new( 300, 205 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ).Action == HudAction.BuildShip &&
+            FleetHud.Hit( new( 357, 205 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ).Action == HudAction.Panel,
             "the shipyard design Add button and independent queue row have distinct hit regions" );
         Require( fleet.QueueShip( home, HullBlueprint.Miner ) && fleet.CancelShip( home, 0 ) &&
             fleet.YardQueue( home ).IsEmpty && fleet.Ore == originalOre && fleet.Energy == originalEnergy &&
@@ -1036,8 +1036,8 @@ internal static class FleetQualification {
             briefing: new( "TITLE", "SOURCE", "TEXT", ContentArt.Scout, "ACCEPT", "DISMISS" ) ) == new HudHit( HudAction.Briefing, 1 ),
             "briefing hit tests use the same layout as the drawn accept button" );
         var menu = new BodyMenu( new( 650, 490 ), 3 );
-        Require( FleetHud.Hit( new( 525, 450 ), 660, 500, fleet, -1, menu ) == new HudHit( HudAction.Context, (int)PlanetAction.Construction ) &&
-            FleetHud.Hit( new( 525, 474 ), 660, 500, fleet, -1, menu ) == new HudHit( HudAction.Context, (int)PlanetAction.Flyby ),
+        Require( FleetHud.Hit( new( 525, 450 ), 660, 500, fleet, -1, new HudPanels { Menu = menu } ) == new HudHit( HudAction.Context, (int)PlanetAction.Construction ) &&
+            FleetHud.Hit( new( 525, 474 ), 660, 500, fleet, -1, new HudPanels { Menu = menu } ) == new HudHit( HudAction.Context, (int)PlanetAction.Flyby ),
             "the lower-right clamped menu keeps the Build Catalog and Flyby rows actionable" );
     }
 
@@ -1656,24 +1656,24 @@ internal static class FleetQualification {
             "notices drop an immediate repeat and push older ones down" );
 
         player.SelectTab( CommandTab.Economy );
-        bool opened = player.CommandTab == CommandTab.Economy;
+        bool opened = player.Panels.CommandTab == CommandTab.Economy;
         player.SelectTab( CommandTab.Economy );
-        Require( opened && player.CommandTab == CommandTab.Hidden, "choosing the open tab again closes it" );
+        Require( opened && player.Panels.CommandTab == CommandTab.Hidden, "choosing the open tab again closes it" );
 
         int toggled = 0, entered = 0;
         player.GalaxyToggled += ( ) => ++toggled;
         player.SystemEntered += ( ) => ++entered;
-        player.Menu = new( Vector2.Zero, 3 );
+        player.Panels.Menu = new( Vector2.Zero, 3 );
         player.ToggleGalaxy( );
-        Require( player.Galaxy && player.Menu is null && toggled == 1, "opening the galaxy chart closes the body menu and tells listeners" );
-        player.CommandTab = CommandTab.Research;
-        player.YardInspector = 3;
+        Require( player.Galaxy && player.Panels.Menu is null && toggled == 1, "opening the galaxy chart closes the body menu and tells listeners" );
+        player.Panels.CommandTab = CommandTab.Research;
+        player.Panels.YardInspector = 3;
         player.Enter( 0 );
-        Require( !player.Galaxy && player.CommandTab == CommandTab.Hidden && player.YardInspector == -1 && entered == 1 &&
+        Require( !player.Galaxy && player.Panels.CommandTab == CommandTab.Hidden && player.Panels.YardInspector == -1 && entered == 1 &&
             player.Fleet == player.Campaign.System( 0 ), "entering a system closes the chart and panels and tells listeners" );
 
         player.PlanetOrder( PlanetAction.Inspect, 3 );
-        bool inspected = player.Planet == 3 && !player.BuildCatalog;
+        bool inspected = player.Planet == 3 && !player.Panels.BuildCatalog;
         player.PlanetOrder( PlanetAction.Close, 3 );
         Require( inspected && player.Planet == -1, "inspecting and closing a body opens and clears its panel" );
 

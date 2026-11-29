@@ -399,9 +399,11 @@ internal static unsafe class MeshQualification {
         Span<Vector4> bodyLabels = stackalloc Vector4[fleet.Bodies.Length];
         for ( int i = 0; i < bodyLabels.Length; ++i )
             bodyLabels[i] = CelestialSystem.Project( fleet.Bodies[i], radius, matrix, (int)width, (int)height, halfHeight );
-        new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, fleet, new( 1 ), (int)width, (int)height, false, bodyLabels,
-            selectionCount: fleet.ShipCount( 1 ), planet: 1, beacon: CommandSelection.Project( fleet.Site.ToVector2( ), matrix, new( width, height ) ),
-            surveyUnit: new FleetSelection( 1 ), menu: new BodyMenu( new( 287, 255 ), 1 ) );
+        new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, new FlightHudFrame {
+            Fleet = fleet, Selected = new( 1 ), Width = (int)width, Height = (int)height, Bodies = bodyLabels,
+            SelectionCount = fleet.ShipCount( 1 ), Planet = 1, Beacon = CommandSelection.Project( fleet.Site.ToVector2( ), matrix, new( width, height ) ),
+            SurveyUnit = new FleetSelection( 1 )
+        }, new HudPanels { Menu = new BodyMenu( new( 287, 255 ), 1 ) } );
         commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
         CopyPixels( commands, target, readback, footprint );
         commands.Close( );

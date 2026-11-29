@@ -1,0 +1,25 @@
+namespace FleetBattler;
+
+// Which HUD panels are open, which page each shows and how far the outliner is scrolled: the player's interface state.
+// Drawing (FleetHud.Record) and hit testing (FleetHud.Hit) both read it, so the two always agree on what is on screen.
+internal sealed class HudPanels {
+    internal BodyMenu? Menu;
+    internal CommandTab CommandTab = CommandTab.Hidden;
+    internal int Dispatch, FleetScroll, YardInspector = -1, YardPage;
+    internal bool ShipDetails, BuildCatalog;
+    internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
+    internal SiteLayer CatalogLayer = SiteLayer.Orbit;
+
+    // Closes everything on entering a system; dispatch is the newest report to show when the events tab opens.
+    internal void Reset( int dispatch ) {
+        FleetScroll = 0;
+        ShipDetails = false;
+        YardInspector = -1;
+        CatalogLayer = SiteLayer.Orbit;
+        BuildCatalog = false;
+        ResearchBranch = ResearchBranch.Industry;
+        CommandTab = CommandTab.Hidden;
+        Dispatch = dispatch;
+        Menu = null;
+    }
+}
