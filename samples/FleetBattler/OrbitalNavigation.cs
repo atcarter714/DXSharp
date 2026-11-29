@@ -201,7 +201,7 @@ internal sealed partial class FleetSimulation {
             float duration = (arrival - start) * (float)StepSeconds;
             var arrivalVelocity = (Berth( order, arrival + 1, out _ ) - to) / (float)StepSeconds;
             var leg = new Transfer( start, arrival, from, to, velocity * duration, arrivalVelocity * duration, default );
-            leg = leg with { Bend = AvoidBody( leg ) };
+            leg = leg with { Bend = AvoidBody( leg, host ) };
             float ratio = leg.PeakAcceleration( ) / maxAcceleration;
             if ( ratio <= 1.04f || attempt == 7 ) {
                 order.Transfer = leg;
@@ -281,9 +281,11 @@ internal sealed partial class FleetSimulation {
 
     // Steer a transfer's coast around every body it would cross. The coast is walked in short pieces against the
     // bodies' positions at the same moments, so a planet that moves into the path while the ship is on its way counts
-    // too. Bodies the route starts or ends at are left out: leaving and joining their orbits is the point of the leg.
-    // A body needs its drawn radius plus a margin of clearance, about a standard berth.
-    private Vector2 AvoidBody( Transfer leg ) {
+    // too. A body needs its drawn radius plus a margin of clearance, about a standard berth. Two bodies are left out:
+    // the one the ship is leaving, and arrivalBody, whose orbit it is joining. Leaving and joining their orbits is the
+    // point of the leg. Any other body near the end of the route, such as a planet beside a waypoint, only needs the
+    // narrower keep radius ships steer by (see BodyClearance), but the route still may not cut across it.
+    private Vector2 AvoidBody( Transfer leg, int arrivalBody ) {
         Vector2 chord = leg.To - leg.From;
         float length = chord.Length( );
         if ( length < 1 || leg.End <= leg.Start ) return default;
@@ -296,9 +298,10 @@ internal sealed partial class FleetSimulation {
         Span<BodyPose> bodies = stackalloc BodyPose[_bodyStore.Poses.Length];
         Span<bool> endpoint = stackalloc bool[_bodyStore.Poses.Length];
         EvaluateBodies( _ephemerisEpoch + leg.Start, bodies );
-        for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = WorldPoint.Distance( bodies[i].Center, leg.From ) < KeepOut( bodies[i].Radius ) * 2.5f;
+        Span<bool> departure = stackalloc bool[_bodyStore.Poses.Length];
+        for ( int i = 0; i < bodies.Length; ++i ) departure[i] = WorldPoint.Distance( bodies[i].Center, leg.From ) < KeepOut( bodies[i].Radius ) * 2.5f;
         EvaluateBodies( _ephemerisEpoch + leg.End, bodies );
-        for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] |= WorldPoint.Distance( bodies[i].Center, leg.To ) < KeepOut( bodies[i].Radius ) * 2.5f;
+        for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = WorldPoint.Distance( bodies[i].Center, leg.To ) < KeepOut( bodies[i].Radius ) * 2.5f;
         // Each row of poses is independent, so the rows go to the work scheduler as one batch job.
         for ( int k = 0; k <= Pieces; ++k ) ticks[k] = CalendarTick( _ephemerisEpoch + leg.Start + (int)(Moment( k ) * span) );
         Scheduler.Run( EphemerisRows( ticks, poses ), Pieces + 1, 8 );
@@ -312,13 +315,13 @@ internal sealed partial class FleetSimulation {
                 var position = trial.Position( Moment( k ) );
                 float shape = MathF.Max( Transfer.BendShape( Moment( k - 1 ) ), Transfer.BendShape( Moment( k ) ) );
                 for ( int i = 0; i < bodies.Length; ++i ) {
-                    if ( endpoint[i] ) continue;
+                    if ( departure[i] || i == arrivalBody && endpoint[i] ) continue;
                     // Closest approach over the piece, with the ship and the body both moving.
                     var start = poses[(k - 1) * count + i].Center - previous;
                     var motion = poses[k * count + i].Center - position - start;
                     float s = motion.LengthSquared( ) > 1e-6f ? Math.Clamp( -Vector2.Dot( start, motion ) / motion.LengthSquared( ), 0, 1 ) : 0;
                     var offset = start + motion * s;
-                    float keep = KeepOut( poses[k * count + i].Radius );
+                    float keep = endpoint[i] ? SurfaceKeep( poses[k * count + i].Radius ) : KeepOut( poses[k * count + i].Radius );
                     if ( offset.LengthSquared( ) >= keep * keep ) continue;
                     float side = Vector2.Dot( offset, normal );
                     float need = (keep - MathF.Abs( side )) / MathF.Max( shape, 0.2f );
@@ -336,6 +339,8 @@ internal sealed partial class FleetSimulation {
 
         static float Moment( int k ) => Transfer.BendStart + Transfer.BendWindow * k / Pieces;
         static float KeepOut( float radius ) => radius * 1.2f + 6;
+        // The route still may not cut through a body it leaves or joins.
+        static float SurfaceKeep( float radius ) => BodyClearance.KeepRadius( radius );
     }
 
     private WorldPoint BodyCenterAt( int host, int tick ) {

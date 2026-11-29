@@ -41,7 +41,11 @@ internal interface IMotionField {
 // Integrates every planned ship one tick. Each ship reads its own plan, its own columns and last tick's positions of its
 // neighbours, and writes only its own motion columns. That makes any split of the ships across threads give exactly the
 // same result, so the work runs on the simulation's scheduler in batches.
-internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMotionField field, int shipCapacity, int squadCapacity ) {
+//
+// Every mode keeps clear of the bodies (see BodyClearance): steering and intercepts bend their course around a body, and
+// every ship, coasting ones included, is held outside every body's surface.
+internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMotionField field, BodyClearance clearance, int shipCapacity,
+    int squadCapacity ) {
     internal const float AvoidRadius = 2.55f;
     private const float ApproachGain = 1.8f, Dt = (float)FleetSimulation.StepSeconds;
     // Ships per batch. Large enough that scheduling costs little next to the work, small enough to share among workers.
@@ -79,8 +83,11 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
     }
 
     private void Coast( int ship, in MotionPlan plan, in SquadFlight flight ) {
-        ships.Velocities[ship] = (plan.Goal - ships.Positions[ship]) / Dt;
-        ships.Positions[ship] = plan.Goal;
+        var position = plan.Goal;
+        var velocity = (position - ships.Positions[ship]) / Dt;
+        clearance.Constrain( ref position, ref velocity );
+        ships.Velocities[ship] = velocity;
+        ships.Positions[ship] = position;
         ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], plan.Aim, flight.OrbitalTurn );
         float aligned = MathF.Max( 0, Vector2.Dot( ships.Headings[ship], plan.Aim ) );
         ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], plan.Drive * aligned * aligned, 0.18f );
@@ -90,7 +97,7 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         var goal = plan.Goal;
         var error = goal - ships.Positions[ship];
         var avoid = Separation( ship );
-        var desired = error * ApproachGain + avoid;
+        var desired = clearance.Deflect( ships.Positions[ship], goal, error * ApproachGain + avoid );
         float speedSquared = desired.LengthSquared( );
         if ( speedSquared > flight.Speed * flight.Speed ) desired *= flight.Speed / MathF.Sqrt( speedSquared );
         if ( speedSquared > 0.25f ) {
@@ -102,7 +109,11 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         if ( error.LengthSquared( ) < 0.0001f && velocity.LengthSquared( ) < 0.0001f && avoid == Vector2.Zero ) {
             ships.Positions[ship] = goal;
             velocity = Vector2.Zero;
-        } else ships.Positions[ship] += velocity * Dt;
+        } else {
+            var position = ships.Positions[ship] + velocity * Dt;
+            clearance.Constrain( ref position, ref velocity );
+            ships.Positions[ship] = position;
+        }
         ships.Velocities[ship] = velocity;
         ships.Thrust[ship] = Math.Clamp( velocity.Length( ) / 20, 0, 1 );
     }
@@ -144,13 +155,13 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         var closing = distance > .05f ? displacement * (speed / distance) : Vector2.Zero;
         ships.Velocities[ship] += field.GravityAt( ships.Positions[ship] ) * Dt;
         // Two ships intercepting each other would otherwise keep matching each other's velocity and race off the chart.
-        var wanted = plan.ContactVelocity + closing;
+        var wanted = clearance.Deflect( ships.Positions[ship], plan.Goal, plan.ContactVelocity + closing );
         float wantedSpeed = wanted.Length();
         if ( wantedSpeed > cruise ) wanted *= cruise / wantedSpeed;
         var relative = wanted - ships.Velocities[ship];
         float correction = relative.Length();
         if ( correction < .03f ) {
-            ships.Positions[ship] += ships.Velocities[ship] * Dt;
+            Advance( ship );
             ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], 0, .18f );
             return;
         }
@@ -159,7 +170,14 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         float alignment = Math.Clamp( (Vector2.Dot( ships.Headings[ship], burn ) - .86f) / .14f, 0, 1 );
         float impulse = MathF.Min( correction, acceleration * Dt * alignment );
         ships.Velocities[ship] += burn * impulse;
-        ships.Positions[ship] += ships.Velocities[ship] * Dt;
+        Advance( ship );
         ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], impulse / (acceleration * Dt), .18f );
+    }
+
+    // Moves a free-flying ship by its velocity, held outside every body.
+    private void Advance( int ship ) {
+        var position = ships.Positions[ship] + ships.Velocities[ship] * Dt;
+        clearance.Constrain( ref position, ref ships.Velocities[ship] );
+        ships.Positions[ship] = position;
     }
 }

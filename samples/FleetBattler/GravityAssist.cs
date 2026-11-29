@@ -100,7 +100,7 @@ internal sealed partial class FleetSimulation {
                 var incoming = encounter.State( entry );
                 float seconds = approachTicks * (float)StepSeconds;
                 var approach = new Transfer( Tick, entry, from, incoming.Position, velocity * seconds, incoming.Velocity * seconds, default );
-                approach = approach with { Bend = AvoidBody( approach ) };
+                approach = approach with { Bend = AvoidBody( approach, body ) };
                 float ratio = approach.PeakAcceleration() / flight.Acceleration;
                 if ( ratio > 1.04f ) {
                     approachTicks = (int)MathF.Ceiling( approachTicks * MathF.Sqrt( ratio ) * 1.04f );
