@@ -29,6 +29,8 @@ internal static class FleetQualification {
         VerifyFleetRecovery( );
         VerifyOrbitalTransfers( );
         VerifyNewtonianFlight( );
+        VerifyMovingMoonAvoidance( );
+        VerifyDepartureWindow( );
         VerifyProjectCancellation( );
         VerifyMerchantChoices( );
         VerifyColoniesAndStorage( );
@@ -631,7 +633,7 @@ internal static class FleetQualification {
         Require( fleet.BeginSurvey( scout, belt ), "long-burn drive unlocks belt rendezvous" );
         int end = fleet.Tick + fleet.RouteTicks( scout );
         Span<WorldPoint> route = stackalloc WorldPoint[17];
-        Require( fleet.RoutePhase( scout ) == NavigationPhase.Burn && fleet.CopyRoute( scout, route, out var endpoint ) &&
+        Require( fleet.RoutePhase( scout ) is NavigationPhase.Burn or NavigationPhase.Window && fleet.CopyRoute( scout, route, out var endpoint ) &&
             route[0] == fleet.Center( scout ) && route[^1] == endpoint && fleet.Plan( scout ).Destination == endpoint,
             "displayed route and destination use the actual rendezvous calculation" );
         WorldPoint expected = fleet.Plan( scout ).Destination;
@@ -681,6 +683,52 @@ internal static class FleetQualification {
 
     // On the campaign a ship flies on its own engines. Between ticks its velocity changes only by gravity and by a burn
     // no stronger than its hull's acceleration, including when it slows into an orbit, and it never enters a body as drawn.
+    // On its true-scale orbit the Moon swings hundreds of units around Earth while a ship crosses to it, far more than
+    // a straight line between two checks of the route can follow. The planned route still keeps clear of the Moon at
+    // every moment of the trip, checked against an untouched copy of the campaign at the same ticks.
+    private static void VerifyMovingMoonAvoidance( ) {
+        const int Samples = 256;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var scout = new FleetSelection( 0 );
+        Require( fleet.BeginSurvey( scout, 3 ), "a scout plots a survey of the Moon" );
+        var plan = new WorldPoint[Samples + 1];
+        fleet.CopyRoute( scout, plan, out _ );
+        int trip = fleet.RouteTicks( scout ), start = fleet.Tick;
+        var reference = new FleetSimulation( 3, 37, frontier: true );
+        reference.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        float closest = float.MaxValue;
+        for ( int i = 1; i <= Samples; ++i ) {
+            while ( reference.Tick < start + (int)((long)i * trip / Samples) ) reference.Step( );
+            closest = MathF.Min( closest, (float)WorldPoint.Distance( plan[i], reference.Bodies[3].Center ) - reference.Bodies[3].Radius );
+        }
+        Require( closest > 0, $"the route to the Moon keeps clear of the Moon as it moves (closest {closest:F1} above its surface)" );
+    }
+
+    // A ship leaves its parking orbit on its own engines from any point of the orbit. Where burning straight away would
+    // carry it down through the planet, it keeps orbiting until it moves the way it means to go, then burns prograde.
+    private static void VerifyDepartureWindow( ) {
+        const int jupiter = 2, phases = 8;
+        bool waited = false, direct = false;
+        for ( int phase = 0; phase < phases; ++phase ) {
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+            var scout = new FleetSelection( 0 );
+            // Parked ships circle at eight units a second, so one lap of the berth takes its circumference over eight.
+            int lap = (int)(MathF.Tau * fleet.OrbitRadius( FleetSimulation.Homeworld, 1 ) / 8 / FleetSimulation.StepSeconds);
+            for ( int i = 0; i < phase * lap / phases; ++i ) fleet.Step( );
+            var log = new FlightLog( fleet, scout );
+            Require( fleet.Orbit( scout, jupiter ), "the scout plots a transfer to Jupiter" );
+            bool window = fleet.RoutePhase( scout ) == NavigationPhase.Window;
+            waited |= window;
+            direct |= !window;
+            log.Fly( fleet.RouteTicks( scout ) / 3 );
+            Require( log.WorstBurn <= 1.01f && log.Closest > 0,
+                $"the scout leaves Earth orbit within its drive and outside Earth (phase {phase}, burn {log.WorstBurn:F2}, closest {log.Closest:F2}, worst at {log.Worst})" );
+        }
+        Require( waited && direct, "some points of the parking orbit need a departure window and some leave at once" );
+    }
+
     private static void VerifyNewtonianFlight( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
@@ -690,11 +738,13 @@ internal static class FleetQualification {
         Require( fleet.BeginSurvey( scout, moon ), "the flight scout heads out to survey the Moon" );
         log.Fly( fleet.RouteTicks( scout ) + 120 );
         Require( fleet.SurveyWorking( moon ) && log.WorstBurn <= 1.01f && log.Closest > 0,
-            "the scout burns within its drive to reach and join its survey orbit, outside every body" );
+            $"the scout burns within its drive to reach and join its survey orbit, outside every body (burn {log.WorstBurn:F2} of its drive, " +
+            $"closest {log.Closest:F2}, surveying {fleet.SurveyWorking( moon )}, {fleet.RoutePhase( scout )}, worst at {log.Worst})" );
         Require( fleet.Orbit( scout, FleetSimulation.Homeworld ), "the scout heads back to Earth" );
         log.Fly( fleet.RouteTicks( scout ) + 120 );
         Require( fleet.RouteTicks( scout ) == 0 && log.WorstBurn <= 1.01f && log.Closest > 0,
-            "the scout leaves the Moon and slows into Earth orbit on its own engines, outside every body" );
+            $"the scout leaves the Moon and slows into Earth orbit on its own engines, outside every body (burn {log.WorstBurn:F2} of its drive, " +
+            $"closest {log.Closest:F2}, {fleet.RouteTicks( scout )} ticks left, worst at {log.Worst})" );
         const int jupiter = 2, ganymede = 22;
         Require( fleet.BodyName( jupiter ) == "JUPITER" && fleet.BodyName( ganymede ) == "GANYMEDE" && fleet.Orbit( scout, jupiter ),
             "the scout heads out to Jupiter" );
@@ -702,7 +752,8 @@ internal static class FleetQualification {
         Require( fleet.RouteTicks( scout ) == 0 && fleet.Orbit( scout, ganymede ), "the scout reaches Jupiter orbit and heads for Ganymede" );
         log.Fly( fleet.RouteTicks( scout ) + 120 );
         Require( fleet.RouteTicks( scout ) == 0 && log.WorstBurn <= 1.01f && log.Closest > 0,
-            "from Jupiter to Ganymede the scout stays outside Jupiter and burns within its drive to match the moon's orbit" );
+            $"from Jupiter to Ganymede the scout stays outside Jupiter and burns within its drive to match the moon's orbit (burn {log.WorstBurn:F2} " +
+            $"of its drive, closest {log.Closest:F2}, {fleet.RouteTicks( scout )} ticks left, worst at {log.Worst})" );
     }
 
     // Watches one ship tick by tick. The burn is what changed its velocity beyond gravity, as a share of its hull's
@@ -712,6 +763,7 @@ internal static class FleetQualification {
         private int _seen;
         internal float WorstBurn { get; private set; }
         internal float Closest { get; private set; } = float.MaxValue;
+        internal string Worst { get; private set; } = "";
 
         internal void Fly( int ticks ) {
             const float dt = (float)FleetSimulation.StepSeconds;
@@ -722,7 +774,10 @@ internal static class FleetQualification {
                 var now = fleet.Center( ship );
                 if ( ++_seen > 1 ) {
                     var burn = ((now - _last) - (_last - _before)) / (dt * dt) - gravity;
-                    WorstBurn = MathF.Max( WorstBurn, burn.Length( ) / limit );
+                    if ( burn.Length( ) / limit > WorstBurn ) {
+                        WorstBurn = burn.Length( ) / limit;
+                        Worst = $"tick {fleet.Tick} {fleet.RoutePhase( ship )} left {fleet.RouteTicks( ship )} gravity {gravity.Length( ):F4} limit {limit:F4}";
+                    }
                 }
                 _before = _last;
                 _last = now;
@@ -762,7 +817,9 @@ internal static class FleetQualification {
         fleet.Step( );
         Require( fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) < 0 && fleet.Ore == originalOre &&
             fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "reassigning a constructor refunds unfinished orbital construction" );
-        AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site" );
+        // The Moon sits sixty Earth radii out, so the constructor's trip sets how long to wait.
+        AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site",
+            fleet.RouteTicks( miner ) + 120 );
         var site = fleet.SitePosition( moon, PlanetFacility.Skimmer, 1 );
         Require( fleet.SiteWorker( moon, PlanetFacility.Skimmer ) == miner &&
             WorldPoint.Distance( site, fleet.Center( miner ) ) < 6 &&
@@ -771,7 +828,9 @@ internal static class FleetQualification {
         Require( fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "canceled extraction can be rebuilt" );
         AdvanceUntil( fleet, () => fleet.Ore >= 205, "orbital extraction funds production and research", 6800 );
         Require( fleet.BuildYard( home, new( 2 ) ) && fleet.BuildFacility( home, PlanetFacility.Solar, miner ), "build yard and solar array" );
-        AdvanceUntil( fleet, () => fleet.YardCount == 1 && fleet.EnergyIncome == 11, "the yard and additional energy income come online" );
+        // The constructor comes back from the Moon before the array goes up.
+        AdvanceUntil( fleet, () => fleet.YardCount == 1 && fleet.EnergyIncome == 11, "the yard and additional energy income come online",
+            fleet.RouteTicks( miner ) + 900 );
         Require( fleet.ExpeditionReadyInOrbit( 1 ) && fleet.ExpeditionReadyInOrbit( 2 ), "completed orbital projects release builders for expeditions" );
         Require( fleet.BuildFacility( home, PlanetFacility.Lab, new( 2 ) ), "build research lab" );
         AdvanceUntil( fleet, () => fleet.CanResearch( ResearchTopic.Industry ), "lab produces science for timed research" );
@@ -896,7 +955,7 @@ internal static class FleetQualification {
             fleet.SiteRemaining( moon, PlanetFacility.Mine ) < 0 && fleet.Colony( moon ).WorkRemaining == FleetSimulation.ColonyDuration,
             "orbital storage expands caps and settlement requires a surveyed solid body" );
         int losses = fleet.ShipsLost, retiredFleet = fleet.FleetId( squad );
-        AdvanceUntil( fleet, () => fleet.ColoniesFounded == 1, "colony ship lands after its transfer", 2000 );
+        AdvanceUntil( fleet, () => fleet.ColoniesFounded == 1, "colony ship lands after its transfer", fleet.RouteTicks( unit ) + 2000 );
         Require( !fleet.Alive( ship ) && fleet.ShipsLost == losses && !fleet.IsFleetLeader( squad ) &&
             fleet.FleetName( squad ) is null && fleet.Colony( moon ).Population == FleetSimulation.ColonyLandingPopulation &&
             fleet.SurfaceWorkLimit( moon ) == 1 && fleet.BuildFacility( moon, PlanetFacility.Mine ) &&
@@ -1253,13 +1312,31 @@ internal static class FleetQualification {
         Span<BodyPose> paced = stackalloc BodyPose[CelestialSystem.BodyCount];
         int day = sol.CalendarTick( Pacing.Ticks( 3 ) );
         SolarCatalog.Evaluate( day, 100, tactical );
-        SolarCatalog.Evaluate( day, 100, paced, table.MoonPeriodOffsetDays );
+        SolarCatalog.Evaluate( day, 100, paced, new MoonPacing( table.MoonPeriodOffsetDays, 0 ) );
         bool planetsAgree = true, moonsSlower = true;
         for ( int i = 1; i < CelestialSystem.BodyCount; ++i ) {
             if ( SolarCatalog.Get( i ).Parent == 0 ) planetsAgree &= tactical[i].Center == paced[i].Center;
             else if ( i == SolarCatalog.Europa ) moonsSlower &= tactical[i].Center != paced[i].Center;
         }
         Require( table.MoonPeriodOffsetDays > 0 && planetsAgree && moonsSlower, "the moon period offset slows satellites without moving planets" );
+
+        // Moons at their true distances keep to the speed limit around their planets, so a drive can match them; the
+        // Moon, sixty Earth radii out, is one the limit slows.
+        var paced2 = new FleetSimulation( 3, 37, frontier: true );
+        paced2.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var before = paced2.Bodies.ToArray( );
+        paced2.Step( );
+        float fastest = 0, moonSpeed = 0;
+        for ( int i = 1; i < before.Length; ++i ) {
+            int parent = SolarCatalog.Get( i ).Parent;
+            if ( parent == 0 ) continue;
+            var relative = (paced2.Bodies[i].Center - paced2.Bodies[parent].Center) - (before[i].Center - before[parent].Center);
+            float speed = relative.Length( ) / (float)FleetSimulation.StepSeconds;
+            fastest = MathF.Max( fastest, speed );
+            if ( i == 3 ) moonSpeed = speed;
+        }
+        Require( fastest <= table.MoonSpeedLimit * 1.01f && moonSpeed > table.MoonSpeedLimit * 0.9f,
+            $"moons keep to the campaign speed limit around their planets (fastest {fastest:F1}, the Moon {moonSpeed:F1}, limit {table.MoonSpeedLimit})" );
 
         Require( new GameSpan( Pacing.Ticks( 730 ), 4, true ).ToString( ) == "2.0 YEARS" &&
             new GameSpan( Pacing.Ticks( 45 ), 4, true ).ToString( ) == "45 DAYS" &&

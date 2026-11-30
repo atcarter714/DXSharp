@@ -81,6 +81,10 @@ internal sealed partial class FleetSimulation {
         // transfer to the contact's planet and becomes an attack once the contact is within reach (see FollowPursuit).
         internal int Pursuit;
         internal bool Detached, Survey, Waypoint, Rejoining, Settlement;
+        // The parking orbit a ship keeps flying while it waits for its departure window (see DepartureWindow), until
+        // the transfer starts. HoldBody is the body plus one, and zero once there is nothing to wait for.
+        internal byte HoldBody;
+        internal float HoldPhase, HoldRadius;
     }
 
     internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false ) {
@@ -163,9 +167,11 @@ internal sealed partial class FleetSimulation {
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.
     private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) =>
-        CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonOffsetDays );
+        CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
 
-    private double MoonOffsetDays => FrontierProgression ? Pacing.Table.MoonPeriodOffsetDays : 0;
+    // How the campaign calendar slows moons down: see the moon-period-offset and moon-speed-limit rows of pacing.json.
+    private MoonPacing MoonPacing => FrontierProgression
+        ? new( Pacing.Table.MoonPeriodOffsetDays, Pacing.Table.MoonSpeedLimit * Pacing.TicksPerDay * StepSeconds ) : default;
 
     // CPU batch work for this system. Inline unless the host hands in a threaded scheduler; results match either way.
     internal IWorkScheduler Scheduler { get; init; } = InlineWorkScheduler.Instance;
@@ -173,13 +179,13 @@ internal sealed partial class FleetSimulation {
     // A job that fills one row of body poses per calendar tick (see CalendarTick), rows laid end to end in poses. The
     // ephemeris is pure, so rows run on any thread and give the same poses as EvaluateBodies.
     private EphemerisRowsJob EphemerisRows( int[] calendarTicks, BodyPose[] poses ) =>
-        new( SystemIndex, BoardRadius, Frontier, MoonOffsetDays, calendarTicks, poses, _bodyStore.Poses.Length );
+        new( SystemIndex, BoardRadius, Frontier, MoonPacing, calendarTicks, poses, _bodyStore.Poses.Length );
 
-    private readonly record struct EphemerisRowsJob( int System, float Radius, bool Campaign, double MoonOffset,
+    private readonly record struct EphemerisRowsJob( int System, float Radius, bool Campaign, MoonPacing MoonPacing,
         int[] CalendarTicks, BodyPose[] Poses, int Bodies ) : IBatchJob {
         public void Execute( WorkRange range ) {
             for ( int row = range.Start; row < range.End; ++row )
-                CelestialSystem.Evaluate( System, CalendarTicks[row], Radius, Poses.AsSpan( row * Bodies, Bodies ), Campaign, MoonOffset );
+                CelestialSystem.Evaluate( System, CalendarTicks[row], Radius, Poses.AsSpan( row * Bodies, Bodies ), Campaign, MoonPacing );
         }
     }
 
@@ -604,6 +610,7 @@ internal sealed partial class FleetSimulation {
                 Append( (uint)order.Pursuit ); Append( order.Construction ); Append( order.Settlement ? 1u : 0u ); Append( (uint)order.Service ); Append( (uint)order.ServiceTicks );
                 Append( (uint)leg.Start ); Append( (uint)leg.End ); AppendPoint( leg.From ); AppendPoint( leg.To );
                 AppendVector( leg.Departure ); AppendVector( leg.Arrival ); AppendVector( leg.Bend );
+                Append( order.HoldBody ); Append( BitConverter.SingleToUInt32Bits( order.HoldPhase ) ); Append( BitConverter.SingleToUInt32Bits( order.HoldRadius ) );
             }
             Append( order.Body ); Append( order.Detached ? 1u : 0u ); Append( order.Survey ? 1u : 0u ); Append( (uint)order.Enemy );
         }

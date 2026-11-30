@@ -24,6 +24,7 @@
     { "id": "first-raid", "days": 365, "note": "Raiders never threaten Sol before this date." },
     { "id": "raid-delay-min", "days": 120, "note": "Shortest warning before a raid or between patrols." },
     { "id": "raid-delay-max", "days": 210, "note": "Longest warning before a raid or between patrols." },
-    { "id": "moon-period-offset", "days": 8, "note": "Added to every moon's orbital period on the campaign calendar so fast moons such as Phobos don't spin around their planet." }
+    { "id": "moon-period-offset", "days": 8, "note": "Added to every moon's orbital period on the campaign calendar so fast moons such as Phobos don't spin around their planet." },
+    { "id": "moon-speed-limit", "speed": 40, "note": "Fastest a moon may travel around its planet on the campaign calendar, in units per second at 1x. Moons sit at their true distances while the calendar runs a day each second, so the outer moons would otherwise race around at hundreds of units a second, faster than any drive can match to join their orbits or leave them. A moon that would go faster takes a longer period instead." }
   ]
 }

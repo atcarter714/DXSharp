@@ -45,20 +45,23 @@ internal static class SolarCatalog {
     internal const float KuiperInnerAu = 30, KuiperOuterAu = 50;
     internal const int Ceres = 11, Vesta = 12, Pluto = 13, Halley = 14, Charon = 15, Europa = 16, Titan = 17, Triton = 18;
     // Planetary a and e are rounded from the JPL J2000 approximate elements. Distances follow scale.json, true
-    // proportions by default; sizes and moon orbits stay enlarged so they read. Periods share the campaign calendar.
+    // proportions by default; sizes stay enlarged so they read, and moon orbits keep their true size in radii of their
+    // enlarged planets. Periods share the campaign calendar.
     private static readonly SolarBody[] Catalog = Load();
 
     private static SolarBody[] Load() {
         using var data = FleetContent.Read( "bodies", "bodies" );
         var bodies = new SolarBody[CelestialSystem.BodyCount];
+        var planetRadii = new float[bodies.Length];
         foreach ( var row in data.RootElement.GetProperty( "bodies" ).EnumerateArray() ) {
             int i = CatalogJson.Int( row, "index", 0, bodies.Length - 1 );
             if ( bodies[i].Name is not null ) throw new InvalidDataException( $"Duplicate body index {i}." );
             int parent = CatalogJson.Int( row, "parent", i == 0 ? -1 : 0, i - 1 );
             float au = CatalogJson.Number( row, "axisAu", 0.001f, 1000, 0 );
-            float axis = au > 0 ? Axis( au ) : CatalogJson.Number( row, "mapAxis", 0, 100, 0 ) * Scale.MoonDistance;
+            planetRadii[i] = au > 0 ? 0 : CatalogJson.Number( row, "planetRadii", 0, 1000, 0 );
+            float axis = au > 0 ? Axis( au ) : 0;
             float days = CatalogJson.Number( row, "periodDays", 0, 1_000_000, Period( au ) );
-            if ( i > 0 && (axis <= 0 || days <= 0) ) throw new InvalidDataException( $"Body {i} requires a positive axis and period." );
+            if ( i > 0 && (axis <= 0 && planetRadii[i] <= 0 || days <= 0) ) throw new InvalidDataException( $"Body {i} requires a positive axis and period." );
             var rgb = row.GetProperty( "color" ).EnumerateArray().Select( c => c.GetSingle() ).ToArray();
             if ( rgb.Length != 3 || rgb.Any( c => !float.IsFinite( c ) || c < 0 || c > 1 ) )
                 throw new InvalidDataException( $"Invalid color for body {i}." );
@@ -74,6 +77,16 @@ internal static class SolarCatalog {
                 row.TryGetProperty( "retrogradeOrbit", out var reverse ) && reverse.GetBoolean(), CatalogJson.Text( row, "id", 80 ) );
         }
         if ( bodies.Any( body => body.Name is null ) ) throw new InvalidDataException( "Missing solar body." );
+        // A moon's orbit keeps its true size in radii of its planet as the campaign draws it, so a moon system has its
+        // real shape around the enlarged planet: Io six Jupiter radii out, Callisto twenty-seven, and Phobos clear of the
+        // ships parked low over Mars. Parents come before their moons.
+        for ( int i = 1; i < bodies.Length; ++i )
+            if ( planetRadii[i] > 0 ) {
+                float parentRadius = bodies[bodies[i].Parent].Radius * CelestialSystem.CampaignBodyScale;
+                if ( planetRadii[i] * Scale.MoonDistance <= 1 + (bodies[i].Radius + 0.001f) / parentRadius )
+                    throw new InvalidDataException( $"Body {i} would orbit inside its planet." );
+                bodies[i] = bodies[i] with { Axis = planetRadii[i] * parentRadius * Scale.MoonDistance };
+            }
         return bodies;
     }
 
@@ -86,12 +99,12 @@ internal static class SolarCatalog {
         return (float)(Math.IEEERemainder( days * 24 / hours, 1 ) * Math.Tau);
     }
 
-    internal static void Evaluate( int tick, float radius, Span<BodyPose> bodies, double moonOffsetDays = 0 ) {
+    internal static void Evaluate( int tick, float radius, Span<BodyPose> bodies, MoonPacing moons = default ) {
         double days = CalendarDays( tick );
         bodies[0] = new( Vector2.Zero, Catalog[0].Radius * radius );
         for ( int i = 1; i < bodies.Length; ++i ) {
             ref readonly var body = ref Catalog[i];
-            double period = body.Parent > 0 ? body.Period + moonOffsetDays : body.Period;
+            double period = body.Parent > 0 ? moons.Period( body.Period, body.Axis * radius, body.Eccentricity ) : body.Period;
             var (x, y) = TrackOffset( i, body.Phase + days / period );
             bodies[i] = new( bodies[body.Parent].Center.Offset( (x * radius, y * radius) ), body.Radius * radius );
         }
@@ -145,4 +158,17 @@ internal static class SolarCatalog {
         return Catalog[body].Axis;
     }
     private static float Period( float au ) => (float)EarthYearDays * MathF.Pow( au, 1.5f );
+}
+
+// How the campaign calendar slows moons down. OffsetDays is added to every moon's period. SpeedLimit, in world units per
+// calendar day, is the fastest a moon may travel around its planet: a moon on a wide orbit whose period would carry it
+// faster takes a longer period instead. The limit holds at periapsis, where an eccentric orbit is fastest. Both are zero
+// off the campaign, where moons keep their catalogue periods.
+internal readonly record struct MoonPacing( double OffsetDays, double SpeedLimit ) {
+    internal double Period( double days, double axis, double eccentricity ) {
+        days += OffsetDays;
+        if ( SpeedLimit <= 0 ) return days;
+        double fastest = Math.Tau * axis * Math.Sqrt( (1 + eccentricity) / (1 - eccentricity) ) / SpeedLimit;
+        return Math.Max( days, fastest );
+    }
 }

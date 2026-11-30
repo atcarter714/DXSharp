@@ -9,7 +9,7 @@ internal sealed record PacingTable(
     int CrossingTicks, int CrossingOverheadTicks, float PreFusion, (ResearchTopic Topic, float Factor)[] Transit,
     float InSystemTransfer, int SurveyTicks, float StructureScale, int[] StructureTicks, float HullScale,
     float ResearchScale, int EconomyCycleTicks, int ColonyLandingTicks, int ColonyGrowthTicks,
-    int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks ) {
+    int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks, float MoonSpeedLimit ) {
 
     internal static PacingTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -34,7 +34,8 @@ internal sealed record PacingTable(
         return new( crossing, overhead, Scale( "pre-fusion", 10 ), transit.ToArray( ), Scale( "in-system-transfer", 100 ),
             Ticks( "survey" ), Scale( "structure-scale", 1000 ), structures, Scale( "hull-scale", 1000 ), Scale( "research-scale", 1000 ),
             Ticks( "economy-cycle" ), Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
-            Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ) );
+            Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ),
+            Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ) );
     }
 
     private static PlanetFacility Structure( string name ) =>

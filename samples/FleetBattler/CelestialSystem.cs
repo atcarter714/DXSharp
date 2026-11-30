@@ -51,18 +51,19 @@ internal static class CelestialSystem {
         _ => throw new ArgumentOutOfRangeException( nameof(body) )
     };
 
-    // moonOffsetDays lengthens every satellite period, so fast moons stay readable on the campaign calendar.
-    internal static void Evaluate( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign = false, double moonOffsetDays = 0 ) {
-        EvaluateCatalog( system, tick, radius, bodies, campaign, moonOffsetDays );
+    // moons lengthens satellite periods, so moons stay readable and reachable on the campaign calendar.
+    internal static void Evaluate( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign = false, MoonPacing moons = default ) {
+        EvaluateCatalog( system, tick, radius, bodies, campaign, moons );
         if ( !campaign ) return;
         for ( int i = 0; i < bodies.Length; ++i ) bodies[i] = bodies[i] with { Radius = bodies[i].Radius * CampaignBodyScale };
     }
 
-    private static void EvaluateCatalog( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign, double moonOffsetDays ) {
+    private static void EvaluateCatalog( int system, int tick, float radius, Span<BodyPose> bodies, bool campaign, MoonPacing moons ) {
         if ( system == 0 && bodies.Length == BodyCount ) {
-            SolarCatalog.Evaluate( tick, radius, bodies, moonOffsetDays );
+            SolarCatalog.Evaluate( tick, radius, bodies, moons );
             return;
         }
+        double moonOffsetDays = moons.OffsetDays;
         if ( system >= AuthoredCount ) {
             ref readonly var profile = ref Exoplanets.Get( system );
             var primary = new Vector2( -.18f, -.13f ) * radius;

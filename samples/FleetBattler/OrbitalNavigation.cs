@@ -3,7 +3,7 @@ using FleetBattler.Engine;
 
 namespace FleetBattler;
 
-internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist }
+internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist, Window }
 
 internal sealed partial class FleetSimulation {
     internal readonly record struct Transfer( int Start, int End, WorldPoint From, WorldPoint To, Vector2 Departure,
@@ -119,6 +119,7 @@ internal sealed partial class FleetSimulation {
         if ( order.Enemy != 0 ) return NavigationPhase.Intercept;
         var leg = order.Transfer;
         if ( leg.End == 0 ) return NavigationPhase.Parked;
+        if ( Tick < leg.Start ) return NavigationPhase.Window;
         float progress = (float)(Tick - leg.Start) / (leg.End - leg.Start);
         return leg.Phase( progress );
     }
@@ -329,7 +330,56 @@ internal sealed partial class FleetSimulation {
             }
             arrival = start + (int)MathF.Ceiling( (arrival - start) * MathF.Sqrt( ratio ) * 1.04f );
         }
+        if ( departureTick is null ) order = DepartureWindow( unit, previous, order, host, survey, waypoint, fixedBerth );
         return order;
+    }
+
+    // A ship leaving a parking orbit starts with the orbit's own velocity and burns from there toward its cruise. Leaving
+    // from the far side of the planet, that burn would carry it down through the planet; real ships wait for the point in
+    // their orbit where they already move the way they mean to go, and burn prograde. So a leg that would cross the body
+    // the ship is parked at is plotted again from that point, and the ship keeps flying its orbit until then. The wait is
+    // at most one lap of the parking orbit, and shows as a departure window.
+    private Order DepartureWindow( FleetSelection unit, Order parked, Order order, int host, bool survey, WorldPoint? waypoint, Vector2? fixedBerth ) {
+        var leg = order.Transfer;
+        if ( !Frontier || parked.Body == 0 || parked.Transfer.End != 0 || parked.Enemy != 0 || parked.Waypoint || leg.End <= leg.Start ||
+             leg.Flyby is not null ) return order;
+        int from = parked.Body - 1;
+        if ( WorldPoint.Distance( Berth( parked, Tick, out _ ), Center( unit ) ) > 1 || DepartureClear( leg, from ) ) return order;
+        float rate = OrbitRate( from, parked.Radius );
+        if ( rate <= 0 ) return order;
+        // The direction the ship has to go in the frame of the body it leaves.
+        var hostVelocity = (BodyCenterAt( from, leg.Start + 1 ) - BodyCenterAt( from, leg.Start )) / (float)StepSeconds;
+        var cruise = (leg.To - leg.From) / ((leg.End - leg.Start) * (float)StepSeconds) - hostVelocity;
+        if ( cruise.LengthSquared( ) < 1e-8f ) return order;
+        // The orbit carries a ship along its tangent (-sin, cos); it moves along the cruise at the phase a quarter turn behind.
+        float wanted = MathF.Atan2( cruise.Y, cruise.X ) - MathF.PI / 2;
+        float now = parked.Phase + Tick * rate;
+        float ahead = (wanted - now) % MathF.Tau;
+        if ( ahead < 0 ) ahead += MathF.Tau;
+        int window = Tick + Math.Max( 1, (int)MathF.Ceiling( ahead / rate ) );
+        var position = Berth( parked, window, out _ );
+        var velocity = (Berth( parked, window + 1, out _ ) - position) / (float)StepSeconds;
+        var waited = PlotTransfer( unit, host, survey, waypoint, fixedBerth, window, position, velocity );
+        waited.HoldBody = parked.Body;
+        waited.HoldPhase = parked.Phase;
+        waited.HoldRadius = parked.Radius;
+        return waited;
+    }
+
+    // Whether the first part of a leg stays outside the keep radius of the body it leaves, checked against the body's
+    // own motion. Past the first quarter the ship is far from where it started.
+    private bool DepartureClear( Transfer leg, int body ) {
+        const int Samples = 48;
+        const float Reach = 0.25f;
+        Span<BodyPose> bodies = stackalloc BodyPose[_bodyStore.Poses.Length];
+        int span = leg.End - leg.Start;
+        for ( int k = 1; k <= Samples; ++k ) {
+            int tick = leg.Start + (int)(Reach * span * k / Samples);
+            EvaluateBodies( _ephemerisEpoch + tick, bodies );
+            float keep = BodyClearance.KeepRadius( bodies[body].Radius );
+            if ( WorldPoint.DistanceSquared( leg.Position( (float)(tick - leg.Start) / span ), bodies[body].Center ) < keep * keep ) return false;
+        }
+        return true;
     }
 
     // On the true-scale solar chart, trips past scale.json's travel-sqrt-beyond grow with the square root of distance,
@@ -395,8 +445,10 @@ internal sealed partial class FleetSimulation {
         return sum / Math.Max( 1, squad.Alive );
     }
 
-    private BodyPose[]? _avoidPoses;
-    private int[]? _avoidTicks;
+    private BodyPose[]? _avoidPoses, _avoidFine;
+    private int[]? _avoidTicks, _avoidFineCount;
+    private float[]? _avoidSag;
+    private int[]? _avoidSteps;
 
     // Steer a transfer's coast around every body it would cross. The coast is walked in short pieces against the
     // bodies' positions at the same moments, so a planet that moves into the path while the ship is on its way counts
@@ -407,17 +459,27 @@ internal sealed partial class FleetSimulation {
     // by at least NearShape of its full size; nearer either end the ship is close to it by design, and the clearance
     // that every ship flies with keeps it off the surface. A body the ship starts inside the keep radius of is left out,
     // since no bend could clear it.
+    //
+    // Between two pieces a body is taken to move in a straight line. That is close for a planet, but a moon swings a
+    // long way around its planet in one piece, and on its true-scale orbit cuts well inside the straight line. However
+    // a body moves, it strays from that line by at most its acceleration times the piece's duration squared over
+    // eight, so each body gets that bound. Where a body's bound could hide a crossing, that one piece is walked again
+    // in finer steps, just enough to bring the bound under AvoidTolerance; everywhere else the coarse walk stands.
     private Vector2 AvoidBody( Transfer leg, int arrivalBody ) {
         Vector2 chord = leg.To - leg.From;
         float length = chord.Length( );
         if ( length < 1 || leg.End <= leg.Start ) return default;
         Vector2 normal = new( -chord.Y / length, chord.X / length );
-        const int Pieces = 28;
-        const float NearShape = 0.2f;
+        const int Pieces = 28, MaxSteps = 64;
+        const float NearShape = 0.2f, AvoidTolerance = 1;
         int span = leg.End - leg.Start;
         int count = _bodyStore.Poses.Length;
         var poses = _avoidPoses ??= new BodyPose[(Pieces + 1) * count];
+        var fine = _avoidFine ??= new BodyPose[Pieces * (MaxSteps + 1) * count];
+        var fineCount = _avoidFineCount ??= new int[Pieces];
         var ticks = _avoidTicks ??= new int[Pieces + 1];
+        var sag = _avoidSag ??= new float[count];
+        var steps = _avoidSteps ??= new int[count];
         Span<BodyPose> bodies = stackalloc BodyPose[_bodyStore.Poses.Length];
         Span<bool> endpoint = stackalloc bool[_bodyStore.Poses.Length];
         EvaluateBodies( _ephemerisEpoch + leg.Start, bodies );
@@ -428,11 +490,28 @@ internal sealed partial class FleetSimulation {
             departure[i] = distance < KeepOut( bodies[i].Radius ) * 2.5f;
             inside[i] = distance < SurfaceKeep( bodies[i].Radius );
         }
+        // Each body's acceleration, from three poses a few ticks apart, bounds how far it strays from a straight piece.
+        // A margin covers an eccentric orbit speeding up later in the trip.
+        const int Probe = 4;
+        Span<BodyPose> later = stackalloc BodyPose[_bodyStore.Poses.Length];
+        Span<BodyPose> last = stackalloc BodyPose[_bodyStore.Poses.Length];
+        EvaluateBodies( _ephemerisEpoch + leg.Start + Probe, later );
+        EvaluateBodies( _ephemerisEpoch + leg.Start + Probe * 2, last );
+        float pieceTicks = span * Transfer.BendWindow / Pieces;
+        int fineSteps = 1;
+        for ( int i = 0; i < count; ++i ) {
+            var second = (last[i].Center - later[i].Center) - (later[i].Center - bodies[i].Center);
+            float acceleration = second.Length( ) / (Probe * Probe) * 1.5f;
+            sag[i] = acceleration * pieceTicks * pieceTicks / 8;
+            steps[i] = Math.Clamp( (int)MathF.Ceiling( MathF.Sqrt( sag[i] / AvoidTolerance ) ), 1, Math.Min( MaxSteps, Math.Max( 1, (int)pieceTicks ) ) );
+            fineSteps = Math.Max( fineSteps, steps[i] );
+        }
         EvaluateBodies( _ephemerisEpoch + leg.End, bodies );
         for ( int i = 0; i < bodies.Length; ++i ) endpoint[i] = WorldPoint.Distance( bodies[i].Center, leg.To ) < KeepOut( bodies[i].Radius ) * 2.5f;
         // Each row of poses is independent, so the rows go to the work scheduler as one batch job.
         for ( int k = 0; k <= Pieces; ++k ) ticks[k] = CalendarTick( _ephemerisEpoch + leg.Start + (int)(Moment( k ) * span) );
         Scheduler.Run( EphemerisRows( ticks, poses ), Pieces + 1, 8 );
+        fineCount.AsSpan( ).Clear( );
         Vector2 bend = default;
         for ( int pass = 0; pass < 5; ++pass ) {
             var trial = leg with { Bend = bend };
@@ -445,13 +524,25 @@ internal sealed partial class FleetSimulation {
                 for ( int i = 0; i < bodies.Length; ++i ) {
                     bool near = endpoint[i] || departure[i];
                     if ( inside[i] || near && shape < NearShape ) continue;
-                    // Closest approach over the piece, with the ship and the body both moving.
-                    var start = poses[(k - 1) * count + i].Center - previous;
-                    var motion = poses[k * count + i].Center - position - start;
-                    float s = motion.LengthSquared( ) > 1e-6f ? Math.Clamp( -Vector2.Dot( start, motion ) / motion.LengthSquared( ), 0, 1 ) : 0;
-                    var offset = start + motion * s;
                     float keep = near ? SurfaceKeep( poses[k * count + i].Radius ) : KeepOut( poses[k * count + i].Radius );
-                    if ( offset.LengthSquared( ) >= keep * keep ) continue;
+                    var offset = Closest( previous, position, poses[(k - 1) * count + i].Center, poses[k * count + i].Center );
+                    float reach = keep + (steps[i] > 1 ? sag[i] : 0);
+                    if ( offset.LengthSquared( ) >= reach * reach ) continue;
+                    if ( steps[i] > 1 ) {
+                        // Walk this piece again in finer steps, against the body's poses at each step. Every body
+                        // refined here shares one set of rows, as fine as the fastest body needs.
+                        int n = fineSteps;
+                        var rows = FineRows( k, n );
+                        float closest = float.MaxValue;
+                        var shipFrom = previous;
+                        for ( int j = 1; j <= n; ++j ) {
+                            var shipTo = j == n ? position : trial.Position( FineMoment( k, j, n ) );
+                            var step = Closest( shipFrom, shipTo, rows[(j - 1) * count + i].Center, rows[j * count + i].Center );
+                            if ( step.LengthSquared( ) < closest ) { closest = step.LengthSquared( ); offset = step; }
+                            shipFrom = shipTo;
+                        }
+                        if ( closest >= keep * keep ) continue;
+                    }
                     float side = Vector2.Dot( offset, normal );
                     float need = (keep - MathF.Abs( side )) / MathF.Max( shape, 0.2f );
                     if ( need <= worst ) continue;
@@ -466,6 +557,25 @@ internal sealed partial class FleetSimulation {
         }
         return bend;
 
+        // Closest approach over a piece, with the ship and the body both moving in straight lines across it.
+        static Vector2 Closest( WorldPoint shipFrom, WorldPoint shipTo, WorldPoint bodyFrom, WorldPoint bodyTo ) {
+            var start = bodyFrom - shipFrom;
+            var motion = bodyTo - shipTo - start;
+            float s = motion.LengthSquared( ) > 1e-6f ? Math.Clamp( -Vector2.Dot( start, motion ) / motion.LengthSquared( ), 0, 1 ) : 0;
+            return start + motion * s;
+        }
+
+        // The poses at n even steps across piece k, ends included, evaluated once per plot and kept across passes.
+        ReadOnlySpan<BodyPose> FineRows( int k, int n ) {
+            var rows = fine.AsSpan( (k - 1) * (MaxSteps + 1) * count, (n + 1) * count );
+            if ( fineCount[k - 1] == n ) return rows;
+            for ( int j = 0; j <= n; ++j ) EvaluateBodies( _ephemerisEpoch + FineTick( k, j, n ), rows.Slice( j * count, count ) );
+            fineCount[k - 1] = n;
+            return rows;
+        }
+
+        int FineTick( int k, int j, int n ) => leg.Start + (int)(float.Lerp( Moment( k - 1 ), Moment( k ), (float)j / n ) * span);
+        float FineMoment( int k, int j, int n ) => (float)(FineTick( k, j, n ) - leg.Start) / span;
         static float Moment( int k ) => Transfer.BendStart + Transfer.BendWindow * k / Pieces;
         static float KeepOut( float radius ) => radius * 1.2f + 6;
         static float SurfaceKeep( float radius ) => BodyClearance.KeepRadius( radius );
@@ -504,6 +614,12 @@ internal sealed partial class FleetSimulation {
     private WorldPoint Navigate( ref Order order, out Vector2 tangent, out Vector2 aim ) {
         int tick = Tick + 1;
         var leg = order.Transfer;
+        if ( tick < leg.Start && order.HoldBody != 0 ) {
+            var hold = new Order { Body = order.HoldBody, Phase = order.HoldPhase, Radius = order.HoldRadius };
+            var parked = Berth( hold, tick, out tangent, evaluated: true );
+            aim = tangent;
+            return parked;
+        }
         if ( tick < leg.End ) {
             float duration = leg.End - leg.Start;
             float t = (tick - leg.Start) / duration;
