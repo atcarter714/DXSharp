@@ -156,6 +156,89 @@ internal sealed partial class FleetSimulation {
         return true;
     }
 
+    // The route as drawn. The whole leg is halved, then halved again, until each piece is close to straight: curves come
+    // out smooth at any zoom while a straight coast stays one segment. The pieces are fixed fractions of the whole leg,
+    // so the points stay put from frame to frame instead of sliding along the curve as the ship advances, which made
+    // the drawn route wobble. along receives how far along the leg points[0] sits, so the dashes can stay fixed in
+    // space too; it is how far along the leg the first segment would have to start for the second to start where it
+    // always does. Returns the number of points, the ship's own position first, or 0 when there is no route.
+    internal int SampleRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, out float along,
+        float interpolation = 1 ) {
+        var order = EffectiveOrder( unit );
+        var leg = order.Transfer;
+        destination = leg.To;
+        along = 0;
+        if ( points.Length < 2 ) return 0;
+        var origin = VisualCenter( unit, interpolation );
+        int target = order.Enemy - 1;
+        if ( Alive( target ) ) {
+            float standOff = IsPlayerSquad( unit.Squad ) && WeaponUpgrade ? 12 : 10;
+            destination = InterceptPoint( origin, unit.IsShip ? _ships.Velocities[unit.Ship] : SquadVelocity( unit.Squad ),
+                VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff );
+            points[0] = origin;
+            points[1] = destination;
+            return 2;
+        }
+        if ( leg.End <= Tick ) return 0;
+        float start = Math.Clamp( (Tick - 1 + interpolation - leg.Start) / (leg.End - leg.Start), 0, 1 );
+        for ( float tolerance = RouteTolerance; ; tolerance *= 2 ) {
+            int count = SubdivideRoute( leg, start, origin, points, tolerance, out along );
+            if ( count > 0 ) return count;
+        }
+    }
+
+    // How far a piece's midpoint may sit off its chord, as a share of the chord: about a degree of turn per point.
+    private const float RouteTolerance = 0.002f;
+    // Offsets below this are lost in the single-precision arithmetic of a leg's shape and never show on screen.
+    private const float RouteFloor = 0.02f;
+    private const int RouteMinDepth = 4, RouteMaxDepth = 10;
+    // The most segments SampleRoute can produce: every piece halved down to RouteMaxDepth.
+    internal const int RouteResolution = 1 << RouteMaxDepth;
+
+    // Walks the halved pieces of the leg in order and keeps the endpoints of those past start. Returns 0 when they do not
+    // fit in points, so the caller can try again with a looser tolerance.
+    private static int SubdivideRoute( in Transfer leg, float start, WorldPoint origin, Span<WorldPoint> points, float tolerance,
+        out float along ) {
+        Span<(float T, WorldPoint Point, int Depth)> stack = stackalloc (float, WorldPoint, int)[RouteMaxDepth + 2];
+        float from = 0;
+        var fromPoint = leg.Position( 0 );
+        float travelled = 0;
+        along = 0;
+        int count = 0, top = 0;
+        stack[top++] = (1, leg.Position( 1 ), 0);
+        while ( top > 0 ) {
+            var (to, toPoint, depth) = stack[top - 1];
+            // Pieces behind the ship are split the same way, so the distance along the leg stays the same every frame.
+            if ( depth < RouteMaxDepth ) {
+                float middle = (from + to) * 0.5f;
+                var middlePoint = leg.Position( middle );
+                float chord = WorldPoint.Distance( fromPoint, toPoint );
+                float offset = Vector2.Distance( middlePoint - fromPoint, (toPoint - fromPoint) * 0.5f );
+                if ( depth < RouteMinDepth || offset > tolerance * chord + RouteFloor ) {
+                    stack[top - 1] = (to, toPoint, depth + 1);
+                    stack[top++] = (middle, middlePoint, depth + 1);
+                    continue;
+                }
+            }
+            --top;
+            float piece = WorldPoint.Distance( fromPoint, toPoint );
+            if ( to > start ) {
+                if ( count == 0 ) {
+                    // Counted back from this piece's end, so every point after the ship keeps the same distance along
+                    // the leg from frame to frame.
+                    along = travelled + piece - WorldPoint.Distance( origin, toPoint );
+                    points[count++] = origin;
+                }
+                if ( count == points.Length ) return 0;
+                points[count++] = toPoint;
+            }
+            travelled += piece;
+            from = to;
+            fromPoint = toPoint;
+        }
+        return count;
+    }
+
     private void Park( int squadIndex, int host, int tick = -1 ) {
         if ( tick < 0 ) tick = Tick;
         ref var squad = ref _squads[squadIndex];

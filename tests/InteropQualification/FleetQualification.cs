@@ -36,6 +36,7 @@ internal static class FleetQualification {
         VerifyLongChase( );
         VerifyHeldOrbit( );
         VerifySoloRejoin( );
+        VerifyRouteSampling( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -640,7 +641,7 @@ internal static class FleetQualification {
         fleet.FillInstances( visual, scout );
         Vector2 previousHeading = visual[0].Heading;
         int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, default, 1 );
-        Require( initialSegments == BattleDraw.RouteCapacity && preview[initialSegments - 1].Segment.X == (float)expected.X &&
+        Require( initialSegments > 3 && preview[initialSegments - 1].Segment.X == (float)expected.X &&
             preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == (float)originalBelt.X,
             "rendered route distinguishes the moving host from the predicted rendezvous" );
         for ( ; fleet.Tick < end; fleet.Step( ) ) {
@@ -1032,6 +1033,51 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // The drawn route to Jupiter is smooth and holds still. It used to be 48 points spread over whatever was left of the
+    // leg, re-spread every frame: corners of up to 7 degrees, points sliding along the curve as the ship advanced, and
+    // dashes counted from the ship so they crawled with it.
+    private static void VerifyRouteSampling( ) {
+        const int jupiter = 2;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        var unit = new FleetSelection( fleet.SquadronOf( ship ) );
+        Require( fleet.Orbit( unit, jupiter ), "the constructor is sent to Jupiter" );
+        int trip = fleet.RouteTicks( unit );
+        var points = new WorldPoint[FleetSimulation.RouteResolution + 1];
+        var previous = new Dictionary<WorldPoint, float>( );
+        float sharpest = 0, slip = 0;
+        int frames = 0, moved = 0;
+        for ( int tick = 0; tick < trip - 1; ++tick, fleet.Step( ) ) {
+            for ( int frame = 1; frame <= 2; ++frame ) {
+                int count = fleet.SampleRoute( unit, points, out var destination, out float along, frame / 2f );
+                if ( count < 3 ) continue;
+                Require( points[count - 1] == destination, "the drawn route ends at the plotted rendezvous" );
+                var current = new Dictionary<WorldPoint, float>( );
+                along += WorldPoint.Distance( points[0], points[1] );
+                for ( int i = 1; i < count; ++i ) {
+                    if ( i > 1 ) along += WorldPoint.Distance( points[i - 1], points[i] );
+                    current[points[i]] = along;
+                    if ( frames > 0 ) {
+                        if ( previous.TryGetValue( points[i], out float before ) ) slip = MathF.Max( slip, MathF.Abs( before - along ) );
+                        else ++moved;
+                    }
+                    if ( i + 1 < count ) {
+                        var incoming = Vector2.Normalize( points[i] - points[i - 1] );
+                        var outgoing = Vector2.Normalize( points[i + 1] - points[i] );
+                        if ( i > 1 ) sharpest = MathF.Max( sharpest, MathF.Acos( Math.Clamp( Vector2.Dot( incoming, outgoing ), -1, 1 ) ) );
+                    }
+                }
+                previous = current;
+                ++frames;
+            }
+        }
+        Require( frames > trip && sharpest < 2 * MathF.PI / 180 && moved == 0 && slip < 0.01f,
+            $"the drawn route bends under 2 degrees per point ({sharpest * 180 / MathF.PI:F2}), its points stay put ({moved} moved) " +
+            $"and its dashes stay fixed in space ({slip:F4} drift)" );
     }
 
     // A constructor given an order of its own, then sent on as its one-ship squad, flies the squad's transfer. It used to
