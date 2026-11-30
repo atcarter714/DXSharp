@@ -169,6 +169,18 @@ internal sealed partial class FleetSimulation {
     private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) =>
         CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
 
+    // How far a body has turned on its axis, in radians, drawn interpolation of the way from the last tick to this one.
+    // A Sol moon that keeps one face to its planet turns with its orbit on the campaign calendar, as its pose does.
+    // Everything else turns once per rotationHours of world time (fallbackHours outside Sol), which keeps fast spinners
+    // such as Jupiter from strobing at high game speed.
+    internal float BodySpin( int body, float interpolation, float fallbackHours ) {
+        if ( !Solar ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
+        ref readonly var catalog = ref SolarCatalog.Get( body );
+        if ( !catalog.Synchronous ) return SolarCatalog.SpinRadians( WorldTick, interpolation, catalog.RotationHours );
+        double calendar = double.Lerp( CalendarTick( WorldTick - 1 ), CalendarTick( WorldTick ), interpolation );
+        return SolarCatalog.LockedSpin( body, calendar, BoardRadius, MoonPacing );
+    }
+
     // How the campaign calendar slows moons down: see the moon-period-offset and moon-speed-limit rows of pacing.json.
     private MoonPacing MoonPacing => FrontierProgression
         ? new( Pacing.Table.MoonPeriodOffsetDays, Pacing.Table.MoonSpeedLimit * Pacing.TicksPerDay * StepSeconds ) : default;

@@ -22,6 +22,7 @@ internal static class FleetQualification {
         VerifySurveyOrders( );
         VerifyOrbitalSurveys( );
         VerifyPlanetSurfaces( );
+        VerifyBodyAxes( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -315,6 +316,75 @@ internal static class FleetQualification {
             try { action( ); } catch ( InvalidDataException ) { return true; }
             return false;
         }
+    }
+
+    // Bodies are solid spheres with real axes: each pole leans by its body's tilt, each frame is a proper rotation, and a
+    // moon that keeps one face to its planet does so as it moves.
+    private static void VerifyBodyAxes( ) {
+        static float Tilt( Vector3 pole ) => MathF.Acos( Math.Clamp( Vector3.Dot( pole, BodyAxes.North ), -1, 1 ) ) * 180 / MathF.PI;
+        for ( int i = 0; i < CelestialSystem.BodyCount; ++i ) {
+            var pole = SolarCatalog.Get( i ).Pole;
+            Require( MathF.Abs( pole.Length( ) - 1 ) < 1e-4f && MathF.Abs( Tilt( pole ) - SolarCatalog.Get( i ).AxialTilt * 180 / MathF.PI ) < .01f,
+                $"body {i}'s pole is a unit vector at its axial tilt" );
+        }
+        const int earth = 1, moon = 3, venus = 6, mars = 7, saturn = 8, uranus = 9, phobos = 19, hyperion = 29;
+        Require( MathF.Abs( Tilt( SolarCatalog.Get( earth ).Pole ) - 23.44f ) < .05f && MathF.Abs( Tilt( SolarCatalog.Get( saturn ).Pole ) - 26.73f ) < .05f &&
+            Tilt( SolarCatalog.Get( uranus ).Pole ) > 80 && Tilt( SolarCatalog.Get( venus ).Pole ) < 3 && SolarCatalog.Get( venus ).RotationHours < 0,
+            "Earth, Saturn, Uranus and Venus lean as they really do" );
+        // Earth's pole leans toward ecliptic longitude 90 degrees: along +z, the way the planets move from +x.
+        var lean = SolarCatalog.Get( earth ).Pole - BodyAxes.North * Vector3.Dot( SolarCatalog.Get( earth ).Pole, BodyAxes.North );
+        Require( lean.Z > .39f && MathF.Abs( lean.X ) < 1e-3f, "Earth's pole leans toward its solstice longitude" );
+
+        // Every frame is a right-handed rotation with the pole as its y axis, and a body-fixed point turns east with spin.
+        foreach ( int body in new[] { earth, moon, saturn, uranus, SolarCatalog.Pluto } )
+            for ( float spin = -3; spin <= 3; spin += .7f ) {
+                var pole = SolarCatalog.Get( body ).Pole;
+                var (x, y, z) = BodyAxes.Frame( pole, spin );
+                var (_, _, later) = BodyAxes.Frame( pole, spin + .01f );
+                Require( MathF.Abs( x.Length( ) - 1 ) < 1e-4f && MathF.Abs( z.Length( ) - 1 ) < 1e-4f && y == pole &&
+                    MathF.Abs( Vector3.Dot( x, y ) ) < 1e-4f && MathF.Abs( Vector3.Dot( y, z ) ) < 1e-4f && MathF.Abs( Vector3.Dot( x, z ) ) < 1e-4f &&
+                    Vector3.Distance( Vector3.Cross( x, y ), z ) < 1e-4f && Vector3.Dot( later - z, x ) > 0,
+                    $"body {body}'s frame at spin {spin:F1} is a rotation that turns east" );
+            }
+
+        // Locked moons: the Moon, Phobos, Charon and Triton (which orbits backward) turn once per orbit; Earth and
+        // tumbling Hyperion don't.
+        Require( SolarCatalog.Get( moon ).Synchronous && SolarCatalog.Get( phobos ).Synchronous && SolarCatalog.Get( SolarCatalog.Charon ).Synchronous &&
+            SolarCatalog.Get( SolarCatalog.Triton ).Synchronous && SolarCatalog.Get( SolarCatalog.Titan ).Synchronous &&
+            !SolarCatalog.Get( earth ).Synchronous && !SolarCatalog.Get( mars ).Synchronous && !SolarCatalog.Get( hyperion ).Synchronous,
+            "moons that keep one face to their planet are recognised" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        Require( fleet.Solar, "the campaign opens in Sol" );
+        float worst = 1;
+        for ( int check = 0; check < 9; ++check ) {
+            foreach ( int body in new[] { moon, phobos, SolarCatalog.Charon, SolarCatalog.Triton } ) {
+                int parent = SolarCatalog.Get( body ).Parent;
+                var toPlanet = fleet.VisualBody( parent, 1 ).Center - fleet.VisualBody( body, 1 ).Center;
+                var facing = Vector3.Normalize( new Vector3( (float)toPlanet.X, 0, (float)toPlanet.Y ) );
+                var (_, _, longitudeZero) = BodyAxes.Frame( SolarCatalog.Get( body ).Pole, fleet.BodySpin( body, 1, 0 ) );
+                worst = MathF.Min( worst, Vector3.Dot( longitudeZero, facing ) );
+            }
+            for ( int step = 0; step < 277; ++step ) fleet.Step( );
+        }
+        // The Moon's eccentric orbit lets it librate about six degrees, as the real Moon does.
+        Require( worst > MathF.Cos( 9 * MathF.PI / 180 ), $"locked moons keep their near side toward their planet (worst {MathF.Acos( worst ) * 180 / MathF.PI:F1} degrees off)" );
+
+        // Archetypes lean by their own tilt and the shader table is well formed; a Sol body's tilt lives in bodies.json.
+        var surfaces = SurfaceCatalog.Current;
+        Require( MathF.Abs( surfaces[SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.RingedGasGiant )].AxialTilt * 180 / MathF.PI - 27 ) < .01f,
+            "a ringed giant archetype leans by its row's tilt" );
+        string table = BodyAxes.Hlsl( surfaces );
+        Require( table.Split( "float4(" ).Length - 1 == SurfaceCatalog.SlotCount && table.Contains( $"SurfacePoles[{SurfaceCatalog.SlotCount}]" ) &&
+            !table.Contains( ",\n};" ) && !table.Contains( "NaN" ) && !table.Contains( "E+" ) && !table.Contains( "E-" ), "the generated pole table is well formed" );
+        string archetypes = string.Join( ",", Enum.GetValues<SurfaceArchetype>( ).Select( archetype =>
+            $$"""{"id":"{{SurfaceCatalog.ArchetypeId( archetype )}}","pattern":"Cratered","low":[0,0,0],"high":[1,1,1]}""" ) );
+        bool rejected = false;
+        try {
+            using var document = JsonDocument.Parse( $$$"""{"surfaces":[{{{archetypes}}},{"id":"mars","pattern":"Desert","low":[0,0,0],"high":[1,1,1],"axialTilt":25}]}""" );
+            SurfaceCatalog.Parse( document.RootElement, id => id == "mars" ? 7 : -1 );
+        } catch ( InvalidDataException ) { rejected = true; }
+        Require( rejected, "surfaces.json refuses an axial tilt on a Sol body's row" );
     }
 
     private static void VerifyOrbitalSurveys( ) {

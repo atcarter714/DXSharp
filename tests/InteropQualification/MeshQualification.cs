@@ -399,7 +399,7 @@ internal static unsafe class MeshQualification {
         using var effectData = device.CreateBuffer( FleetSimulation.EffectCapacity * BattleDraw.EffectStride, BufferMemory.Upload );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var moon = device.CreateSampledTexture2D( commands, 2, 1, [180, 170, 155, 255, 135, 140, 160, 255], srgb: true );
-        using var hudRoot = device.CreateTextureRootSignature( 4, linearWrap: true );
+        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: true );
         using var atlas = FleetHud.LoadAtlas( device, commands );
         using var fleetPipeline = FleetDraw.CreatePipeline( device, fleetRoot, compiler, depthEnabled: true );
         using var skyPipeline = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );

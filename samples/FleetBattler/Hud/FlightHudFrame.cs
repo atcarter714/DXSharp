@@ -27,6 +27,8 @@ internal ref struct FlightHudFrame {
     internal Vector4? Drag;
     // Depth change per pixel of sphere bulge for planet sprites; zero draws them flat.
     internal float DepthPerPixel;
+    // The camera's axes in world space, for planet sprites' tilt and rings.
+    internal ViewAxes View;
     // How far between simulation ticks this frame falls, for planet spin.
     internal float Interpolation = 1;
 

@@ -28,6 +28,7 @@ internal sealed partial class FleetHud {
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
         _canvas.DepthPerPixel = frame.DepthPerPixel;
+        _canvas.View = frame.View;
         var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
@@ -129,7 +130,7 @@ internal sealed partial class FleetHud {
                 var center = frame.Bodies[i];
                 ref readonly var world = ref SolarCatalog.Get( i );
                 float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
-                float spin = SolarCatalog.SpinRadians( fleet.WorldTick, frame.Interpolation, world.RotationHours );
+                float spin = fleet.BodySpin( i, frame.Interpolation, world.RotationHours );
                 uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
                 // Light and shadow in the sprite's frame: screen x, screen y down, and depth toward the eye in pixels.
                 var toStar = new Vector3( star.X - center.X, star.Y - center.Y, 0 );
