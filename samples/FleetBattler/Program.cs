@@ -112,7 +112,7 @@ internal static class Program {
         using var audio = new FleetAudio( settings.Muted );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var space = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
-        using var hudRoot = device.CreateTextureRootSignature( 4, linearWrap: true );
+        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: true );
         using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
         ulong instanceBytes = (ulong)SystemView.InstanceSlots( fleet.Capacity ) * FleetDraw.InstanceStride;
         using var first = device.CreateBuffer( instanceBytes, BufferMemory.Upload );

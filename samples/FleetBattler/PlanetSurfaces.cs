@@ -35,9 +35,11 @@ internal readonly record struct SurfaceRings( float Opacity, float Inner, float 
 // - Relief: how rough the ground looks; Craters: how cratered; Clouds: cloud cover; Caps: polar ice reach.
 // - Bands: for giants, how many and how sharp the bands are; Storm: an oval's latitude, longitude and size.
 // - Lights: how bright city lights glow on the night side.
+// - AxialTilt: for an archetype, how far its worlds' poles lean, in radians (see BodyAxes). Sol bodies take theirs
+//   from bodies.json.
 internal readonly record struct SurfaceStyle( SurfacePattern Pattern, Vector3 Low, Vector3 High, Vector3 Accent,
     Vector3 Haze, float HazeStrength, float Relief, float Craters, float Clouds, float Caps, float Bands, float Seed,
-    Vector3 Storm, float Lights, SurfaceRings Rings ) {
+    Vector3 Storm, float Lights, SurfaceRings Rings, float AxialTilt = 0 ) {
 
     // The style's eight float4 rows in the layout ShadeSurface reads from SurfaceTable.
     internal void Pack( Span<Vector4> rows ) {
@@ -178,6 +180,8 @@ internal sealed class SurfaceCatalog {
             }
             int body = bodyIndex( id );
             if ( body < 0 ) throw new InvalidDataException( $"surfaces.json row '{id}' names no archetype and no Sol body." );
+            if ( row.TryGetProperty( "axialTilt", out _ ) )
+                throw new InvalidDataException( $"surfaces.json row '{id}' is a Sol body, which takes its axial tilt from bodies.json." );
             if ( body == 0 ) throw new InvalidDataException( "surfaces.json cannot restyle the Sun; its surface is drawn as a star." );
             if ( bodies[body] is not null ) throw new InvalidDataException( $"surfaces.json repeats '{id}'." );
             bodies[body] = style;
@@ -219,7 +223,7 @@ internal sealed class SurfaceCatalog {
             CatalogJson.Number( row, "relief", 0, 1, .5f ), CatalogJson.Number( row, "craters", 0, 1, 0 ),
             CatalogJson.Number( row, "clouds", 0, 1, 0 ), CatalogJson.Number( row, "caps", 0, 1, 0 ),
             CatalogJson.Number( row, "bands", 0, 1, .5f ), CatalogJson.Number( row, "seed", 0, 100, 0 ),
-            storm, CatalogJson.Number( row, "lights", 0, 1, 0 ), rings );
+            storm, CatalogJson.Number( row, "lights", 0, 1, 0 ), rings, CatalogJson.Number( row, "axialTilt", 0, 180, 0 ) * (MathF.PI / 180) );
     }
 
     private static Vector3 Color( JsonElement row, string key, string id, Vector3? fallback = null ) {

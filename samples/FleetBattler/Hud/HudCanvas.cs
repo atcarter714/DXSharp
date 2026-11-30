@@ -44,6 +44,8 @@ internal sealed class HudCanvas {
     internal uint Overlay { get; set; }
     // Depth change per screen pixel of sphere bulge, so body sprites sit among the ships; zero draws them as flat HUD art.
     internal float DepthPerPixel { get; set; }
+    // The camera's axes, so planet sprites lean with their real axes; default for canvases with no camera.
+    internal ViewAxes View { get; set; }
 
     internal ReadOnlySpan<HudGlyph> Glyphs => _glyphs.AsSpan( 0, _count );
 
@@ -53,6 +55,7 @@ internal sealed class HudCanvas {
         _labelCount = 0;
         Overlay = 0;
         DepthPerPixel = 0;
+        View = default;
         Scale = ScaleFor( width, height );
     }
 

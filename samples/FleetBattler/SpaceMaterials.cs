@@ -4,10 +4,11 @@ namespace FleetBattler;
 // Sun's disc and flare. Both the system backdrop (SpaceDraw) and the HUD's planet sprites (HudRenderer) include it, so
 // every planet, wherever it is drawn, is painted by the same code from the same table.
 //
-// Directions are body-local and view-aligned: x to the right, y up (north), z toward the viewer.
+// Directions are in the view's frame: x to the right, y up, z toward the viewer. BodyFrame turns them into a body's own
+// frame (y through its north pole), so a surface turns with the body and leans with its axis wherever the camera is.
 internal static class SpaceMaterials {
-    // The shader source for this catalog: its style table first, then the functions that read it.
-    internal static string Hlsl( SurfaceCatalog catalog ) => Noise + catalog.Hlsl( ) + Surfaces + Stellar;
+    // The shader source for this catalog: its style and pole tables first, then the functions that read them.
+    internal static string Hlsl( SurfaceCatalog catalog ) => Noise + catalog.Hlsl( ) + BodyAxes.Hlsl( catalog ) + Surfaces + Stellar;
 
     private const string Noise = """
         float Hash(float2 p) {
@@ -135,12 +136,41 @@ internal static class SpaceMaterials {
             return lerp(1, shade, saturate(radius * radius / (spread * spread)));
         }
 
+        // A body's own axes in the view's frame, as the rows of the matrix that turns a view direction into the body's
+        // frame: x and z on its equator (longitude 0 along z, east along x), y through its north pole. The pole comes
+        // from SurfacePoles; an archetype's lean turns by the generated system's seed. spin turns the body about its pole.
+        // right, up and toward are the camera's axes in world space. BodyAxes.Frame is the same construction on the CPU.
+        float3x3 BodyFrame(uint slot, float spin, float seed, float3 right, float3 up, float3 toward) {
+            float4 entry = SurfacePoles[min(slot, 63u)];
+            float3 pole = entry.xyz;
+            if (entry.w > 0) {
+                float lean = seed * 6.2831853;
+                float cl = cos(lean), sl = sin(lean);
+                pole = float3(pole.x*cl - pole.z*sl, pole.y, pole.x*sl + pole.z*cl);
+            }
+            float3 helper = abs(pole.z) < .9 ? float3(0,0,1) : float3(1,0,0);
+            float3 x0 = normalize(cross(helper, pole));
+            float3 z0 = cross(x0, pole);
+            float c = cos(spin), s = sin(spin);
+            float3x3 world = float3x3(x0*c - z0*s, pole, z0*c + x0*s);
+            return mul(world, transpose(float3x3(right, up, toward)));
+        }
+
+        // Where the view's ray through p crosses a body's equatorial plane, the plane its rings lie in. p is in body radii
+        // across the screen (x right, y up); pole is the body's north pole in the view's frame (BodyFrame's middle row).
+        // The result's length is the distance from the center in body radii and its z how far the point sits toward the
+        // eye. Rings seen exactly edge-on keep a sliver of width, as their real thickness would give them.
+        float3 RingPoint(float2 p, float3 pole) {
+            float towardEye = abs(pole.z) < .02 ? (pole.z < 0 ? -.02 : .02) : pole.z;
+            return float3(p, -(pole.x*p.x + pole.y*p.y) / towardEye);
+        }
+
         // The lit color of a body's surface at sphere normal n, as a display color.
         // - light: unit direction toward the star in the same frame.
-        // - spin: the body's rotation in radians; seed: a per-system offset in [0, 1) for generated worlds; time: seconds,
+        // - frame: the body's axes from BodyFrame; seed: a per-system offset in [0, 1) for generated worlds; time: seconds,
         //   which moves clouds and storms.
         // - sunlight: the share of the star the point sees, below 1 where another body's shadow falls on it.
-        float3 ShadeSurface(float3 n, float3 light, uint slot, float spin, float seed, float time, float sunlight) {
+        float3 ShadeSurface(float3 n, float3 light, float3x3 frame, uint slot, float seed, float time, float sunlight) {
             float4 s0 = SurfaceRow(slot, 0), s1 = SurfaceRow(slot, 1), s2 = SurfaceRow(slot, 2), s3 = SurfaceRow(slot, 3);
             float4 s4 = SurfaceRow(slot, 4), s5 = SurfaceRow(slot, 5);
             uint pattern = (uint)(s0.w + .5);
@@ -150,9 +180,8 @@ internal static class SpaceMaterials {
             float3 low = ToLinear(saturate(s0.rgb * shift)), high = ToLinear(saturate(s1.rgb * shift)), accent = ToLinear(s2.rgb);
             float3 haze = ToLinear(s3.rgb);
 
-            // Turn the view direction into the body's own frame, so its features turn with it.
-            float c = cos(spin), s = sin(spin);
-            float3 q = float3(n.x*c + n.z*s, n.y, n.z*c - n.x*s);
+            // Turn the view direction into the body's own frame, so its features turn and lean with it.
+            float3 q = mul(frame, n);
             float base = s4.w * 1.618 + seed * 31.7;
             float3 o = float3(base * 7.13, base * 3.71, base * 5.27);
             float latitude = q.y;
@@ -265,7 +294,7 @@ internal static class SpaceMaterials {
                 float3 tangential = gradient - dot(gradient, q) * q;
                 bodyNormal = normalize(q - tangential * bump);
             }
-            float3 normal = float3(bodyNormal.x*c - bodyNormal.z*s, bodyNormal.y, bodyNormal.z*c + bodyNormal.x*s);
+            float3 normal = mul(bodyNormal, frame);
 
             // The terminator follows the smooth sphere, so bumps never light the night side.
             float sun = dot(n, light);

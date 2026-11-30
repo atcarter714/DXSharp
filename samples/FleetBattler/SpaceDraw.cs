@@ -159,11 +159,12 @@ internal static class SpaceDraw {
                  * Occlusion(surface, toStar, starAngle, body, Moon);
         }
 
-        // A planet or moon as a screen disc: its surface from the style in slot, its rings and atmosphere from the same
-        // style. flatLight lights the disc face-on, for markers that sit on the plane.
+        // A planet or moon: its surface from the style in slot, its rings and atmosphere from the same style. The body is a
+        // sphere seen from the camera: frame (from BodyFrame) turns its surface with its spin and leans it, and its rings,
+        // with its axis. flatLight lights the disc face-on, for markers that sit on the plane.
         // front is the nearest body surface under the pixel (from SphereDepth): a body behind another is not painted there,
         // whatever order the bodies are drawn in.
-        float3 Body(float3 sky, float2 pixel, float4 body, uint slot, float spin, bool flatLight, bool moonMap, float front) {
+        float3 Body(float3 sky, float2 pixel, float4 body, uint slot, float3x3 frame, bool flatLight, bool moonMap, float front) {
             float2 p = (pixel - body.xy) / body.z;
             [branch] if (any(abs(p) > 2.5)) return sky;
             float d2 = dot(p,p);
@@ -173,12 +174,13 @@ internal static class SpaceDraw {
             [branch] if (ownDepth > front + 1e-6) return sky;
 
             float4 ring = SurfaceRing(slot);
-            float2 ringPlane = float2(p.x * 0.947 - p.y * 0.321, p.x * 0.321 + p.y * 0.947);
-            float ringDistance = length(ringPlane * float2(1, 3.4));
+            // The rings lie in the equator, so the view's ray meets them where it crosses that plane.
+            float3 ringPoint = RingPoint(float2(p.x, -p.y), frame[1]);
+            float ringDistance = length(ringPoint);
             float rings = smoothstep(ring.y - .05, ring.y + .01, ringDistance) * (1 - smoothstep(ring.z - .11, ring.z, ringDistance));
             rings *= lerp(1, 0.38 + 0.57 * smoothstep(-0.3,0.7,sin(ringDistance*59.0)), ring.w) * ring.x;
             float3 ringTint = SurfaceRingColor(slot);
-            float ringDepth = ringPlane.y * sqrt(3.4*3.4-1);
+            float ringDepth = ringPoint.z;
             float sphereDepth = sqrt(saturate(1-d*d));
             bool ringInFront = ringDepth > sphereDepth;
             if (ring.x > 0 && !ringInFront) sky = lerp(sky, ringTint, rings*0.65);
@@ -199,12 +201,14 @@ internal static class SpaceDraw {
             float sunlight = flatLight ? 1 : Sunlight(pixel, sphereDepth, body);
             float3 surface;
             if (moonMap) {
-                float2 uv = float2(0.5 + atan2(n.x,max(n.z,0.0001)) / 6.2831853, acos(clamp(n.y,-1,1)) / 3.14159265);
-                float3 albedo = MoonMap.SampleLevel(MoonSampler,float2(frac(uv.x+spin/6.2831853),clamp(uv.y,0.002,0.998)),0).rgb;
+                // The map is equirectangular with longitude 0, the near side, at its center.
+                float3 q = mul(frame, n);
+                float2 uv = float2(0.5 + atan2(q.x,q.z) / 6.2831853, acos(clamp(q.y,-1,1)) / 3.14159265);
+                float3 albedo = MoonMap.SampleLevel(MoonSampler,float2(frac(uv.x),clamp(uv.y,0.002,0.998)),0).rgb;
                 surface = pow(saturate(albedo*(0.14 + 0.86*saturate(dot(n, light))*sunlight)),1.0/2.2);
             } else {
                 // Sol's own worlds carry no system seed; a generated system's seed rides in the star's temperature.
-                surface = ShadeSurface(n, light, slot, spin, frac(Star.w), Viewport.z, sunlight);
+                surface = ShadeSurface(n, light, frame, slot, frac(Star.w), Viewport.z, sunlight);
             }
             sky = lerp(sky, surface, 1 - smoothstep(0.97,1.015,d));
             if (ring.x > 0 && ringInFront) sky = lerp(sky,ringTint,rings*0.65);
@@ -259,13 +263,17 @@ internal static class SpaceDraw {
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
             uint slots = solar ? SolarSlots : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
-            sky = Body(sky,pixel,Giant,SlotOf(slots,1),BodySpin.y,false,false,bodyDepth);
-            sky = Body(sky,pixel,Rocky,SlotOf(slots,0),BodySpin.x,false,false,bodyDepth);
-            sky = Body(sky,pixel,Moon,SlotOf(slots,2),BodySpin.z,false,MoonOrbit.w > 0,bodyDepth);
+            // The camera's axes, from the rows of the orthographic inverse: across, up the screen, and into it.
+            float3 right = normalize(InverseViewProjection[0].xyz), up = normalize(InverseViewProjection[1].xyz);
+            float3 toward = -normalize(InverseViewProjection[2].xyz);
+            float seed = frac(Star.w);
+            sky = Body(sky,pixel,Giant,SlotOf(slots,1),BodyFrame(SlotOf(slots,1),BodySpin.y,seed,right,up,toward),false,false,bodyDepth);
+            sky = Body(sky,pixel,Rocky,SlotOf(slots,0),BodyFrame(SlotOf(slots,0),BodySpin.x,seed,right,up,toward),false,false,bodyDepth);
+            sky = Body(sky,pixel,Moon,SlotOf(slots,2),BodyFrame(SlotOf(slots,2),BodySpin.z,seed,right,up,toward),false,MoonOrbit.w > 0,bodyDepth);
             if (SiteTint.w == 0 && Site.w > 0) {
                 float belt = Orbit(world,Orbits.xy,Site.w,solar ? 0.044 : 0.06);
                 sky += float3(0.15,0.17,0.22) * belt;
-                sky = Body(sky,pixel,Site,SlotOf(slots,3),0,true,false,bodyDepth);
+                sky = Body(sky,pixel,Site,SlotOf(slots,3),BodyFrame(SlotOf(slots,3),0,seed,right,up,toward),true,false,bodyDepth);
             }
 
             if (SiteTint.y > 0.99 && SiteTint.w == 0) {
@@ -382,11 +390,8 @@ internal static class SpaceDraw {
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
         values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );
-        values[15] = new( Spin( 1, 26 ), Spin( 2, 12 ), Spin( 3, 936 ), 0 );
+        values[15] = new( fleet.BodySpin( 1, interpolation, 26 ), fleet.BodySpin( 2, interpolation, 12 ), fleet.BodySpin( 3, interpolation, 936 ), 0 );
         Draw( commands, pipeline, moon, values );
-
-        float Spin( int body, float fallback ) =>
-            SolarCatalog.SpinRadians( fleet.WorldTick, interpolation, fleet.Solar ? SolarCatalog.Get( body ).RotationHours : fallback );
     }
 
     internal static void RecordGalaxy( GraphicsCommandList commands, PipelineState pipeline, SampledTexture2D moon, int width, int height, bool frontier, GalaxyView chart = default ) {

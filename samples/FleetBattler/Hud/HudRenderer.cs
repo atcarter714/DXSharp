@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using DXSharp.Graphics;
 using DXSharp.Shaders;
 
@@ -9,13 +10,17 @@ namespace FleetBattler;
 // so ships pass in front of and behind them.
 internal static class HudRenderer {
     internal const uint Stride = 48;
+    // Root constants: the viewport and depth scale, then the camera's three axes.
+    internal const uint ConstantCount = 16;
     internal const uint BufferBytes = HudCanvas.Capacity * Stride;
 
     // Planet sprites are painted by the shared surface library, from the same style table as the system backdrop.
     private static string Shader( SurfaceCatalog surfaces ) => SpaceMaterials.Hlsl( surfaces ) + Glyphs;
 
     private const string Glyphs = """
-        cbuffer Hud : register(b0) { float4 Viewport; };
+        // ViewRight, ViewUp and ViewToward are the camera's axes in world space, so planet sprites lean with their real
+        // axes. All zero (menus and other canvases with no camera) means a plain view from the system's north.
+        cbuffer Hud : register(b0) { float4 Viewport; float4 ViewRight; float4 ViewUp; float4 ViewToward; };
         Texture2D<float4> Atlas : register(t0);
         SamplerState ArtSampler : register(s0);
         struct Input { float4 rect : POSITION; float4 tint : COLOR; uint4 bits : TEXCOORD; };
@@ -62,12 +67,16 @@ internal static class HudRenderer {
                 float d = length(p);
                 uint body = (input.bits.x >> 1) & 63;
                 float4 rings = SurfaceRing(body);
-                float2 ringPlane = float2(p.x*0.94-p.y*0.34,p.x*0.34+p.y*0.94);
-                float ring = length(ringPlane*float2(1,3.15));
-                float sphereDepth = sqrt(saturate(1-d*d));
-                float ringDepth = ringPlane.y * sqrt(3.15*3.15-1);
-                bool ringVisible = rings.x > 0 && ring >= rings.y && ring <= rings.z && (d > 1 || ringDepth > sphereDepth);
                 float spin = ((input.bits.x >> 7) & 65535) * (6.2831853 / 65535.0) - 3.1415927;
+                bool camera = dot(ViewRight.xyz, ViewRight.xyz) > 0;
+                float3x3 frame = BodyFrame(body, spin, 0, camera ? ViewRight.xyz : float3(1,0,0),
+                    camera ? ViewUp.xyz : float3(0,-1,0), camera ? ViewToward.xyz : float3(0,0,-1));
+                // The rings lie in the equator, so the view's ray meets them where it crosses that plane.
+                float3 ringPoint = RingPoint(float2(p.x,-p.y), frame[1]);
+                float ring = length(ringPoint);
+                float sphereDepth = sqrt(saturate(1-d*d));
+                float ringDepth = ringPoint.z;
+                bool ringVisible = rings.x > 0 && ring >= rings.y && ring <= rings.z && (d > 1 || ringDepth > sphereDepth);
                 clip(d <= 1 || ringVisible ? 1 : -1);
                 if (input.bulge > 0) depth = input.position.z - (d > 1 ? ringDepth : ringVisible ? max(sphereDepth, ringDepth) : sphereDepth) * input.bulge;
                 // bits.y packs the direction to the star: its screen angle in the low half, its toward-eye part in the high.
@@ -81,11 +90,12 @@ internal static class HudRenderer {
                 // The sprite's y runs down the screen; the surface library wants north up.
                 // Only the disc is shaded: a ring pixel beside the planet never needs the surface.
                 float3 planet = 0;
-                [branch] if (d <= 1) planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), body, spin, 0, 0, sunlight);
+                [branch] if (d <= 1) planet = ShadeSurface(float3(p.x,-p.y,sphereDepth), float3(light.x,-light.y,light.z), frame, body, 0, 0, sunlight);
                 if (!ringVisible) return float4(planet,1);
-                float3 ringPoint = float3(p,ringDepth);
-                float towardLight = dot(ringPoint,light);
-                float distanceToLightRay = dot(ringPoint,ringPoint) - towardLight*towardLight;
+                // The planet's shadow on the rings, in the sprite's own frame (screen y down) like light.
+                float3 onRing = float3(p,ringDepth);
+                float towardLight = dot(onRing,light);
+                float distanceToLightRay = dot(onRing,onRing) - towardLight*towardLight;
                 float shadow = towardLight < 0 ? smoothstep(0.86,1.12,distanceToLightRay) : 1;
                 float brightness = lerp(.62, 0.52+0.20*sin(ring*72), rings.w)*lerp(0.20,1,shadow)*rings.x*1.25;
                 float3 ringColor = SurfaceRingColor(body)*brightness;
@@ -122,7 +132,11 @@ internal static class HudRenderer {
         var glyphs = canvas.Glyphs;
         upload.Write<HudGlyph>( glyphs );
         commands.SetGraphicsPipeline( pipeline );
-        commands.SetGraphicsConstants( [BitConverter.SingleToUInt32Bits( width ), BitConverter.SingleToUInt32Bits( height ), BitConverter.SingleToUInt32Bits( canvas.DepthPerPixel ), 0] );
+        var axes = canvas.View;
+        Span<Vector4> constants = [
+            new( width, height, canvas.DepthPerPixel, 0 ), new( axes.Right, 0 ), new( axes.Up, 0 ), new( axes.Toward, 0 )
+        ];
+        commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( constants ) );
         commands.SetGraphicsTexture( texture, 1 );
         commands.SetVertexBuffer( 0, upload, Stride );
         commands.Draw( 6, (uint)glyphs.Length );

@@ -5,7 +5,16 @@ namespace FleetBattler;
 
 internal readonly record struct SolarBody( string Name, string Kind, int Parent, float Axis, float Eccentricity,
     float Radius, float Phase, float Period, Vector3 Color, float PhysicalAxis = 0,
-    int Habitability = 0, BodyClass Class = BodyClass.SmallBody, float RotationHours = 24, bool RetrogradeOrbit = false, string Id = "" );
+    int Habitability = 0, BodyClass Class = BodyClass.SmallBody, float RotationHours = 24, bool RetrogradeOrbit = false, string Id = "",
+    float AxialTilt = 0, float PoleLongitude = 0 ) {
+    // A moon that keeps one face to its planet: it turns once per orbit, the same way it orbits. The campaign calendar
+    // slows moons down (see MoonPacing), so such a moon turns with its paced orbit rather than its catalogue hours.
+    internal bool Synchronous => Parent > 0 && RotationHours != 0 && (RotationHours < 0) == RetrogradeOrbit &&
+        MathF.Abs( MathF.Abs( RotationHours ) - Period * 24 ) <= Period * 24 * .02f;
+
+    // The north pole in world space, from the axial tilt and the ecliptic longitude it leans toward.
+    internal Vector3 Pole => BodyAxes.Pole( AxialTilt, PoleLongitude );
+}
 
 // Solar system scale from Content/scale.json. Distances are in board radii unless a name says AU.
 internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
@@ -74,7 +83,8 @@ internal static class SolarCatalog {
                     0 => BodyClass.Star, 2 or 8 => BodyClass.GasGiant, 3 => BodyClass.Moon,
                     1 or 5 or 6 or 7 => BodyClass.Terrestrial, 9 or 10 => BodyClass.IceGiant, _ => BodyClass.SmallBody
                 }, CatalogJson.Number( row, "rotationHours", -10000, 10000, 24 ),
-                row.TryGetProperty( "retrogradeOrbit", out var reverse ) && reverse.GetBoolean(), CatalogJson.Text( row, "id", 80 ) );
+                row.TryGetProperty( "retrogradeOrbit", out var reverse ) && reverse.GetBoolean(), CatalogJson.Text( row, "id", 80 ),
+                CatalogJson.Number( row, "axialTilt", 0, 180, 0 ) * Degrees, CatalogJson.Number( row, "poleLongitude", 0, 360, 0 ) * Degrees );
         }
         if ( bodies.Any( body => body.Name is null ) ) throw new InvalidDataException( "Missing solar body." );
         // A moon's orbit keeps its true size in radii of its planet as the campaign draws it, so a moon system has its
@@ -92,6 +102,18 @@ internal static class SolarCatalog {
 
     internal static ref readonly SolarBody Get( int index ) => ref Catalog[index];
     internal static int Find( string id ) => Array.FindIndex( Catalog, body => string.Equals( body.Id, id, StringComparison.OrdinalIgnoreCase ) );
+
+    private const float Degrees = MathF.PI / 180;
+
+    // How far a moon that keeps one face to its planet has turned, in radians, at a calendar tick (fractions allowed).
+    // It turns with its orbit, so its prime meridian faces the planet as the IAU defines it. The orbit's mean motion
+    // drives it, so on an eccentric orbit the moon librates a little, as the real Moon does. radius and moons are the
+    // ones Evaluate places it with.
+    internal static float LockedSpin( int index, double calendarTick, float radius, MoonPacing moons = default ) {
+        ref readonly var body = ref Catalog[index];
+        double phase = body.Phase + CalendarDays( calendarTick ) / moons.Period( body.Period, body.Axis * radius, body.Eccentricity );
+        return (float)(Math.IEEERemainder( body.RetrogradeOrbit ? -phase : phase, 1 ) * Math.Tau - Math.PI / 2);
+    }
 
     internal static float SpinRadians( int tick, float interpolation, float hours ) {
         if ( hours == 0 ) return 0;

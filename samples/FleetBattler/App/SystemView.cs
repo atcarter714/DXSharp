@@ -338,6 +338,7 @@ internal sealed class SystemView {
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.Solar ? kuiperLabels : default, Drag = drag,
             DepthPerPixel = 2 * halfHeight / viewport.Height / (2 * cameraFrame.EyeDistance + 3.17f * radius - 0.1f), Interpolation = interpolation,
+            View = ViewAxes.Of( cameraFrame.View ),
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick,
             HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,
             Notices = _player.Notices, NoticeNow = Environment.TickCount64,

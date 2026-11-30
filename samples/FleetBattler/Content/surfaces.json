@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Procedural surfaces for every body without static artwork. A row's id is a Sol body id from bodies.json or one of the archetypes that dress generated worlds, skirmish boards and any Sol body without a row of its own (that body then wears its class's archetype in its own catalog color). pattern is Cratered, Desert, Ocean, Volcanic, Hazy, Icy or Banded. Colors are display colors from 0 to 1: low and high are the ends of the main ramp (ocean and land, dark and light bands), accent paints the pattern's features (maria, storms, cracks, calderas), haze is the atmosphere at the limb with hazeStrength its thickness. relief, craters, clouds, caps and bands run from 0 to 1. lights is city light on Ocean worlds and lava glow on Volcanic ones. storm places an oval by latitude and longitude in radians and size in planet radii. rings take opacity, inner and outer radii in planet radii, banding and color. seed moves the noise. A content pack can replace a whole row by id.",
+  "about": "Procedural surfaces for every body without static artwork. A row's id is a Sol body id from bodies.json or one of the archetypes that dress generated worlds, skirmish boards and any Sol body without a row of its own (that body then wears its class's archetype in its own catalog color). pattern is Cratered, Desert, Ocean, Volcanic, Hazy, Icy or Banded. Colors are display colors from 0 to 1: low and high are the ends of the main ramp (ocean and land, dark and light bands), accent paints the pattern's features (maria, storms, cracks, calderas), haze is the atmosphere at the limb with hazeStrength its thickness. relief, craters, clouds, caps and bands run from 0 to 1. lights is city light on Ocean worlds and lava glow on Volcanic ones. storm places an oval by latitude and longitude in radians and size in planet radii. rings take opacity, inner and outer radii in planet radii, banding and color. seed moves the noise. axialTilt, on an archetype row only, is how far its worlds' poles lean from the system's north in degrees; a generated system turns the lean by its seed, and Sol bodies take their tilt from bodies.json. A content pack can replace a whole row by id.",
   "surfaces": [
     {
       "id": "earth",
@@ -285,7 +285,8 @@
       "relief": 0.5,
       "clouds": 0.5,
       "caps": 0.2,
-      "seed": 41
+      "seed": 41,
+      "axialTilt": 23
     },
     {
       "id": "desert-world",
@@ -298,7 +299,8 @@
       "relief": 0.6,
       "craters": 0.25,
       "caps": 0.08,
-      "seed": 42
+      "seed": 42,
+      "axialTilt": 25
     },
     {
       "id": "cratered-world",
@@ -308,7 +310,8 @@
       "accent": [0.22, 0.2, 0.19],
       "relief": 0.5,
       "craters": 0.85,
-      "seed": 43
+      "seed": 43,
+      "axialTilt": 2
     },
     {
       "id": "volcanic-world",
@@ -320,7 +323,8 @@
       "hazeStrength": 0.2,
       "relief": 0.6,
       "lights": 0.7,
-      "seed": 44
+      "seed": 44,
+      "axialTilt": 6
     },
     {
       "id": "hothouse-world",
@@ -331,7 +335,8 @@
       "haze": [1, 0.88, 0.6],
       "hazeStrength": 0.75,
       "bands": 0.3,
-      "seed": 45
+      "seed": 45,
+      "axialTilt": 3
     },
     {
       "id": "gas-giant",
@@ -347,7 +352,8 @@
         "longitude": -0.7,
         "size": 0.08
       },
-      "seed": 46
+      "seed": 46,
+      "axialTilt": 3
     },
     {
       "id": "ringed-gas-giant",
@@ -364,6 +370,7 @@
         "size": 0.1
       },
       "seed": 47,
+      "axialTilt": 27,
       "rings": {
         "opacity": 0.65,
         "inner": 1.24,
@@ -381,7 +388,8 @@
       "haze": [0.5, 0.75, 1],
       "hazeStrength": 0.3,
       "bands": 0.18,
-      "seed": 48
+      "seed": 48,
+      "axialTilt": 30
     },
     {
       "id": "cratered-moon",
