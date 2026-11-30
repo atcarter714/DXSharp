@@ -35,6 +35,7 @@ internal static class FleetQualification {
         VerifyPiracy( );
         VerifyLongChase( );
         VerifyHeldOrbit( );
+        VerifySoloRejoin( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -1031,6 +1032,27 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // A constructor given an order of its own, then sent on as its one-ship squad, flies the squad's transfer. It used to
+    // try to rejoin its squad's formation at cruise speed measured against the Sun, fell behind a course that leaves Earth
+    // far faster than that, and was left in space while its flight plan read parked at Mars.
+    private static void VerifySoloRejoin( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        int squad = fleet.SquadronOf( ship );
+        Require( fleet.Orbit( new( squad, ship ), FleetSimulation.Homeworld ), "the constructor takes an order of its own" );
+        for ( int i = 0; i < 200; ++i ) fleet.Step( );
+        Require( fleet.Orbit( new( squad ), mars ), "the constructor's squad is sent to Mars" );
+        int trip = fleet.RouteTicks( new( squad ) );
+        AdvanceUntil( fleet, () => fleet.RouteTicks( new( squad ) ) == 0, "the transfer to Mars ends", trip + 10 );
+        for ( int i = 0; i < 600; ++i ) fleet.Step( );
+        float distance = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+        Require( MathF.Abs( distance - fleet.OrbitRadius( mars, 1 ) ) < 0.5f && fleet.RoutePhase( new( squad, ship ) ) == NavigationPhase.Parked,
+            $"the constructor arrives in Mars orbit with its squad ({distance:F1} from Mars)" );
     }
 
     // Settling, surveying or building from a parking orbit gives the colony ship an order of its own around the same

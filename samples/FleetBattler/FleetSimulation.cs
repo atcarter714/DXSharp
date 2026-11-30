@@ -386,8 +386,10 @@ internal sealed partial class FleetSimulation {
         squad.Order = order;
         if ( order.Body == 0 && WorldPoint.DistanceSquared( order.Target, squad.Center ) > 0.25f )
             squad.Direction = Vector2.Normalize( order.Target - squad.Center );
+        // A ship that flew alone rejoins its squad's formation, except when it is the whole squad: the order was plotted
+        // from where that ship already is.
         for ( int i = squad.First; i < squad.First + squad.Count; ++i )
-            _ships.Orders[i] = new Order { Rejoining = Frontier && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
+            _ships.Orders[i] = new Order { Rejoining = Frontier && squad.Alive > 1 && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
         RefreshSurveys( );
     }
 
