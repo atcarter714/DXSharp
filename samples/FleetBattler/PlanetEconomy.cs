@@ -26,7 +26,7 @@ internal sealed partial class FleetSimulation {
     private int _wingFinishTick;
     private readonly SiteStore _sites = new( CelestialSystem.BodyCount );
 
-    internal int Science { get; private set; }
+    internal int Science { get => PlayerFaction.Science; private set => PlayerFaction.Science = value; }
     internal bool WeaponUpgrade => Researched( ResearchTopic.Weapons );
     internal bool IndustryUpgrade => Researched( ResearchTopic.Industry );
     internal bool DriveUpgrade => Researched( ResearchTopic.Drive );

@@ -5,8 +5,14 @@ namespace FleetBattler;
 internal enum FactionId { Sol, Raiders, Merchants, Rival, Compact, Consortium, Asteri, Veyran, Count }
 internal enum Disposition { Allied, Neutral, Hostile }
 
+// A faction's account: its research and its stores of ore, energy and science belong to the faction, not to any one
+// star system, so every system it holds draws on and pays into the same stores.
 internal sealed class CampaignFaction {
     private readonly SortedSet<ResearchTopic> _projects = [];
+    private readonly List<FleetSimulation> _systems = [];
+    internal int Ore { get; set; }
+    internal int Energy { get; set; }
+    internal int Science { get; set; }
     internal string Name { get; set; } = Factions.Name( FactionId.Sol );
     internal FleetSimulation? ResearchSystem { get; set; }
     internal IEnumerable<ResearchTopic> Projects => _projects;
@@ -19,6 +25,26 @@ internal sealed class CampaignFaction {
     internal EffectStyle? PulseEffect { get; private set; }
 
     internal bool Knows( ResearchTopic topic ) => _projects.Contains( topic );
+
+    internal void Join( FleetSimulation system ) {
+        if ( !_systems.Contains( system ) ) _systems.Add( system );
+    }
+
+    internal void Leave( FleetSimulation system ) => _systems.Remove( system );
+
+    // The account holds a base allowance plus every store the faction has built, in any system.
+    internal ResourceCost Capacity {
+        get {
+            int ore = 400, energy = 400 + (Knows( ResearchTopic.ThermalStores ) ? 150 : 0), science = 400;
+            foreach ( var system in _systems ) {
+                var stores = system.StoreCapacity;
+                ore += stores.Ore;
+                energy += stores.Energy;
+                science += stores.Science;
+            }
+            return new( ore, energy, science );
+        }
+    }
 
     internal void Unlock( ResearchTopic topic ) {
         if ( !_projects.Add( topic ) || topic < ResearchTopic.Count ) return;

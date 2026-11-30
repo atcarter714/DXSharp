@@ -37,6 +37,7 @@ internal static class FleetQualification {
         VerifyHeldOrbit( );
         VerifySoloRejoin( );
         VerifyRouteSampling( );
+        VerifyFactionAccount( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -942,9 +943,10 @@ internal static class FleetQualification {
             fleet.CyanCount == originShips - 3 && fleet.NavalUsed == 0 &&
             !campaign.Depart( selected ), "departure atomically removes the expedition from Sol and prevents a duplicate" );
         var expedition = campaign.InTransit.GetValueOrDefault( );
-        ulong chartBeforeArrival = chart.StateHash( );
+        // Sol's work changes the faction's shared stores, so the chart's own state is compared without them.
+        ulong chartBeforeArrival = chart.StateHash( account: false );
         CampaignUntil( () => fleet.Tick == expedition.ArrivalTick - 1, "expedition is approaching Proxima", FleetSimulation.ExpeditionDuration );
-        Require( chart.StateHash( ) == chartBeforeArrival && !chart.CanSeeContacts && campaign.HullsAt( FleetSimulation.Proxima ) == 0 &&
+        Require( chart.StateHash( account: false ) == chartBeforeArrival && !chart.CanSeeContacts && campaign.HullsAt( FleetSimulation.Proxima ) == 0 &&
             !campaign.TryTakeEvent( out _ ), "visiting a remote chart cannot advance remote state or reveal the expedition before arrival" );
         fleet.Step( );
         campaign.Advance( );
@@ -1033,6 +1035,26 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // Ore, energy and science belong to the faction, not to a star system: Proxima's chart draws on the same account as
+    // Sol, a build in Sol leaves less for Proxima, and stores built in either system raise the one shared limit.
+    private static void VerifyFactionAccount( ) {
+        var sol = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        sol.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var campaign = new FleetCampaign( sol, 37 );
+        var proxima = campaign.System( FleetSimulation.Proxima );
+        Require( ReferenceEquals( proxima.PlayerFaction, sol.PlayerFaction ) && proxima.Ore == sol.Ore && proxima.Energy == sol.Energy &&
+            proxima.Science == sol.Science && proxima.ResourceCapacity == sol.ResourceCapacity && sol.Ore > 0,
+            "Proxima opens on the faction's own stores and limits" );
+        int miner = Enumerable.Range( 0, sol.Count ).First( s => sol.Alive( s ) && sol.IsPlayerSquad( sol.SquadronOf( s ) ) &&
+            sol.Role( sol.SquadronOf( s ) ) == HullRole.Miner );
+        var worker = new FleetSelection( sol.SquadronOf( miner ) );
+        var facility = FleetSimulation.Facilities.ToArray( ).First( f => FleetSimulation.Facility( f ).Cost.Ore > 0 &&
+            sol.ConstructionBlock( FleetSimulation.Homeworld, f, worker ) is null );
+        int ore = sol.Ore;
+        Require( sol.BuildFacility( FleetSimulation.Homeworld, facility, worker ) && sol.Ore < ore && proxima.Ore == sol.Ore,
+            $"a build in Sol is paid from the shared account ({ore} to {sol.Ore}, Proxima {proxima.Ore})" );
     }
 
     // The drawn route to Jupiter is smooth and holds still. It used to be 48 points spread over whatever was left of the

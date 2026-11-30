@@ -20,10 +20,20 @@ internal sealed partial class FleetSimulation {
     private int _researchWork;
     internal CampaignFaction PlayerFaction { get; private set; } = new();
 
-    internal void AttachFaction( CampaignFaction faction ) => PlayerFaction = faction;
+    // A system joins the account of the faction that holds it. Anything it held on its own account before is added in.
+    internal void AttachFaction( CampaignFaction faction ) {
+        if ( faction == PlayerFaction ) return;
+        var own = PlayerFaction;
+        own.Leave( this );
+        PlayerFaction = faction;
+        faction.Join( this );
+        faction.Ore += own.Ore;
+        faction.Energy += own.Energy;
+        faction.Science += own.Science;
+    }
     internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name : Factions.Name( faction );
 
-    internal int Energy { get; private set; }
+    internal int Energy { get => PlayerFaction.Energy; private set => PlayerFaction.Energy = value; }
     private bool _frontierProgression;
     // Campaign scenarios run on the campaign calendar and take their durations from Content/pacing.json.
     internal bool FrontierProgression {
@@ -70,11 +80,14 @@ internal sealed partial class FleetSimulation {
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
         (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );
-    internal ResourceCost ResourceCapacity {
+    internal ResourceCost ResourceCapacity => Frontier ? PlayerFaction.Capacity : new( 999, 999, 999 );
+
+    // What this system's stores add to its faction's account.
+    internal ResourceCost StoreCapacity {
         get {
-            if ( !Frontier ) return new( 999, 999, 999 );
+            if ( !Frontier ) return default;
             int ground = _sites.OnlineCount( PlanetFacility.SurfaceStore, Tick ), orbit = _sites.OnlineCount( PlanetFacility.OrbitalStore, Tick );
-            return new( 400 + 250 * ground + 180 * orbit, 400 + 100 * ground + 250 * orbit + (Researched( ResearchTopic.ThermalStores ) ? 150 : 0), 400 + 50 * ground + 50 * orbit );
+            return new( 250 * ground + 180 * orbit, 100 * ground + 250 * orbit, 50 * ground + 50 * orbit );
         }
     }
 

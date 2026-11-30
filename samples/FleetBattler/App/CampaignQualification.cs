@@ -31,10 +31,10 @@ internal static void Run( ) {
     var scout = new ExpeditionHull( HullRole.Scout, default, 50, 0, 0, FleetStance.Passive, "CHARTER TEST" );
     int solOre = frontier.Ore;
     if ( !proxima.Receive( new( FleetSimulation.Proxima, frontier.Tick, [scout], new( 45, 20 ) ), frontier.Tick ) ||
-         proxima.WorldTick != frontier.WorldTick || proxima.Ore != 45 || frontier.Ore != solOre ||
+         proxima.WorldTick != frontier.WorldTick || proxima.Ore != solOre + 45 || frontier.Ore != proxima.Ore ||
          proxima.RequiresDrive( CelestialSystem.OuterBelt ) || !frontier.RequiresDrive( CelestialSystem.OuterBelt ) ||
          !proxima.BeginSurvey( new( proxima.FirstPlayerSquad() ), CelestialSystem.OuterBelt ) )
-        throw new InvalidOperationException( "The arriving scout must be able to survey Proxima's outer belt without Sol's drive unlock." );
+        throw new InvalidOperationException( "The arriving scout must add its supplies to the faction's stores and be able to survey Proxima's outer belt without Sol's drive unlock." );
     frontier.PlayerFaction.Unlock( ResearchTopic.Drive );
     if ( !proxima.DriveUpgrade ) throw new InvalidOperationException( "Completed technology must be available to the faction in Proxima." );
     proxima.ReceiveTravelHulls( [new( HullRole.Colony, default, 50, 0, 0, FleetStance.Passive, "COLONY TEST" )], default, survey: false );
