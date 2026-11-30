@@ -153,12 +153,17 @@ internal static class BattleDraw {
                 return float4(0.11,0.16,0.23,1);
             }
             if (input.style.z == 2) {
-                clip(0.40-abs(input.uv.y));
-                return float4(0.30,0.82,0.89,1);
+                // Route: gold dashes, so it stands apart from the cyan ships and selection ring. style.x is how far
+                // along the route the segment starts and style.y its length, both in world units; Viewport.w turns
+                // them into pixels, so the dashes keep the same size on screen at every zoom.
+                float pixels = (input.style.x + input.uv.x*input.style.y) * Viewport.w / Viewport.z;
+                clip(0.46-abs(input.uv.y));
+                clip(0.55-frac(pixels/11));
+                return float4(1,0.80,0.30,1);
             }
             if (input.style.z == 4) {
                 clip(0.14-abs(abs(input.uv.x)+abs(input.uv.y)-0.86));
-                return float4(0.58,0.98,0.99,1);
+                return float4(1,0.86,0.42,1);
             }
             float3 faction = input.style.y < 0.5 ? float3(0.21,0.86,1) : float3(1,0.42,0.12);
             if (input.style.z == 1) {
@@ -298,16 +303,31 @@ internal static class BattleDraw {
         return count;
     }
 
-    internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, WorldPoint origin, float interpolation ) {
+    // The predicted route as a dashed line. It starts where it leaves a circle of clearance around the ship (just outside
+    // the selection ring, see SystemView), so it never runs through, over or under the ship when the camera is close.
+    // Each segment carries how far along the route it starts and how long it is, so the shader spaces the dashes evenly
+    // along the whole route instead of restarting them at every segment.
+    internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, WorldPoint origin, float interpolation,
+        float clearance = 0 ) {
         Span<WorldPoint> points = stackalloc WorldPoint[RouteSegments + 1];
         if ( !fleet.CopyRoute( unit, points, out var routeEnd, interpolation ) ) return 0;
         var destination = routeEnd - origin;
+        var ship = points[0] - origin;
         int count = 0;
+        float along = 0;
+        bool clear = clearance <= 0;
         for ( int i = 0; i < RouteSegments; ++i ) {
             var start = points[i] - origin;
             var end = points[i + 1] - origin;
-            if ( Vector2.DistanceSquared( start, end ) > 1e-6f )
-                output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( 0, 0, 2, 0 ) );
+            if ( !clear ) {
+                if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) continue;
+                start = ExitPoint( start, end, ship, clearance );
+                clear = true;
+            }
+            float length = Vector2.Distance( start, end );
+            if ( length <= 1e-3f ) continue;
+            output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( along, length, 2, 0 ) );
+            along += length;
         }
         if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } tracked ) {
             var target = tracked - origin;
@@ -317,6 +337,16 @@ internal static class BattleDraw {
         }
         output[count++] = new( new( destination.X, destination.Y, destination.X, destination.Y ), new( 0, 0, 4, 0 ) );
         return count;
+    }
+
+    // Where the segment from inside the circle to outside it crosses the circle.
+    private static Vector2 ExitPoint( Vector2 inside, Vector2 outside, Vector2 center, float radius ) {
+        var direction = outside - inside;
+        var offset = inside - center;
+        float a = direction.LengthSquared( ), b = Vector2.Dot( offset, direction ), c = offset.LengthSquared( ) - radius * radius;
+        if ( a <= 1e-12f ) return outside;
+        float t = (-b + MathF.Sqrt( MathF.Max( 0, b * b - a * c ) )) / a;
+        return inside + direction * Math.Clamp( t, 0, 1 );
     }
 
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource instances, uint count,

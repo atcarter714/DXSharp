@@ -228,7 +228,10 @@ internal sealed class SystemView {
         if ( fleet.Frontier && selection.Primary >= 0 ) {
             int primary = selection.Primary;
             var navigator = unit ?? new FleetSelection( fleet.SquadronOf( primary ), primary );
-            pulseCount += BattleDraw.FillRoute( fleet, navigator, _effects.AsSpan( pulseCount ), origin, interpolation );
+            // The route starts a little outside the selection ring, which the backdrop draws at least SelectionRingPixels wide.
+            float worldPerPixel = halfHeight * 2 / viewport.Height;
+            float clearance = MathF.Max( SpaceDraw.SelectionRadius( fleet, scene.Selected ), worldPerPixel * SpaceDraw.SelectionRingPixels ) + worldPerPixel * 7;
+            pulseCount += BattleDraw.FillRoute( fleet, navigator, _effects.AsSpan( pulseCount ), origin, interpolation, clearance );
         }
         if ( fleet.Frontier ) {
             float workTime = (fleet.Tick - 1 + interpolation) * (float)FleetSimulation.StepSeconds;

@@ -142,7 +142,8 @@ internal sealed partial class FleetSimulation {
         int target = order.Enemy - 1;
         if ( Alive( target ) ) {
             float standOff = IsPlayerSquad( unit.Squad ) && WeaponUpgrade ? 12 : 10;
-            destination = InterceptPoint( origin, VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff );
+            destination = InterceptPoint( origin, unit.IsShip ? _ships.Velocities[unit.Ship] : SquadVelocity( unit.Squad ),
+                VisualPosition( target, interpolation ), _ships.Velocities[target], Flight( unit.Squad ).Cruise, standOff );
             for ( int i = 0; i < points.Length; ++i )
                 points[i] = WorldPoint.Mix( origin, destination, (double)i / (points.Length - 1) );
             return true;

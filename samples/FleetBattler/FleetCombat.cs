@@ -50,20 +50,59 @@ internal sealed partial class FleetSimulation : ICombatRules {
     internal bool Attack( FleetSelection selection, int target ) {
         if ( Frontier && !IsWarship( Role( selection.Squad ) ) ) return false;
         if ( !Alive( target ) || !IsHostile( _squads[selection.Squad].Faction, SideOf( target ) ) ) return false;
-        SetOrder( selection, new Order {
-            Enemy = target + 1, Target = _ships.Positions[target], Detached = selection.IsShip
-        } );
+        var order = new Order { Enemy = target + 1, Target = _ships.Positions[target], Detached = selection.IsShip };
+        if ( LongChase( Center( selection ), target, out int host ) ) {
+            order = PlotTransfer( selection, host, false );
+            order.Pursuit = target + 1;
+        }
+        SetOrder( selection, order );
         return true;
     }
 
-    private WorldPoint InterceptPoint( WorldPoint from, WorldPoint target, Vector2 velocity, float speed, float standOff ) {
+    // Beyond this a chase is flown as a planned transfer instead of a straight intercept. It is where InterceptPace
+    // starts to stretch the chase, so a straight pursuit would cross interplanetary space as one long sprint.
+    private float ChaseReach => 2 * BoardRadius;
+
+    // A contact counts as a long chase when it is at another planet beyond ChaseReach. The chaser then plots a transfer
+    // to that planet like any other trip, departing with the velocity it already carries around the Sun, and only
+    // closes in once it arrives (see FollowPursuit). A contact in open space is chased straight at the stretched pace.
+    private bool LongChase( WorldPoint from, int target, out int host ) {
+        host = 0;
+        if ( !Frontier || !Solar ) return false;
+        var position = _ships.Positions[target];
+        if ( WorldPoint.DistanceSquared( from, position ) <= ChaseReach * ChaseReach ) return false;
+        host = LocalHost( position );
+        return host > 0 && host != LocalHost( from );
+    }
+
+    // A pursuit flies its transfer until the contact is within reach or the transfer ends, then turns into an attack. If
+    // the contact has moved on to another planet by then, the chaser plots a new transfer after it. When the contact is
+    // gone, a player's squad takes up orbit where it is, as after any attack (see ResumeOrbit).
+    private Order FollowPursuit( FleetSelection unit, Order order, WorldPoint from ) {
+        int target = order.Pursuit - 1;
+        if ( !Alive( target ) || !IsHostile( _squads[unit.Squad].Faction, SideOf( target ) ) ) return EndPursuit( unit, order, from );
+        var position = _ships.Positions[target];
+        bool arrived = order.Transfer.End <= Tick;
+        if ( !arrived && WorldPoint.DistanceSquared( from, position ) > ChaseReach * ChaseReach ) return order;
+        if ( arrived && LongChase( from, target, out int host ) && host != order.Body - 1 ) {
+            var next = PlotTransfer( unit, host, false );
+            next.Pursuit = order.Pursuit;
+            return next;
+        }
+        return new Order { Enemy = order.Pursuit, Target = position, Detached = unit.IsShip };
+    }
+
+    // Where a chaser aims: the contact's position a little ahead, at stand-off. The lead uses the contact's velocity relative
+    // to the chaser, since the chaser already moves with the contact (see ShipMotionSystem.Intercept): leading by the
+    // contact's whole velocity around the Sun would keep it aiming far ahead of a contact orbiting a planet.
+    private WorldPoint InterceptPoint( WorldPoint from, Vector2 chaserVelocity, WorldPoint target, Vector2 velocity, float speed, float standOff ) {
         float seconds = Math.Clamp( (WorldPoint.Distance( from, target ) - standOff) / speed, 0, 1.5f );
-        var forecast = target + velocity * seconds;
+        var forecast = target + (velocity - chaserVelocity) * seconds;
         var delta = forecast - from;
         return delta.LengthSquared( ) > standOff * standOff ? forecast - Vector2.Normalize( delta ) * standOff : from;
     }
 
-    private WorldPoint Chase( ref Order order, WorldPoint from, int squad, out Vector2 facing ) {
+    private WorldPoint Chase( ref Order order, WorldPoint from, Vector2 velocity, int squad, out Vector2 facing ) {
         int faction = _squads[squad].Faction;
         int target = order.Enemy - 1;
         if ( !Alive( target ) || !IsHostile( faction, SideOf( target ) ) ) {
@@ -86,7 +125,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
         float distance = delta.Length( );
         facing = distance > 0.01f ? delta / distance : Vector2.UnitX;
         float standOff = faction == 0 && WeaponUpgrade ? 12 : 10;
-        order.Target = Frontier ? InterceptPoint( from, _ships.Positions[target], _ships.Velocities[target], Flight( squad ).Cruise, standOff )
+        order.Target = Frontier ? InterceptPoint( from, velocity, _ships.Positions[target], _ships.Velocities[target], Flight( squad ).Cruise, standOff )
             : _ships.Positions[target] - facing * standOff;
         return order.Target;
     }
@@ -128,20 +167,31 @@ internal sealed partial class FleetSimulation : ICombatRules {
                 if ( SiteWorker( body, facility )?.Squad == squad ) CancelSite( body, facility );
         for ( int i = 0; i < SquadCount; ++i ) {
             ref var unit = ref _squads[i];
+            if ( Retired( unit.Order.Pursuit ) ) unit.Order = EndPursuit( new( i ), unit.Order, unit.Center );
             if ( !Targets( unit.Order ) ) continue;
             // A player's squad goes back into orbit, as it does when Chase finds the target gone (see ResumeOrbit).
             if ( Frontier && unit.Faction == 0 && unit.Alive > 0 ) unit.Order = ResumeOrbit( new( i ), unit.Center );
             else ClearTarget( ref unit.Order, unit.Center );
         }
-        for ( int ship = 0; ship < Count; ++ship )
+        for ( int ship = 0; ship < Count; ++ship ) {
+            if ( Retired( _ships.Orders[ship].Pursuit ) )
+                _ships.Orders[ship] = EndPursuit( new( SquadronOf( ship ), ship ), _ships.Orders[ship], _ships.Positions[ship] );
             if ( Targets( _ships.Orders[ship] ) ) ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
+        }
 
-        bool Targets( in Order order ) => (uint)(order.Enemy - 1 - first) < (uint)count;
+        bool Retired( int contact ) => (uint)(contact - 1 - first) < (uint)count;
+        bool Targets( in Order order ) => Retired( order.Enemy );
 
         static void ClearTarget( ref Order order, WorldPoint position ) {
             order.Enemy = 0;
             order.Target = position;
         }
+    }
+
+    private Order EndPursuit( FleetSelection unit, Order order, WorldPoint position ) {
+        if ( _squads[unit.Squad].Faction == 0 ) return ResumeOrbit( unit, position );
+        order.Pursuit = 0;
+        return order;
     }
 
     private int ClosestHostile( int ship, int side, float range, bool combatOnly = false ) =>

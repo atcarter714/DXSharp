@@ -322,6 +322,13 @@ internal static class SpaceDraw {
             compiler.Compile( source, "PS", "ps_6_0" ), PixelFormat.Rgba8Unorm, depthEnabled: true );
     }
 
+    // The selection ring's radius in world units. The shader never draws it smaller than SelectionRingPixels (the 11 in
+    // its selectionRadius).
+    internal static float SelectionRadius( FleetSimulation fleet, FleetSelection selected ) =>
+        selected.IsShip ? 2.8f : 3.5f + MathF.Sqrt( fleet.ShipCount( selected.Squad ) ) * 2.3f;
+
+    internal const float SelectionRingPixels = 11;
+
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, SampledTexture2D moon, bool useMoonMap, FleetSimulation fleet, FleetSelection selected,
         Matrix4x4 viewProjection, Matrix4x4 inverse, int width, int height, float halfHeight, bool showSelection = true, float interpolation = 1,
         WorldPoint origin = default ) {
@@ -371,7 +378,7 @@ internal static class SpaceDraw {
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
         // under 2^24, so the float carries it exactly.
         if ( fleet.Frontier && !fleet.Solar ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
-        values[13] = new( center.X, center.Y, selected.IsShip ? 2.8f : 3.5f + MathF.Sqrt( fleet.ShipCount( selected.Squad ) ) * 2.3f, showSelection ? 1 : 0 );
+        values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ), showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
         values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );

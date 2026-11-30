@@ -219,10 +219,14 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         float speed = MathF.Min( cruise * .72f, MathF.Sqrt( 2 * acceleration * distance ) );
         var closing = distance > .05f ? displacement * (speed / distance) : Vector2.Zero;
         ships.Velocities[ship] += field.GravityAt( ships.Positions[ship] ) * Dt;
-        // Two ships intercepting each other would otherwise keep matching each other's velocity and race off the chart.
+        // Speed is measured against the contact, not the Sun: a contact in orbit around a planet carries the planet's
+        // velocity around the Sun, and the chaser has to carry it too before it can close at cruise speed. Capping the
+        // velocity against the Sun instead left a chaser trailing for good behind any contact moving faster than its
+        // cruise, such as raiders orbiting Jupiter or Mars.
         var wanted = clearance.Deflect( ships.Positions[ship], plan.Goal, plan.ContactVelocity + closing );
-        float wantedSpeed = wanted.Length();
-        if ( wantedSpeed > cruise ) wanted *= cruise / wantedSpeed;
+        var relativeWanted = wanted - plan.ContactVelocity;
+        float relativeSpeed = relativeWanted.Length();
+        if ( relativeSpeed > cruise ) wanted = plan.ContactVelocity + relativeWanted * (cruise / relativeSpeed);
         var relative = wanted - ships.Velocities[ship];
         float correction = relative.Length();
         if ( correction < .03f ) {

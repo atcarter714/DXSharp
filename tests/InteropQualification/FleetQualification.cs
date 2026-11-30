@@ -33,6 +33,7 @@ internal static class FleetQualification {
         VerifyMerchantChoices( );
         VerifyColoniesAndStorage( );
         VerifyPiracy( );
+        VerifyLongChase( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -1020,6 +1021,33 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // Corvettes sent from Earth against raiders blockading Jupiter fly a planned transfer there, starting with the
+    // velocity they already carry around the Sun, and close in once they arrive. A straight chase capped at cruise speed
+    // around the Sun would trail raiders that Jupiter carries along faster than that, and never reach them.
+    private static void VerifyLongChase( ) {
+        const int body = 2;
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        Require( fleet.BeginSurvey( new( 0 ), body ), "long chase fixture surveys a prospect" );
+        AdvanceSurvey( fleet, body, "survey completes" );
+        Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "long chase fixture opens a trade route" );
+        AdvanceUntil( fleet, () => fleet.IsPirateControlled( body ), "raiders blockade the gas giant", 12000 );
+        var hulls = Enumerable.Repeat( new ExpeditionHull( HullRole.Corvette, fleet.Design, FleetSimulation.HullCapacity, 0, 0,
+            FleetStance.Aggressive, null ), 4 ).ToArray( );
+        fleet.ReceiveTravelHulls( hulls, default, survey: false );
+        int raider = Enumerable.Range( 0, fleet.Count ).First( ship => fleet.Alive( ship ) && fleet.FactionOf( ship ) == FactionId.Raiders );
+        var corvettes = Enumerable.Range( 0, fleet.SquadCount ).Where( squad => fleet.IsPlayerSquad( squad ) &&
+            fleet.Role( squad ) == HullRole.Corvette && fleet.ShipCount( squad ) > 0 ).ToArray( );
+        Require( corvettes.Length == 4 && corvettes.All( squad => fleet.LocalHost( fleet.Center( squad ) ) == FleetSimulation.Homeworld ),
+            "four corvettes wait in Earth orbit" );
+        foreach ( int squad in corvettes ) Require( fleet.Attack( new( squad ), raider ), "corvettes accept the distant attack" );
+        int trip = corvettes.Max( squad => fleet.RouteTicks( new( squad ) ) );
+        Require( corvettes.All( squad => fleet.Plan( new( squad ) ).Order == FlightOrder.Attack &&
+                fleet.RoutePhase( new( squad ) ) != NavigationPhase.Intercept && fleet.RouteTicks( new( squad ) ) > 0 ),
+            "an attack at another planet flies a planned transfer there instead of a straight chase" );
+        AdvanceUntil( fleet, () => fleet.FactionCount( FactionId.Raiders ) == 0, "corvettes from Earth reach and destroy the blockade", trip + 6000 );
+        Require( corvettes.Any( squad => fleet.ShipCount( squad ) > 0 ), "the strike survives the fight" );
     }
 
     private static void VerifyExplorationCampaign( ) {

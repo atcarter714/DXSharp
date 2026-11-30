@@ -42,8 +42,9 @@ internal sealed partial class FleetSimulation : IMotionField {
                 SteerTurn: Frontier ? TurnStep * flight.TurnRate : TurnStep,
                 Flight: flight ) );
             Vector2 squadAim = squad.Direction;
+            if ( squad.Order.Pursuit != 0 ) squad.Order = FollowPursuit( new( i ), squad.Order, squad.Center );
             if ( squad.Order.Enemy != 0 ) {
-                squad.Anchor = Chase( ref squad.Order, squad.Center, i, out var facing );
+                squad.Anchor = Chase( ref squad.Order, squad.Center, SquadVelocity( i ), i, out var facing );
                 squad.Direction = facing;
                 if ( Frontier && squad.Faction == 0 && squad.Order.Enemy == 0 )
                     squad.Order = ResumeOrbit( new( i ), squad.Center );
@@ -60,6 +61,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                 _ships.PreviousPositions[ship] = _ships.Positions[ship];
                 _ships.PreviousHeadings[ship] = _ships.Headings[ship];
                 ref var solo = ref _ships.Orders[ship];
+                if ( solo.Detached && solo.Pursuit != 0 ) solo = FollowPursuit( new( i, ship ), solo, _ships.Positions[ship] );
                 var slot = squad.Anchor + RotateSlot( _ships.Offsets[ship], squad.Direction );
                 if ( solo.Rejoining && WorldPoint.DistanceSquared( _ships.Positions[ship], slot ) <= 0.3f ) solo = default;
                 bool onCourse = Frontier && !solo.Rejoining && (solo.Detached ? solo.Body != 0 : squad.Order.Body != 0);
@@ -67,7 +69,7 @@ internal sealed partial class FleetSimulation : IMotionField {
                 plan.Squad = i;
                 plan.Aim = squadAim;
                 plan.Goal = solo.Detached
-                    ? solo.Enemy != 0 ? Chase( ref solo, _ships.Positions[ship], i, out _ )
+                    ? solo.Enemy != 0 ? Chase( ref solo, _ships.Positions[ship], _ships.Velocities[ship], i, out _ )
                         : onCourse ? Navigate( ref solo, out _, out plan.Aim ) : Resolve( ref solo, 1, out _ )
                     : slot;
                 int contact = (solo.Detached ? solo.Enemy : squad.Order.Enemy) - 1;

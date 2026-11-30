@@ -77,6 +77,9 @@ internal sealed partial class FleetSimulation {
         internal byte Body, Construction;
         internal ServiceOrder Service;
         internal int Enemy, ServiceTicks;
+        // A contact too far off to chase straight (see FleetCombat.LongChase), plus one. The order flies a planned
+        // transfer to the contact's planet and becomes an attack once the contact is within reach (see FollowPursuit).
+        internal int Pursuit;
         internal bool Detached, Survey, Waypoint, Rejoining, Settlement;
     }
 
@@ -254,8 +257,8 @@ internal sealed partial class FleetSimulation {
 
     internal FlightPlan Plan( FleetSelection selected ) {
         var order = EffectiveOrder( selected );
-        if ( order.Enemy != 0 && Alive( order.Enemy - 1 ) )
-            return new( FlightOrder.Attack, _ships.Positions[order.Enemy - 1], -1, order.Enemy - 1 );
+        int engaged = (order.Enemy != 0 ? order.Enemy : order.Pursuit) - 1;
+        if ( Alive( engaged ) ) return new( FlightOrder.Attack, _ships.Positions[engaged], -1, engaged );
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
             if ( Frontier ) {
@@ -593,7 +596,7 @@ internal sealed partial class FleetSimulation {
             if ( Frontier ) {
                 var leg = order.Transfer;
                 Append( BitConverter.SingleToUInt32Bits( order.Radius ) ); Append( order.Waypoint ? 1u : 0u ); Append( order.Rejoining ? 1u : 0u );
-                Append( order.Construction ); Append( order.Settlement ? 1u : 0u ); Append( (uint)order.Service ); Append( (uint)order.ServiceTicks );
+                Append( (uint)order.Pursuit ); Append( order.Construction ); Append( order.Settlement ? 1u : 0u ); Append( (uint)order.Service ); Append( (uint)order.ServiceTicks );
                 Append( (uint)leg.Start ); Append( (uint)leg.End ); AppendPoint( leg.From ); AppendPoint( leg.To );
                 AppendVector( leg.Departure ); AppendVector( leg.Arrival ); AppendVector( leg.Bend );
             }
