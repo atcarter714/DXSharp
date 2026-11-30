@@ -43,7 +43,7 @@ internal sealed partial class FleetHud {
     private static string PhaseName( NavigationPhase phase ) => phase switch {
         NavigationPhase.GravityAssist => "GRAVITY ASSIST", NavigationPhase.Burn => "DEPARTURE BURN", NavigationPhase.Coast => "COAST",
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
-        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", _ => "PARKED"
+        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "DEPARTURE WINDOW", _ => "PARKED"
     };
 
     private void FlightCard( Layout layout, FleetSimulation fleet, FleetSelection unit, float speed ) {
