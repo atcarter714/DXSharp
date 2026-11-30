@@ -86,6 +86,7 @@ internal sealed partial class FleetSimulation {
     internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false ) {
         if ( ships is < 2 or > MaxShips ) throw new ArgumentOutOfRangeException( nameof(ships) );
         if ( (uint)system >= CelestialSystem.Systems.Length ) throw new ArgumentOutOfRangeException( nameof(system) );
+        PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
         _bodyStore = new BodyStore( frontier ? (system == 0 ? CelestialSystem.BodyCount : CelestialSystem.FrontierBodyCount) : CelestialSystem.OuterBelt );
@@ -226,7 +227,7 @@ internal sealed partial class FleetSimulation {
     internal int Capturing { get; private set; } = -1;
     internal int CaptureTicks { get; private set; }
     internal bool Contested { get; private set; }
-    internal int Ore { get; private set; }
+    internal int Ore { get => PlayerFaction.Ore; private set => PlayerFaction.Ore = value; }
     internal int WingsBuilt { get; private set; }
     internal ReadOnlySpan<WorldPoint> Positions => _ships.Positions.AsSpan( 0, Count );
 
@@ -386,8 +387,10 @@ internal sealed partial class FleetSimulation {
         squad.Order = order;
         if ( order.Body == 0 && WorldPoint.DistanceSquared( order.Target, squad.Center ) > 0.25f )
             squad.Direction = Vector2.Normalize( order.Target - squad.Center );
+        // A ship that flew alone rejoins its squad's formation, except when it is the whole squad: the order was plotted
+        // from where that ship already is.
         for ( int i = squad.First; i < squad.First + squad.Count; ++i )
-            _ships.Orders[i] = new Order { Rejoining = Frontier && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
+            _ships.Orders[i] = new Order { Rejoining = Frontier && squad.Alive > 1 && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
         RefreshSurveys( );
     }
 
@@ -519,7 +522,9 @@ internal sealed partial class FleetSimulation {
         return corvettes;
     }
 
-    internal ulong StateHash( ) {
+    // account: false leaves out the stores this system shares with its faction, which change whenever another system
+    // of the faction earns or spends.
+    internal ulong StateHash( bool account = true ) {
         ulong hash = 14695981039346656037;
         if ( Frontier ) {
             Append( (uint)Charter ); Append( (uint)CharterEconomy );
@@ -539,7 +544,7 @@ internal sealed partial class FleetSimulation {
             Append( EscortsUpgrade ? 1u : 0u ); Append( FusionUpgrade ? 1u : 0u );
             Append( (uint)PiracyCycles ); Append( (uint)PirateOreLost ); Append( (uint)PirateEnergyLost );
             Append( (uint)MerchantAgreement ); Append( (uint)MerchantShipments );
-            Append( (uint)Energy ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
+            Append( account ? (uint)Energy : 0 ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );
                 foreach ( var order in YardQueue( body ) ) {
@@ -555,7 +560,7 @@ internal sealed partial class FleetSimulation {
         }
         Append( (uint)SystemIndex ); Append( (uint)Tick ); Append( (uint)Count ); Append( (uint)SquadCount ); Append( _seed );
         Append( (uint)Owner ); Append( (uint)Capturing ); Append( (uint)CaptureTicks ); Append( Contested ? 1u : 0u );
-        Append( (uint)ShotsFired ); Append( (uint)ShipsLost ); Append( (uint)Science ); Append( WeaponUpgrade ? 1u : 0u ); Append( (uint)YardBody ); Append( (uint)YardRemaining ); Append( IndustryUpgrade ? 1u : 0u );
+        Append( (uint)ShotsFired ); Append( (uint)ShipsLost ); Append( account ? (uint)Science : 0 ); Append( WeaponUpgrade ? 1u : 0u ); Append( (uint)YardBody ); Append( (uint)YardRemaining ); Append( IndustryUpgrade ? 1u : 0u );
         Append( (uint)_wingFinishTick ); Append( (uint)QueuedWings );
         for ( int i = 0; i < QueuedWings; ++i ) Append( (uint)_wingQueue[i].Duration );
         for ( int body = 0; body < _bodyStore.Poses.Length; ++body ) {
@@ -568,7 +573,7 @@ internal sealed partial class FleetSimulation {
                 foreach ( var facility in Facilities ) Append( (uint)_sites[facility][body] );
             }
         }
-        Append( (uint)Ore ); Append( (uint)WingsBuilt ); Append( (uint)_incomeTicks ); Append( _rivalPatrol ? 1u : 0u ); Append( _battle ? 1u : 0u );
+        Append( account ? (uint)Ore : 0 ); Append( (uint)WingsBuilt ); Append( (uint)_incomeTicks ); Append( _rivalPatrol ? 1u : 0u ); Append( _battle ? 1u : 0u );
         for ( int i = 0; i < SquadCount; ++i ) {
             ref readonly var squad = ref _squads[i];
             Append( (uint)squad.Count ); Append( (uint)squad.Faction );

@@ -8,7 +8,7 @@ namespace FleetBattler;
 internal static class BattleDraw {
     internal const uint EffectStride = 32;
     internal const uint ConstantCount = 20;
-    internal const int RouteSegments = 48, RouteCapacity = RouteSegments + 3;
+    internal const int RouteSegments = FleetSimulation.RouteResolution, RouteCapacity = RouteSegments + 3;
     // Per body: a work beam for each facility, the yard's welder, and a survey's scanner cone and footprint.
     internal const int SiteEffectCapacity = (FleetSimulation.FacilityCount + 4) * CelestialSystem.BodyCount;
 
@@ -305,27 +305,30 @@ internal static class BattleDraw {
 
     // The predicted route as a dashed line. It starts where it leaves a circle of clearance around the ship (just outside
     // the selection ring, see SystemView), so it never runs through, over or under the ship when the camera is close.
-    // Each segment carries how far along the route it starts and how long it is, so the shader spaces the dashes evenly
-    // along the whole route instead of restarting them at every segment.
+    // Each segment carries how far along the leg it starts and how long it is, so the shader spaces the dashes evenly
+    // along the whole route and keeps them fixed in space while the ship flies along it.
     internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, WorldPoint origin, float interpolation,
         float clearance = 0 ) {
         Span<WorldPoint> points = stackalloc WorldPoint[RouteSegments + 1];
-        if ( !fleet.CopyRoute( unit, points, out var routeEnd, interpolation ) ) return 0;
+        int pointCount = fleet.SampleRoute( unit, points, out var routeEnd, out float along, interpolation );
+        if ( pointCount < 2 ) return 0;
         var destination = routeEnd - origin;
         var ship = points[0] - origin;
         int count = 0;
-        float along = 0;
         bool clear = clearance <= 0;
-        for ( int i = 0; i < RouteSegments; ++i ) {
+        for ( int i = 0; i + 1 < pointCount; ++i ) {
             var start = points[i] - origin;
             var end = points[i + 1] - origin;
+            float full = Vector2.Distance( start, end );
             if ( !clear ) {
-                if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) continue;
-                start = ExitPoint( start, end, ship, clearance );
+                if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) { along += full; continue; }
+                var exit = ExitPoint( start, end, ship, clearance );
+                along += Vector2.Distance( start, exit );
+                start = exit;
                 clear = true;
             }
             float length = Vector2.Distance( start, end );
-            if ( length <= 1e-3f ) continue;
+            if ( length <= 1e-3f ) { along += length; continue; }
             output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( along, length, 2, 0 ) );
             along += length;
         }

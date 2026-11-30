@@ -159,9 +159,11 @@ internal sealed class WindowQualification {
                     _player.QueueCampaignBriefings();
                     var dispatchOffer = _player.Briefings.Single( offer => offer.Text == cache.Briefing );
                     dispatchOffer.Accept!();
-                    if ( new ResourceCost( remote.Ore, remote.Energy, remote.Science ) != cache.Accept.Stores ||
-                         homeStores != (_player.Home.Ore, _player.Home.Energy, _player.Home.Science) )
-                        throw new InvalidOperationException( "The expedition cache must credit Proxima's stockpile only." );
+                    var cap = _player.Home.ResourceCapacity;
+                    var expected = (Math.Min( cap.Ore, homeStores.Ore + cache.Accept.Stores.Ore ), Math.Min( cap.Energy, homeStores.Energy + cache.Accept.Stores.Energy ),
+                        Math.Min( cap.Science, homeStores.Science + cache.Accept.Stores.Science ));
+                    if ( (remote.Ore, remote.Energy, remote.Science) != expected || (_player.Home.Ore, _player.Home.Energy, _player.Home.Science) != expected )
+                        throw new InvalidOperationException( "The expedition cache must credit the faction's shared stores once." );
                 }
                 _player.Briefings.Enqueue( (new( "EXPEDITION ARRIVED", "PROXIMA / FLIGHT OPERATIONS",
                     "Receiver World is in sensor range.", ContentArt.Receiver, "FOCUS ARRIVAL", "KEEP CURRENT VIEW" ), null, null) );

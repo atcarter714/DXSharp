@@ -20,10 +20,20 @@ internal sealed partial class FleetSimulation {
     private int _researchWork;
     internal CampaignFaction PlayerFaction { get; private set; } = new();
 
-    internal void AttachFaction( CampaignFaction faction ) => PlayerFaction = faction;
+    // A system joins the account of the faction that holds it. Anything it held on its own account before is added in.
+    internal void AttachFaction( CampaignFaction faction ) {
+        if ( faction == PlayerFaction ) return;
+        var own = PlayerFaction;
+        own.Leave( this );
+        PlayerFaction = faction;
+        faction.Join( this );
+        faction.Ore += own.Ore;
+        faction.Energy += own.Energy;
+        faction.Science += own.Science;
+    }
     internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name : Factions.Name( faction );
 
-    internal int Energy { get; private set; }
+    internal int Energy { get => PlayerFaction.Energy; private set => PlayerFaction.Energy = value; }
     private bool _frontierProgression;
     // Campaign scenarios run on the campaign calendar and take their durations from Content/pacing.json.
     internal bool FrontierProgression {
@@ -70,11 +80,14 @@ internal sealed partial class FleetSimulation {
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
         (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );
-    internal ResourceCost ResourceCapacity {
+    internal ResourceCost ResourceCapacity => Frontier ? PlayerFaction.Capacity : new( 999, 999, 999 );
+
+    // What this system's stores add to its faction's account.
+    internal ResourceCost StoreCapacity {
         get {
-            if ( !Frontier ) return new( 999, 999, 999 );
+            if ( !Frontier ) return default;
             int ground = _sites.OnlineCount( PlanetFacility.SurfaceStore, Tick ), orbit = _sites.OnlineCount( PlanetFacility.OrbitalStore, Tick );
-            return new( 400 + 250 * ground + 180 * orbit, 400 + 100 * ground + 250 * orbit + (Researched( ResearchTopic.ThermalStores ) ? 150 : 0), 400 + 50 * ground + 50 * orbit );
+            return new( 250 * ground + 180 * orbit, 100 * ground + 250 * orbit, 50 * ground + 50 * orbit );
         }
     }
 
@@ -109,10 +122,22 @@ internal sealed partial class FleetSimulation {
 
     internal bool Researched( ResearchTopic topic ) => PlayerFaction.Knows( topic );
 
+    // Why a project can't be started yet, or null. A lock (unavailable, a missing prerequisite or a rival
+    // specialization) comes first; then waits that pass on their own: another project, no lab, short stores.
     internal string? ResearchBlock( ResearchTopic topic ) {
+        if ( ResearchLock( topic ) is { } locked ) return locked;
+        if ( Researched( topic ) ) return "COMPLETE";
+        if ( PlayerFaction.ResearchSystem is { } researchSystem )
+            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
+        if ( ScienceIncome == 0 ) return "BUILD A LAB";
+        return Shortfall( Tech( topic ).Cost );
+    }
+
+    internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
+
+    private string? ResearchLock( ResearchTopic topic ) {
         if ( !Frontier || (uint)topic >= (uint)ResearchCatalog.Current.Count ) return "PROJECT UNAVAILABLE";
         var tech = Tech( topic );
-        if ( Researched( topic ) ) return "COMPLETE";
         if ( tech.Exclusive is { } group ) {
             for ( int i = 0; i < ResearchCatalog.Current.Count; ++i ) {
                 var other = (ResearchTopic)i;
@@ -122,10 +147,18 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( var prerequisite in tech.Requires )
             if ( !Researched( prerequisite ) ) return Tech( prerequisite ).Name;
-        if ( PlayerFaction.ResearchSystem is { } researchSystem )
-            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
-        if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return CanAfford( tech.Cost ) ? null : "INSUFFICIENT RESOURCES";
+        return null;
+    }
+
+    // Names every resource the stores lack, such as "NEED 2 ENERGY", or null when the cost is covered.
+    internal string? Shortfall( ResourceCost cost ) {
+        int ore = cost.Ore - Ore, energy = cost.Energy - Energy, science = cost.Science - Science;
+        if ( ore <= 0 && energy <= 0 && science <= 0 ) return null;
+        var parts = new List<string>( 3 );
+        if ( ore > 0 ) parts.Add( $"{ore} ORE" );
+        if ( energy > 0 ) parts.Add( $"{energy} ENERGY" );
+        if ( science > 0 ) parts.Add( $"{science} SCIENCE" );
+        return $"NEED {string.Join( ", ", parts )}";
     }
 
     internal bool CanResearch( ResearchTopic topic ) => ResearchBlock( topic ) is null;
@@ -295,10 +328,7 @@ internal sealed partial class FleetSimulation {
         }
         if ( blueprint == HullBlueprint.Scout && ActiveScouts( ) + _scoutsReserved >= 2 ) return "SCOUT LIMIT REACHED";
         if ( blueprint == HullBlueprint.Miner && ActiveMiners( ) + _minersReserved >= MaxWorkers ) return "CONSTRUCTOR LIMIT REACHED";
-        var cost = Hull( blueprint ).Cost;
-        if ( Ore < cost.Ore ) return "INSUFFICIENT ORE";
-        if ( Energy < cost.Energy ) return "INSUFFICIENT ENERGY";
-        return null;
+        return Shortfall( Hull( blueprint ).Cost );
     }
 
     internal bool QueueShip( int body, HullBlueprint blueprint ) {

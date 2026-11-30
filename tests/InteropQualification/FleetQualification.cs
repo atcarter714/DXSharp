@@ -34,6 +34,10 @@ internal static class FleetQualification {
         VerifyColoniesAndStorage( );
         VerifyPiracy( );
         VerifyLongChase( );
+        VerifyHeldOrbit( );
+        VerifySoloRejoin( );
+        VerifyRouteSampling( );
+        VerifyFactionAccount( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -638,7 +642,7 @@ internal static class FleetQualification {
         fleet.FillInstances( visual, scout );
         Vector2 previousHeading = visual[0].Heading;
         int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, default, 1 );
-        Require( initialSegments == BattleDraw.RouteCapacity && preview[initialSegments - 1].Segment.X == (float)expected.X &&
+        Require( initialSegments > 3 && preview[initialSegments - 1].Segment.X == (float)expected.X &&
             preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == (float)originalBelt.X,
             "rendered route distinguishes the moving host from the predicted rendezvous" );
         for ( ; fleet.Tick < end; fleet.Step( ) ) {
@@ -794,6 +798,15 @@ internal static class FleetQualification {
             !fleet.CancelShip( home, 0 ) && !fleet.CancelSite( home, PlanetFacility.Yard ),
             "completed infrastructure and empty queues reject cancellation" );
         AdvanceUntil( fleet, () => fleet.IndustryUpgrade, "industrial research completes", 1050 );
+        var fireControl = FleetSimulation.Tech( ResearchTopic.Weapons ).Cost;
+        string? shortfall = fleet.Energy >= fireControl.Energy && fleet.Science >= fireControl.Science && fleet.Ore >= fireControl.Ore ? null :
+            "NEED " + string.Join( ", ", new[] { (fireControl.Ore - fleet.Ore, "ORE"), (fireControl.Energy - fleet.Energy, "ENERGY"),
+                (fireControl.Science - fleet.Science, "SCIENCE") }.Where( lack => lack.Item1 > 0 ).Select( lack => $"{lack.Item1} {lack.Item2}" ) );
+        Require( fleet.ResearchUnlocked( ResearchTopic.Weapons ) && !fleet.ResearchUnlocked( ResearchTopic.Escorts ) &&
+            fleet.ResearchBlock( ResearchTopic.Weapons ) == shortfall && fleet.CanResearch( ResearchTopic.Weapons ) == (shortfall is null) &&
+            fleet.Shortfall( new( fleet.Ore, fleet.Energy + 2, fleet.Science + 10 ) ) == "NEED 2 ENERGY, 10 SCIENCE" &&
+            fleet.Shortfall( new( fleet.Ore, fleet.Energy, fleet.Science ) ) is null,
+            "a finished prerequisite unlocks its project, and a short store names exactly what is missing" );
         Require( fleet.Hull( HullBlueprint.Corvette ).Cost.Ore == 14 && fleet.Hull( HullBlueprint.Corvette ).Duration == 100,
             "completed industry research reduces cost and time for new orders" );
         Require( fleet.ConstructionBlock( home, PlanetFacility.Habitat, miner ) == "REQUIRES HABITAT ENGINEERING" &&
@@ -930,9 +943,10 @@ internal static class FleetQualification {
             fleet.CyanCount == originShips - 3 && fleet.NavalUsed == 0 &&
             !campaign.Depart( selected ), "departure atomically removes the expedition from Sol and prevents a duplicate" );
         var expedition = campaign.InTransit.GetValueOrDefault( );
-        ulong chartBeforeArrival = chart.StateHash( );
+        // Sol's work changes the faction's shared stores, so the chart's own state is compared without them.
+        ulong chartBeforeArrival = chart.StateHash( account: false );
         CampaignUntil( () => fleet.Tick == expedition.ArrivalTick - 1, "expedition is approaching Proxima", FleetSimulation.ExpeditionDuration );
-        Require( chart.StateHash( ) == chartBeforeArrival && !chart.CanSeeContacts && campaign.HullsAt( FleetSimulation.Proxima ) == 0 &&
+        Require( chart.StateHash( account: false ) == chartBeforeArrival && !chart.CanSeeContacts && campaign.HullsAt( FleetSimulation.Proxima ) == 0 &&
             !campaign.TryTakeEvent( out _ ), "visiting a remote chart cannot advance remote state or reveal the expedition before arrival" );
         fleet.Step( );
         campaign.Advance( );
@@ -1021,6 +1035,118 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // Ore, energy and science belong to the faction, not to a star system: Proxima's chart draws on the same account as
+    // Sol, a build in Sol leaves less for Proxima, and stores built in either system raise the one shared limit.
+    private static void VerifyFactionAccount( ) {
+        var sol = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        sol.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var campaign = new FleetCampaign( sol, 37 );
+        var proxima = campaign.System( FleetSimulation.Proxima );
+        Require( ReferenceEquals( proxima.PlayerFaction, sol.PlayerFaction ) && proxima.Ore == sol.Ore && proxima.Energy == sol.Energy &&
+            proxima.Science == sol.Science && proxima.ResourceCapacity == sol.ResourceCapacity && sol.Ore > 0,
+            "Proxima opens on the faction's own stores and limits" );
+        int miner = Enumerable.Range( 0, sol.Count ).First( s => sol.Alive( s ) && sol.IsPlayerSquad( sol.SquadronOf( s ) ) &&
+            sol.Role( sol.SquadronOf( s ) ) == HullRole.Miner );
+        var worker = new FleetSelection( sol.SquadronOf( miner ) );
+        var facility = FleetSimulation.Facilities.ToArray( ).First( f => FleetSimulation.Facility( f ).Cost.Ore > 0 &&
+            sol.ConstructionBlock( FleetSimulation.Homeworld, f, worker ) is null );
+        int ore = sol.Ore;
+        Require( sol.BuildFacility( FleetSimulation.Homeworld, facility, worker ) && sol.Ore < ore && proxima.Ore == sol.Ore,
+            $"a build in Sol is paid from the shared account ({ore} to {sol.Ore}, Proxima {proxima.Ore})" );
+    }
+
+    // The drawn route to Jupiter is smooth and holds still. It used to be 48 points spread over whatever was left of the
+    // leg, re-spread every frame: corners of up to 7 degrees, points sliding along the curve as the ship advanced, and
+    // dashes counted from the ship so they crawled with it.
+    private static void VerifyRouteSampling( ) {
+        const int jupiter = 2;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        var unit = new FleetSelection( fleet.SquadronOf( ship ) );
+        Require( fleet.Orbit( unit, jupiter ), "the constructor is sent to Jupiter" );
+        int trip = fleet.RouteTicks( unit );
+        var points = new WorldPoint[FleetSimulation.RouteResolution + 1];
+        var previous = new Dictionary<WorldPoint, float>( );
+        float sharpest = 0, slip = 0;
+        int frames = 0, moved = 0;
+        for ( int tick = 0; tick < trip - 1; ++tick, fleet.Step( ) ) {
+            for ( int frame = 1; frame <= 2; ++frame ) {
+                int count = fleet.SampleRoute( unit, points, out var destination, out float along, frame / 2f );
+                if ( count < 3 ) continue;
+                Require( points[count - 1] == destination, "the drawn route ends at the plotted rendezvous" );
+                var current = new Dictionary<WorldPoint, float>( );
+                along += WorldPoint.Distance( points[0], points[1] );
+                for ( int i = 1; i < count; ++i ) {
+                    if ( i > 1 ) along += WorldPoint.Distance( points[i - 1], points[i] );
+                    current[points[i]] = along;
+                    if ( frames > 0 ) {
+                        if ( previous.TryGetValue( points[i], out float before ) ) slip = MathF.Max( slip, MathF.Abs( before - along ) );
+                        else ++moved;
+                    }
+                    if ( i + 1 < count ) {
+                        var incoming = Vector2.Normalize( points[i] - points[i - 1] );
+                        var outgoing = Vector2.Normalize( points[i + 1] - points[i] );
+                        if ( i > 1 ) sharpest = MathF.Max( sharpest, MathF.Acos( Math.Clamp( Vector2.Dot( incoming, outgoing ), -1, 1 ) ) );
+                    }
+                }
+                previous = current;
+                ++frames;
+            }
+        }
+        Require( frames > trip && sharpest < 2 * MathF.PI / 180 && moved == 0 && slip < 0.01f,
+            $"the drawn route bends under 2 degrees per point ({sharpest * 180 / MathF.PI:F2}), its points stay put ({moved} moved) " +
+            $"and its dashes stay fixed in space ({slip:F4} drift)" );
+    }
+
+    // A constructor given an order of its own, then sent on as its one-ship squad, flies the squad's transfer. It used to
+    // try to rejoin its squad's formation at cruise speed measured against the Sun, fell behind a course that leaves Earth
+    // far faster than that, and was left in space while its flight plan read parked at Mars.
+    private static void VerifySoloRejoin( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        int squad = fleet.SquadronOf( ship );
+        Require( fleet.Orbit( new( squad, ship ), FleetSimulation.Homeworld ), "the constructor takes an order of its own" );
+        for ( int i = 0; i < 200; ++i ) fleet.Step( );
+        Require( fleet.Orbit( new( squad ), mars ), "the constructor's squad is sent to Mars" );
+        int trip = fleet.RouteTicks( new( squad ) );
+        AdvanceUntil( fleet, () => fleet.RouteTicks( new( squad ) ) == 0, "the transfer to Mars ends", trip + 10 );
+        for ( int i = 0; i < 600; ++i ) fleet.Step( );
+        float distance = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+        Require( MathF.Abs( distance - fleet.OrbitRadius( mars, 1 ) ) < 0.5f && fleet.RoutePhase( new( squad, ship ) ) == NavigationPhase.Parked,
+            $"the constructor arrives in Mars orbit with its squad ({distance:F1} from Mars)" );
+    }
+
+    // Settling, surveying or building from a parking orbit gives the colony ship an order of its own around the same
+    // planet. It keeps flying the circle it is on instead of braking out of orbit and flying back to it.
+    private static void VerifyHeldOrbit( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        fleet.ReceiveTravelHulls( [new ExpeditionHull( HullRole.Colony, fleet.Design, FleetSimulation.HullCapacity, 0, 0, FleetStance.Passive, null )],
+            default, survey: false );
+        int ship = Enumerable.Range( 0, fleet.Count ).Last( s => fleet.Alive( s ) && fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Colony );
+        int squad = fleet.SquadronOf( ship );
+        Require( fleet.Orbit( new( squad ), mars ), "the colony ship accepts a transfer to Mars" );
+        AdvanceUntil( fleet, () => fleet.RouteTicks( new( squad ) ) == 0 && fleet.LocalHost( fleet.Center( squad ) ) == mars,
+            "the colony ship reaches Mars orbit", 60000 );
+        for ( int i = 0; i < 300; ++i ) fleet.Step( );
+        float parked = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+        Require( fleet.Orbit( new( squad, ship ), mars ) && fleet.RouteTicks( new( squad, ship ) ) == 0,
+            "a ship ordered around the planet it already orbits plots no transfer" );
+        float low = parked, high = parked;
+        for ( int i = 0; i < 1200; ++i ) {
+            fleet.Step( );
+            float distance = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+            low = MathF.Min( low, distance ); high = MathF.Max( high, distance );
+        }
+        Require( high - low < 0.05f && low > fleet.Bodies[mars].Radius,
+            $"the ship stays on its parking circle ({low:F2} to {high:F2} from a {parked:F2} orbit)" );
     }
 
     // Corvettes sent from Earth against raiders blockading Jupiter fly a planned transfer there, starting with the

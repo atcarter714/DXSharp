@@ -231,7 +231,7 @@ internal sealed partial class FleetHud {
         string source = route.Source == 0 ? "SOL" : CelestialSystem.Systems[route.Source];
         _canvas.FitText( route.RallyCrew ? $"FIRST CROSSING / {destination}" : destination, x + 33, y + 10, w - 45, 1.5f, White );
         string summary = colony is not null && route.Source == route.Destination
-            ? $"LOCAL / {colony.Ore} ORE   {colony.Energy} ENERGY   {colony.Science} SCI"
+            ? $"FACTION STORES / {colony.Ore} ORE   {colony.Energy} ENERGY   {colony.Science} SCI"
             : $"FROM {source} / {route.Selected} HULLS SELECTED";
         _canvas.FitText( summary, x + 10, y + 32, w - 20, .95f, Label );
         if ( route.InTransit ) {
