@@ -41,7 +41,7 @@ internal sealed partial class FleetSimulation {
         if ( !Researched( ResearchTopic.ClimateEngineering ) ) return "RESEARCH CLIMATE ENGINEERING";
         if ( SiteRemaining( body, PlanetFacility.Habitat ) != 0 || SiteRemaining( body, PlanetFacility.Solar ) != 0 )
             return "NEEDS LOCAL HABITAT AND SOLAR ARRAY";
-        return CanAfford( ClimateCost ) ? null : "NEEDS 55 ORE / 100 ENERGY / 30 SCI";
+        return Shortfall( ClimateCost ) is { } shortfall ? $"{shortfall} / COSTS {ClimateCost.Ore} ORE, {ClimateCost.Energy} ENERGY, {ClimateCost.Science} SCIENCE" : null;
     }
 
     internal bool BeginClimateProject( int body ) {

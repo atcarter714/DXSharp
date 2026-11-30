@@ -185,6 +185,15 @@ internal sealed partial class FleetSimulation {
             previous.Survey = survey;
             return previous;
         }
+        // The only ship of a squad already bound for this host takes over the squad's own course or berth unchanged. A
+        // colony ship told to settle from its parking orbit used to plot a fresh leg to the berth it was already at, braking
+        // out of its orbit and flying back into it.
+        if ( departureTick is null && waypoint is null && fixedBerth is null && unit.IsShip && ShipCount( unit.Squad ) == 1 &&
+             previous.Transfer.Flyby is null && previous.Body == host + 1 && !previous.Waypoint ) {
+            previous.Survey = survey;
+            previous.Detached = true;
+            return previous;
+        }
         int count = unit.IsShip ? 1 : Math.Max( 1, ShipCount( unit.Squad ) );
         var local = (waypoint ?? from) - _bodyStore.Poses[host].Center;
         float radius = fixedBerth?.X ?? (waypoint is null ? OrbitRadius( host, count ) : MathF.Max( local.Length( ), OrbitRadius( 0, count ) ));

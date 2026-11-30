@@ -60,7 +60,7 @@ internal sealed partial class FleetSimulation {
         if ( plan.UpgradeBonus == 0 ) return "NO UPGRADE PACKAGE";
         if ( SiteUpgradeRemaining( body, facility ) >= 0 ) return "UPGRADE ALREADY ORDERED";
         if ( plan.Requirement is { } requirement && !Researched( requirement ) ) return $"REQUIRES {Tech( requirement ).Name}";
-        return CanAfford( plan.UpgradeCost ) ? null : "INSUFFICIENT RESOURCES";
+        return Shortfall( plan.UpgradeCost );
     }
 
     internal bool UpgradeSite( int body, PlanetFacility facility ) {
@@ -130,9 +130,7 @@ internal sealed partial class FleetSimulation {
                 if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
         }
         var cost = plan.Cost;
-        if ( Ore < cost.Ore ) return "INSUFFICIENT ORE";
-        if ( Energy < cost.Energy ) return "INSUFFICIENT ENERGY";
-        return null;
+        return Shortfall( cost );
     }
 
     private bool ValidConstructor( FleetSelection worker ) => (uint)worker.Squad < (uint)SquadCount &&

@@ -34,6 +34,7 @@ internal static class FleetQualification {
         VerifyColoniesAndStorage( );
         VerifyPiracy( );
         VerifyLongChase( );
+        VerifyHeldOrbit( );
         VerifyExplorationCampaign( );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
@@ -794,6 +795,15 @@ internal static class FleetQualification {
             !fleet.CancelShip( home, 0 ) && !fleet.CancelSite( home, PlanetFacility.Yard ),
             "completed infrastructure and empty queues reject cancellation" );
         AdvanceUntil( fleet, () => fleet.IndustryUpgrade, "industrial research completes", 1050 );
+        var fireControl = FleetSimulation.Tech( ResearchTopic.Weapons ).Cost;
+        string? shortfall = fleet.Energy >= fireControl.Energy && fleet.Science >= fireControl.Science && fleet.Ore >= fireControl.Ore ? null :
+            "NEED " + string.Join( ", ", new[] { (fireControl.Ore - fleet.Ore, "ORE"), (fireControl.Energy - fleet.Energy, "ENERGY"),
+                (fireControl.Science - fleet.Science, "SCIENCE") }.Where( lack => lack.Item1 > 0 ).Select( lack => $"{lack.Item1} {lack.Item2}" ) );
+        Require( fleet.ResearchUnlocked( ResearchTopic.Weapons ) && !fleet.ResearchUnlocked( ResearchTopic.Escorts ) &&
+            fleet.ResearchBlock( ResearchTopic.Weapons ) == shortfall && fleet.CanResearch( ResearchTopic.Weapons ) == (shortfall is null) &&
+            fleet.Shortfall( new( fleet.Ore, fleet.Energy + 2, fleet.Science + 10 ) ) == "NEED 2 ENERGY, 10 SCIENCE" &&
+            fleet.Shortfall( new( fleet.Ore, fleet.Energy, fleet.Science ) ) is null,
+            "a finished prerequisite unlocks its project, and a short store names exactly what is missing" );
         Require( fleet.Hull( HullBlueprint.Corvette ).Cost.Ore == 14 && fleet.Hull( HullBlueprint.Corvette ).Duration == 100,
             "completed industry research reduces cost and time for new orders" );
         Require( fleet.ConstructionBlock( home, PlanetFacility.Habitat, miner ) == "REQUIRES HABITAT ENGINEERING" &&
@@ -1021,6 +1031,32 @@ internal static class FleetQualification {
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // Settling, surveying or building from a parking orbit gives the colony ship an order of its own around the same
+    // planet. It keeps flying the circle it is on instead of braking out of orbit and flying back to it.
+    private static void VerifyHeldOrbit( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        fleet.ReceiveTravelHulls( [new ExpeditionHull( HullRole.Colony, fleet.Design, FleetSimulation.HullCapacity, 0, 0, FleetStance.Passive, null )],
+            default, survey: false );
+        int ship = Enumerable.Range( 0, fleet.Count ).Last( s => fleet.Alive( s ) && fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Colony );
+        int squad = fleet.SquadronOf( ship );
+        Require( fleet.Orbit( new( squad ), mars ), "the colony ship accepts a transfer to Mars" );
+        AdvanceUntil( fleet, () => fleet.RouteTicks( new( squad ) ) == 0 && fleet.LocalHost( fleet.Center( squad ) ) == mars,
+            "the colony ship reaches Mars orbit", 60000 );
+        for ( int i = 0; i < 300; ++i ) fleet.Step( );
+        float parked = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+        Require( fleet.Orbit( new( squad, ship ), mars ) && fleet.RouteTicks( new( squad, ship ) ) == 0,
+            "a ship ordered around the planet it already orbits plots no transfer" );
+        float low = parked, high = parked;
+        for ( int i = 0; i < 1200; ++i ) {
+            fleet.Step( );
+            float distance = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
+            low = MathF.Min( low, distance ); high = MathF.Max( high, distance );
+        }
+        Require( high - low < 0.05f && low > fleet.Bodies[mars].Radius,
+            $"the ship stays on its parking circle ({low:F2} to {high:F2} from a {parked:F2} orbit)" );
     }
 
     // Corvettes sent from Earth against raiders blockading Jupiter fly a planned transfer there, starting with the

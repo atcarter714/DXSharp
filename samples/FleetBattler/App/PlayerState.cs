@@ -505,7 +505,7 @@ internal sealed class PlayerState {
         bool started = Fleet.BuildFacility( body, facility, builder );
         Notify( started ? facility == PlanetFacility.Mine && Fleet.Frontier ? "MINER DISPATCHED TO BUILD" : $"{name} CONSTRUCTION STARTED"
             : !status.Surveyed ? "SURVEY THIS BODY BEFORE BUILDING"
-            : Fleet.Ore < cost ? "INSUFFICIENT ORE FOR CONSTRUCTION"
+            : Fleet.Ore < cost ? $"NEED {cost - Fleet.Ore} ORE / COSTS {cost} ORE"
             : facility == PlanetFacility.Mine && Fleet.Frontier ? "SELECT AN AVAILABLE MINER AT A DEPOSIT" : "CONSTRUCTION SLOT UNAVAILABLE" );
         if ( started ) _cues.Cue( SoundCue.Launch );
     }

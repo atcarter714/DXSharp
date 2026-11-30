@@ -32,7 +32,7 @@ internal sealed partial class FleetHud {
             _canvas.Rect( 0, 0, w, h, Panel, 1 );
             _canvas.Text( fleet is null ? "TECHNOLOGY ARCHIVE" : "RESEARCH DIRECTORATE", left, 16, 2.2f, White );
             _canvas.FitText( fleet is null ? "CAMPAIGN REFERENCE / PROJECTS AND PREREQUISITES" :
-                $"SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ScienceIncome} PER CYCLE", left, 44, w - 120, 1, ScienceTint );
+                $"ORE {fleet.Ore}   /   ENERGY {fleet.Energy}   /   SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ScienceIncome} PER CYCLE", left, 44, w - 120, 1, ScienceTint );
             Button( w - 93, 12, 76, fleet is null ? "BACK TO TITLE" : "BACK TO FLIGHT", true );
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
@@ -62,9 +62,11 @@ internal sealed partial class FleetHud {
                 Art( (Tile)project.Artwork, left + 4, y + 4, 35, rowHeight - 12 );
                 _canvas.FitText( project.Name, left + 46, y + 7, split - left - 50, 1.1f, White );
                 if ( fleet is not null ) {
+                    bool locked = !fleet.Researched( topic ) && !fleet.ResearchUnlocked( topic );
                     string state = fleet.Researched( topic ) ? "COMPLETE" : fleet.ActiveResearch == topic ? "IN PROGRESS" :
-                        fleet.CanResearch( topic ) ? "READY TO START" : "LOCKED";
-                    _canvas.FitText( state, left + 46, y + 24, split - left - 50, .95f, state == "LOCKED" ? Disabled : SpaceDraw.Cyan );
+                        locked ? "LOCKED" : fleet.ResearchBlock( topic ) ?? "READY TO START";
+                    _canvas.FitText( state, left + 46, y + 24, split - left - 50, .95f,
+                        locked ? Disabled : fleet.CanResearch( topic ) || fleet.ActiveResearch == topic || fleet.Researched( topic ) ? SpaceDraw.Cyan : EnergyTint );
                 }
             }
             if ( Hit( left, y, split - left, rowHeight - 4 ) ) { desk.Select( topic ); return false; }
@@ -82,7 +84,7 @@ internal sealed partial class FleetHud {
         float linkY = title + Math.Min( 97, Math.Max( 55, action-title-53 ) );
         foreach ( var prerequisite in tech.Requires ) {
             if ( linkY + 21 >= action ) break;
-            if ( draw ) Button( right, linkY, detail, $"REQUIRES / {FleetSimulation.Tech( prerequisite ).Name}", true );
+            if ( draw ) Button( right, linkY, detail, $"{(fleet?.Researched( prerequisite ) == true ? "DONE" : "REQUIRES")} / {FleetSimulation.Tech( prerequisite ).Name}", true );
             if ( Hit( right, linkY, detail, 21 ) ) { desk.Select( prerequisite ); return false; }
             linkY += 23;
         }

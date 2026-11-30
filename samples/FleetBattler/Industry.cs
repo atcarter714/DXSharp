@@ -109,10 +109,22 @@ internal sealed partial class FleetSimulation {
 
     internal bool Researched( ResearchTopic topic ) => PlayerFaction.Knows( topic );
 
+    // Why a project can't be started yet, or null. A lock (unavailable, a missing prerequisite or a rival
+    // specialization) comes first; then waits that pass on their own: another project, no lab, short stores.
     internal string? ResearchBlock( ResearchTopic topic ) {
+        if ( ResearchLock( topic ) is { } locked ) return locked;
+        if ( Researched( topic ) ) return "COMPLETE";
+        if ( PlayerFaction.ResearchSystem is { } researchSystem )
+            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
+        if ( ScienceIncome == 0 ) return "BUILD A LAB";
+        return Shortfall( Tech( topic ).Cost );
+    }
+
+    internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
+
+    private string? ResearchLock( ResearchTopic topic ) {
         if ( !Frontier || (uint)topic >= (uint)ResearchCatalog.Current.Count ) return "PROJECT UNAVAILABLE";
         var tech = Tech( topic );
-        if ( Researched( topic ) ) return "COMPLETE";
         if ( tech.Exclusive is { } group ) {
             for ( int i = 0; i < ResearchCatalog.Current.Count; ++i ) {
                 var other = (ResearchTopic)i;
@@ -122,10 +134,18 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( var prerequisite in tech.Requires )
             if ( !Researched( prerequisite ) ) return Tech( prerequisite ).Name;
-        if ( PlayerFaction.ResearchSystem is { } researchSystem )
-            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
-        if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return CanAfford( tech.Cost ) ? null : "INSUFFICIENT RESOURCES";
+        return null;
+    }
+
+    // Names every resource the stores lack, such as "NEED 2 ENERGY", or null when the cost is covered.
+    internal string? Shortfall( ResourceCost cost ) {
+        int ore = cost.Ore - Ore, energy = cost.Energy - Energy, science = cost.Science - Science;
+        if ( ore <= 0 && energy <= 0 && science <= 0 ) return null;
+        var parts = new List<string>( 3 );
+        if ( ore > 0 ) parts.Add( $"{ore} ORE" );
+        if ( energy > 0 ) parts.Add( $"{energy} ENERGY" );
+        if ( science > 0 ) parts.Add( $"{science} SCIENCE" );
+        return $"NEED {string.Join( ", ", parts )}";
     }
 
     internal bool CanResearch( ResearchTopic topic ) => ResearchBlock( topic ) is null;
@@ -295,10 +315,7 @@ internal sealed partial class FleetSimulation {
         }
         if ( blueprint == HullBlueprint.Scout && ActiveScouts( ) + _scoutsReserved >= 2 ) return "SCOUT LIMIT REACHED";
         if ( blueprint == HullBlueprint.Miner && ActiveMiners( ) + _minersReserved >= MaxWorkers ) return "CONSTRUCTOR LIMIT REACHED";
-        var cost = Hull( blueprint ).Cost;
-        if ( Ore < cost.Ore ) return "INSUFFICIENT ORE";
-        if ( Energy < cost.Energy ) return "INSUFFICIENT ENERGY";
-        return null;
+        return Shortfall( Hull( blueprint ).Cost );
     }
 
     internal bool QueueShip( int body, HullBlueprint blueprint ) {

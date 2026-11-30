@@ -168,6 +168,12 @@ internal sealed partial class FleetHud {
                 else text.TryWrite( $"+{amount} {kindText}{(upgrade == 0 ? " / II" : "")}", out length );
                 if ( upgrade < 0 && plan.UpgradeBonus > 0 )
                     _canvas.Text( "UP", x + width - 26, top + 7, 1, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
+            } else if ( block is not null && block.StartsWith( "NEED " ) ) {
+                // Short of the price: keep the price on the row and say what is missing beside it.
+                float costWidth = 37 * ((plan.Cost.Ore > 0 ? 1 : 0) + (plan.Cost.Energy > 0 ? 1 : 0) + (plan.Cost.Science > 0 ? 1 : 0));
+                Cost( plan.Cost, x + 45, top + 12 );
+                _canvas.FitText( block, x + 47 + costWidth, top + 13, width - 57 - costWidth, 1, SpaceDraw.Amber );
+                continue;
             } else if ( block is not null ) length = CopyStatus( block, text );
             else {
                 _canvas.Text( plan.Layer == SiteLayer.Surface ? "SURFACE" : "ORBIT", x + 45, top + 13, 1, Label );

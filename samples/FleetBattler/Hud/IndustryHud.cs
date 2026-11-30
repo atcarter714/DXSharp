@@ -172,13 +172,17 @@ internal sealed partial class FleetHud {
                 _canvas.Text( line[..length], x + 17 + inset, row + 33, 1, ScienceTint );
                 Progress( new( x + 145, row + 36 ), 105, fleet.ResearchProgress, ScienceTint );
                 Button( x + 270, row + 25, 64, "CANCEL", true );
-            } else if ( fleet.ResearchBlock( topic ) is { } block && block != "INSUFFICIENT RESOURCES" ) {
-                line.TryWrite( $"REQUIRES / {block}", out int length );
+            } else if ( !fleet.ResearchUnlocked( topic ) ) {
+                var block = fleet.ResearchBlock( topic );
+                line.TryWrite( $"{(block is not null && block.StartsWith( "SPECIALIZED" ) ? "" : "REQUIRES / ")}{block}", out int length );
                 _canvas.FitText( line[..length], x + 17 + inset, row + 34, 310 - inset, 1, Disabled );
             } else {
                 Cost( tech.Cost, x + 17 + inset, row + 33 );
-                line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out int length );
-                _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
+                if ( fleet.ResearchBlock( topic ) is { } wait ) _canvas.FitText( wait, x + 139 + inset, row + 34, 128 - inset, 1, EnergyTint );
+                else {
+                    line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out int length );
+                    _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
+                }
                 Button( x + 270, row + 25, 64, "START", fleet.CanResearch( topic ) );
             }
         }
