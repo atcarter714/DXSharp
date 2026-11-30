@@ -23,6 +23,7 @@ internal static class FleetQualification {
         VerifyOrbitalSurveys( );
         VerifyPlanetSurfaces( );
         VerifyBodyAxes( );
+        VerifyGalacticSky( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -320,6 +321,34 @@ internal static class FleetQualification {
 
     // Bodies are solid spheres with real axes: each pole leans by its body's tilt, each frame is a proper rotation, and a
     // moon that keeps one face to its planet does so as it moves.
+    private static void VerifyGalacticSky( ) {
+        const float Degrees = MathF.PI / 180;
+        var pole = GalacticSky.Pole;
+        var center = GalacticSky.Center;
+        var measured = GalacticSky.Ecliptic( GalacticSky.CenterLongitude, GalacticSky.CenterLatitude );
+        float leaning = MathF.Acos( Vector3.Dot( pole, BodyAxes.North ) ) / Degrees;
+        Require( MathF.Abs( pole.Length( ) - 1 ) < 1e-5f && MathF.Abs( center.Length( ) - 1 ) < 1e-5f && MathF.Abs( Vector3.Dot( measured, pole ) ) < .01f &&
+            Vector3.Dot( measured, center ) > MathF.Cos( .6f * Degrees ) && MathF.Abs( leaning - 60.19f ) < .05f,
+            "the Milky Way's plane leans 60.2 degrees to the ecliptic, its measured centre lying in that plane" );
+        Require( MathF.Abs( MathF.Asin( Vector3.Dot( center, BodyAxes.North ) ) / Degrees + 5.5f ) < .6f &&
+            MathF.Abs( MathF.Atan2( center.Z, center.X ) / Degrees + 360 - 266.84f ) < .6f,
+            "the galactic centre sits 5.5 degrees south of the ecliptic at longitude 266.8, in Sagittarius" );
+        var sol = GalacticSky.Frame( 0 );
+        bool square = true, turned = true;
+        var seen = new List<Vector3>( );
+        foreach ( float seed in new[] { .13f, .5f, .87f, .999f } ) {
+            var (p, c) = GalacticSky.Frame( seed );
+            square &= MathF.Abs( p.Length( ) - 1 ) < 1e-5f && MathF.Abs( c.Length( ) - 1 ) < 1e-5f && MathF.Abs( Vector3.Dot( p, c ) ) < 1e-5f;
+            turned &= Vector3.Dot( p, pole ) < MathF.Cos( 5 * Degrees ) || Vector3.Dot( c, center ) < MathF.Cos( 5 * Degrees );
+            foreach ( var other in seen ) turned &= Vector3.Distance( other, c ) > .05f;
+            seen.Add( c );
+        }
+        string hlsl = GalacticSky.Hlsl;
+        Require( sol.Pole == pole && sol.Center == center && square && turned && hlsl.Contains( "float2x3 GalacticFrame(float seed)" ) &&
+            hlsl.Contains( FormattableString.Invariant( $"GalacticPole = float3({pole.X:0.0######}," ) ),
+            "Sol keeps the measured galaxy, and each generated system turns it to a sky of its own, still square" );
+    }
+
     private static void VerifyBodyAxes( ) {
         static float Tilt( Vector3 pole ) => MathF.Acos( Math.Clamp( Vector3.Dot( pole, BodyAxes.North ), -1, 1 ) ) * 180 / MathF.PI;
         for ( int i = 0; i < CelestialSystem.BodyCount; ++i ) {
@@ -1495,9 +1524,9 @@ internal static class FleetQualification {
         }
         const string Inverted = "{\"camera\":[{\"id\":\"tilt-min\",\"degrees\":60},{\"id\":\"tilt-max\",\"degrees\":30}," +
             "{\"id\":\"tilt-default\",\"degrees\":45},{\"id\":\"tilt-speed\",\"degreesPerPixel\":0.3}]}";
-        Require( camera.TiltMin < 5 * MathF.PI / 180 && camera.TiltMax > 85 * MathF.PI / 180 && camera.TiltMax < MathF.PI / 2 &&
-            camera.TiltDefault > camera.TiltMin && camera.TiltDefault < camera.TiltMax && RejectsCamera( Inverted ) && RejectsCamera( "{\"camera\":[]}" ),
-            "camera.json tilts from nearly edge-on to nearly straight down and rejects inverted or missing limits" );
+        Require( camera.TiltMin < -85 * MathF.PI / 180 && camera.TiltMin > -MathF.PI / 2 && camera.TiltMax > 85 * MathF.PI / 180 && camera.TiltMax < MathF.PI / 2 &&
+            camera.TiltDefault > 0 && camera.TiltDefault < camera.TiltMax && RejectsCamera( Inverted ) && RejectsCamera( "{\"camera\":[]}" ),
+            "camera.json tilts from nearly straight up below the plane to nearly straight down and rejects inverted or missing limits" );
     }
 
     private static void VerifySolarPresentation( ) {
@@ -2197,6 +2226,24 @@ internal static class FleetQualification {
             MathF.Abs( center.Y / center.W ) < 1e-4f && MathF.Abs( identity.M11 - 1 ) < 1e-3f && MathF.Abs( identity.M44 - 1 ) < 1e-3f &&
             frame.HalfHeight > 0 && frame.EyeDistance >= 1.83f * fleet.BoardRadius,
             "the view glides onto its focus and the frame centers it on screen" );
+        // The drag above left the camera at its lowest tilt, below the plane, looking up at it from the system's north.
+        var below = ViewAxes.Of( frame.View );
+        var lookDown = Vector3.TransformNormal( Vector3.UnitZ, frame.InverseViewProjection );
+        var screenCentre = Vector4.Transform( new Vector4( 0, 0, 0, 1 ), frame.InverseViewProjection );
+        var landing = new Vector3( screenCentre.X, screenCentre.Y, screenCentre.Z ) / screenCentre.W;
+        landing -= lookDown * (landing.Y / lookDown.Y);
+        Require( camera.Tilt < 0 && below.Toward.Y < -.99f && landing.Length( ) < 1e-2f * fleet.BoardRadius,
+            "below the plane the eye looks up at it from the north and the screen's centre still lands on the focus" );
+        camera.Orbit( 0, -limits.TiltMin / limits.TiltPerPixel );
+        for ( int i = 0; i < 120; ++i ) camera.Update( fleet, 1, .05f );
+        var edge = camera.Frame( fleet.BoardRadius, 16f / 9 );
+        var along = Vector3.TransformNormal( Vector3.UnitZ, edge.InverseViewProjection );
+        bool finite = true;
+        for ( int row = 0; row < 4; ++row )
+            for ( int column = 0; column < 4; ++column ) finite &= float.IsFinite( edge.InverseViewProjection[row, column] ) && float.IsFinite( edge.View[row, column] );
+        Require( MathF.Abs( camera.ViewTilt ) < 1e-3f && finite && MathF.Abs( along.Y ) >= MathF.Sin( SystemCamera.EdgeOn ) * along.Length( ) * .99f &&
+            edge.EyeDistance <= MathF.Max( 1.83f * fleet.BoardRadius, 1.2f * edge.HalfHeight * 16f / 9 / .04f ) * 1.001f,
+            "a tilt through edge-on keeps a sliver of tilt, so the view still meets the plane and the eye stays in range" );
 
         // A parked unit is framed with the body it circles and held there until zoomed in past its orbit, with a margin.
         var scout = new FleetSelection( 0 );
