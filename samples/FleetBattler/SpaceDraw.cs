@@ -14,7 +14,7 @@ internal static class SpaceDraw {
 
     // The backdrop shader: sky, orbit tracks, plane markings, the star and the four bodies a system view paints, whose
     // surfaces come from the surface catalog's table.
-    private static string Shader( SurfaceCatalog surfaces ) => Header + SpaceMaterials.Hlsl( surfaces ) + Scene;
+    private static string Shader( SurfaceCatalog surfaces ) => Header + SpaceMaterials.Hlsl( surfaces ) + GalacticSky.Hlsl + Scene;
 
     private const string Header = """
         Texture2D<float4> MoonMap : register(t0);
@@ -78,28 +78,99 @@ internal static class SpaceDraw {
                  * lerp(float3(0.41,0.58,0.93), float3(1,0.8,0.52), Hash3(id + 11.1));
         }
 
+        // How far SkyDirection fans out per unit of p, and so the angle one pixel spans in the middle of the screen.
+        static const float SkyLens = .9;
+
         // The direction a backdrop pixel looks along: the orthographic view's forward, fanned out as if through a lens,
         // so the sky turns with the camera's yaw and tilt but never slides with its pan or zoom, as distant stars don't.
         float3 SkyDirection(float2 p) {
             float3 forward = normalize(mul(float4(0,0,1,0), InverseViewProjection).xyz);
             float3 right = normalize(mul(float4(1,0,0,0), InverseViewProjection).xyz);
             float3 up = normalize(mul(float4(0,1,0,0), InverseViewProjection).xyz);
-            return normalize(forward + (right * p.x - up * p.y) * .9);
+            return normalize(forward + (right * p.x - up * p.y) * SkyLens);
         }
 
-        // A system view's sky, fixed to the stars. A faint near layer of dust drifts against them as the camera's
-        // focus moves through the system, at a fixed distance of a few orbits, so following a moving body shows motion.
+        // A star's colour from its surface temperature in kelvin: Tanner Helland's fit to a black body, softened toward
+        // white the way the eye sees stars, so cool stars read orange and hot ones blue without looking painted.
+        float3 StarColor(float kelvin) {
+            float t = kelvin / 100;
+            float3 c;
+            c.r = t <= 66 ? 1 : saturate(1.292936 * pow(t - 60, -0.1332047));
+            c.g = t <= 66 ? saturate(0.3900816 * log(t) - 0.6318414) : saturate(1.129891 * pow(t - 60, -0.0755148));
+            c.b = t >= 66 ? 1 : t <= 19 ? 0 : saturate(0.5432068 * log(t - 10) - 1.1962541);
+            c /= max(dot(c, float3(.2126,.7152,.0722)), 1e-3);
+            return lerp(1, c, .6);
+        }
+
+        // One layer of point stars. The sky is cut into cells on the six faces of a cube, cells to a face, and a cell
+        // holds a star with this chance, placed well inside it so one cell is all a pixel has to read. Brightness
+        // follows the counts of a field of stars spread through space, where each halving of brightness brings 2.8 times
+        // as many stars (N above L goes as L^-3/2), from faintest up to brightest. A star is drawn as the eye's blur of
+        // a point, sized in pixels rather than in sky, so it stays sharp at any window size; a bright star blooms wider.
+        float3 StarLayer(float3 dir, float cells, float chance, float faintest, float brightest, float pixelAngle, float salt) {
+            float3 a = abs(dir);
+            float2 uv;
+            float face;
+            if (a.x >= a.y && a.x >= a.z) { uv = dir.yz / a.x; face = dir.x > 0 ? 0 : 1; }
+            else if (a.y >= a.z) { uv = dir.xz / a.y; face = dir.y > 0 ? 2 : 3; }
+            else { uv = dir.xy / a.z; face = dir.z > 0 ? 4 : 5; }
+            float2 cell = floor((uv * .5 + .5) * cells);
+            float3 key = float3(cell, face * 4099 + salt);
+            [branch] if (Hash3(key) > chance) return 0;
+            float2 at = (cell + .25 + .5 * float2(Hash3(key + 17.7), Hash3(key + 69.1))) / cells * 2 - 1;
+            float3 star = face < 2 ? float3(face == 0 ? 1 : -1, at) : face < 4 ? float3(at.x, face == 2 ? 1 : -1, at.y) : float3(at, face == 4 ? 1 : -1);
+            float pixels = length(dir - normalize(star)) / pixelAngle;
+            float light = min(faintest * pow(max(Hash3(key + 5.3), 1e-4), -2.0 / 3), brightest);
+            float sigma = .55 + .3 * saturate(log2(light + 1));
+            float glow = light * exp(-.5 * pixels * pixels / (sigma * sigma)) + .03 * light * light * exp(-pixels * .55);
+            // Most stars are cool dwarfs, orange to yellow-white; about one in twelve is a hot blue-white star.
+            float h = Hash3(key + 11.1);
+            float kelvin = h < .08 ? lerp(9000, 28000, h / .08) : lerp(2900, 7000, pow((h - .08) / .92, .8));
+            return StarColor(kelvin) * glow;
+        }
+
+        // The Milky Way's unresolved glow: a disc of light along the galactic equator, thicker and warmer toward the
+        // centre's bulge, mottled by star clouds and cut by the dark lanes of dust along its middle. band returns how
+        // close dir is to the galactic plane, which thickens the faint stars there.
+        float3 MilkyWay(float3 dir, float2x3 galaxy, out float band) {
+            float3 pole = galaxy[0], center = galaxy[1];
+            float latitude = dot(dir, pole);
+            float toward = dot(dir, center);
+            float width = lerp(.09, .20, saturate(toward) * saturate(toward));
+            band = exp(-latitude * latitude / (width * width));
+            float3 offset = dir - center;
+            float bulge = exp(-dot(offset, offset) / .05);
+            float clouds = Fbm3(dir * 7 + 3.1, 4);
+            float dust = smoothstep(.48, .72, Fbm3(dir * 11 + 9.4, 4)) * exp(-latitude * latitude / (.05 * .05));
+            float light = (band * (.45 + .55 * saturate(toward * .5 + .5)) * (.35 + 1.1 * clouds) + bulge * .9) * (1 - .8 * dust);
+            float3 tint = lerp(float3(.80,.86,1.0), float3(1.0,.86,.66), saturate(toward * .5 + .5));
+            return tint * light * .055;
+        }
+
+        // A system view's sky, fixed to the stars: the Milky Way where it lies for this system and three layers of stars
+        // from the few bright ones to the many faint, thickest along the band. A faint near layer of dust drifts against
+        // them as the camera's focus moves through the system, at a fixed distance of a few orbits, so following a
+        // moving body shows motion.
         float3 CelestialSky(float2 p) {
             float3 dir = SkyDirection(p);
-            float3 cloud = dir * 3.4 + float3(1.2,-1.8,.7);
-            float nebula = saturate(Noise3(cloud)*0.66 + Noise3(cloud*2.5)*0.34 - 0.30);
-            float band = exp(-abs(dot(dir, float3(.31,.88,-.36)) + .06)*4.1);
-            float3 sky = float3(0.008,0.011,0.022) + float3(0.067,0.044,0.096)*nebula*band
-                       + float3(0.016,0.058,0.081)*saturate(1-length(dir - float3(-.48,-.62,.62))*1.4);
-            sky += (SphereStars(0, dir, 75, 0.48)*0.39 + SphereStars(float3(.19,.37,.53), dir, 32, 0.76)*0.74) * .50;
+            float pixelAngle = SkyLens / Viewport.y / (1 + SkyLens * SkyLens * dot(p, p));
+            float band;
+            float3 sky = float3(.003,.004,.008) + MilkyWay(dir, GalacticFrame(frac(Star.w)), band);
+            sky += StarLayer(dir, 36, .45, .35, 6.0, pixelAngle, 1);
+            sky += StarLayer(dir, 100, .5, .12, 1.2, pixelAngle, 2);
+            sky += StarLayer(dir, 240, .18 + .5 * band, .045, .25, pixelAngle, 3);
             float3 focus = float3(InverseViewProjection._14, 0, InverseViewProjection._24) / max(Orbits.z * 3, 1e-3);
             sky += SphereStars(focus * 110, dir, 110, 0.7) * float3(.13,.15,.18);
             return sky;
+        }
+
+        // Light the star scatters off the dust in its own plane, the zodiacal light: densest near the star and fading
+        // past the outer orbit, brighter where the plane is seen edge-on and the line of sight runs through more of it.
+        float3 ZodiacalLight(float2 world, float edgeOn) {
+            float distance = length(world - Orbits.xy) / max(Orbits.z, 1e-3);
+            float reach = max(Orbits.w / max(Orbits.z, 1e-3), 1) * 2.5;
+            float light = .016 * pow(max(distance, .6), -1.3) * exp(-distance / reach) * min(edgeOn, 4);
+            return StarColor(Star.w) * light;
         }
 
         float Line(float distance, float thickness) {
@@ -247,12 +318,7 @@ internal static class SpaceDraw {
             depth = min(depth, bodyDepth);
             // Plane markings (selection ring, route, site marker) hide where a body stands in front of the plane.
             float planeVisible = bodyDepth < -nearPoint.y / ray.y ? 0 : 1;
-            // The nebula is fixed to the plane itself, so it is sampled at absolute positions.
-            float2 field = (world + float2(InverseViewProjection._14, InverseViewProjection._24)) * .0095;
-            float distortion = Noise(field*.47 + 2.6);
-            float clouds = Noise(field*1.9 + distortion*2.3)*.58 + Noise(field*5.7-distortion)*.29 + Noise(field*16)*.13;
-            float filament = smoothstep(.43,.82,clouds)*exp(-abs(field.y + field.x*.28)*.17);
-            sky += lerp(float3(.020,.037,.052),float3(.069,.037,.077),distortion) * filament;
+            sky += ZodiacalLight(world, length(ray) / max(abs(ray.y), 1e-3));
             bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
             float tracks = Orbit(world,Orbits.xy,Orbits.z,solar ? 0.0167 : 0.16) + Orbit(world,Orbits.xy,Orbits.w,solar ? 0.0484 : 0.12)
                          + Orbit(world,MoonOrbit.xy,MoonOrbit.z,solar ? 0.0549 : 0.08);

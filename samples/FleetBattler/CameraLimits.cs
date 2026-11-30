@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace FleetBattler;
 
-// Camera limits from Content/camera.json. Angles are stored in radians.
+// Camera limits from Content/camera.json. Angles are stored in radians. A negative tilt is below the orbital plane.
 internal sealed record CameraLimits( float TiltMin, float TiltMax, float TiltDefault, float TiltPerPixel ) {
     private static CameraLimits? _current;
     internal static CameraLimits Current => _current ??= Load( );
@@ -20,8 +20,8 @@ internal sealed record CameraLimits( float TiltMin, float TiltMax, float TiltDef
             float value = CatalogJson.Number( row, key, min, max, float.NaN );
             return float.IsNaN( value ) ? throw new InvalidDataException( $"camera.json row '{id}' requires '{key}'." ) : value;
         }
-        float low = Value( "tilt-min", "degrees", 1, 89 ), high = Value( "tilt-max", "degrees", 1, 89.5f );
-        float start = Value( "tilt-default", "degrees", 1, 89.5f ), speed = Value( "tilt-speed", "degreesPerPixel", .01f, 5 );
+        float low = Value( "tilt-min", "degrees", -89.5f, 89 ), high = Value( "tilt-max", "degrees", -89, 89.5f );
+        float start = Value( "tilt-default", "degrees", -89.5f, 89.5f ), speed = Value( "tilt-speed", "degreesPerPixel", .01f, 5 );
         if ( low > high || start < low || start > high )
             throw new InvalidDataException( "camera.json needs tilt-min <= tilt-default <= tilt-max." );
         const float Radians = MathF.PI / 180;

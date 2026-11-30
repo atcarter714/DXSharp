@@ -167,11 +167,14 @@ internal sealed class SystemCamera {
         float halfHeight = radius * MathF.Max( ViewZoom, ViewLift ) / MathF.Min( aspect, 1 );
         // The view focus is the render origin, so the matrices look at (0, 0) and every drawn offset stays small.
         var cameraTarget = Vector3.Zero;
-        var (elevation, horizontal) = MathF.SinCos( ViewTilt );
+        // A tilt may pass below the plane, so the eye looks up at it from the system's north. Exactly edge-on, the eye
+        // would look along the plane and never meet it, so the view keeps a sliver of tilt on whichever side it is.
+        float tilt = MathF.Abs( ViewTilt ) < EdgeOn ? MathF.CopySign( EdgeOn, ViewTilt ) : ViewTilt;
+        var (elevation, horizontal) = MathF.SinCos( tilt );
         var (side, forward) = MathF.SinCos( ViewYaw );
         // Back the eye off as the view widens or flattens, so the plane's near edge stays in front of the eye and a
         // nearly edge-on view of the whole solar system stays inside the depth range.
-        float eyeDistance = MathF.Max( 1.83f * radius, 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( elevation, .04f ) );
+        float eyeDistance = MathF.Max( 1.83f * radius, 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( MathF.Abs( elevation ), .04f ) );
         var view = Matrix4x4.CreateLookAt( cameraTarget + eyeDistance * new Vector3( side * horizontal, elevation, forward * horizontal ),
             cameraTarget, Vector3.UnitY );
         var projection = Matrix4x4.CreateOrthographic( 2 * halfHeight * aspect, 2 * halfHeight, 0.1f, 2 * eyeDistance + 3.17f * radius );
@@ -179,6 +182,9 @@ internal sealed class SystemCamera {
         Matrix4x4.Invert( viewProjection, out var inverse );
         return new( halfHeight, eyeDistance, view, projection, viewProjection, inverse, ViewFocus );
     }
+
+    // The least tilt a frame is drawn at, a quarter of a degree, so a view through edge-on still meets the plane.
+    internal const float EdgeOn = MathF.PI / 720;
 
     internal static WorldPoint UnitPosition( FleetSimulation fleet, FleetSelection unit, float interpolation ) =>
         unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
