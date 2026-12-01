@@ -107,7 +107,8 @@ internal sealed partial class FleetSimulation {
         _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
-        _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity );
+        _traffic = frontier ? new TrafficSense( capacity, NavigationRadius ) : null;
+        _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity, _traffic );
         _tactics = new TacticalPicture( capacity, _squads.Capacity + _bodyStore.Count + 1 );
         _siteProbe = new int[_bodyStore.Count];
         _siteProbeFacility = new PlanetFacility[_bodyStore.Count];

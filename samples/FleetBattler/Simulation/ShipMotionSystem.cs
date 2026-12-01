@@ -43,15 +43,20 @@ internal interface IMotionField {
 // same result, so the work runs on the simulation's scheduler in batches.
 //
 // Every mode keeps clear of the bodies (see BodyClearance): steering and intercepts bend their course around a body, and
-// every ship, coasting ones included, is held outside every body's surface.
+// every ship, coasting ones included, is held outside every body's surface. On the frontier every mode also keeps clear
+// of other ships (see TrafficSense): it flies a little sideways to widen any pass that would come too close.
 //
 // On the frontier a ship's velocity only changes by gravity and by its own engines, held to the hull's acceleration. A
 // ship on course follows its planned orbit or transfer the way a pilot flies one: it reads the course's velocity and
 // acceleration off the planned points, burns for the difference from what gravity already gives, and corrects any drift
 // with a burn that never asks for more than the drive can brake. So a ship joining an orbit slows into it with a burn,
-// and one that falls behind its course catches up the same way, never by moving to the planned point.
+// and one that falls behind its course catches up the same way, never by moving to the planned point. A ship flying in
+// formation or to a point in open space flies the same way: it wants a velocity toward its goal, and burns for it under
+// gravity, turning to face any hard burn, so it never stops dead, turns on the spot or hangs in a gravity well for free.
+//
+// traffic is the campaign's TrafficSense, or null on a skirmish board, whose ships keep the classic arcade steering.
 internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMotionField field, BodyClearance clearance, int shipCapacity,
-    int squadCapacity ) {
+    int squadCapacity, TrafficSense? traffic = null ) {
     internal const float AvoidRadius = 2.55f;
     private const float ApproachGain = 1.8f, Dt = (float)FleetSimulation.StepSeconds;
     // How hard a ship on course corrects drift: velocity error falls with rate VelocityGain, and the wanted closing speed is
@@ -123,9 +128,20 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         float limit = MathF.Max( flight.Flight.Acceleration, 1 );
         var gravity = field.GravityAt( position );
         var burn = CourseBurn( now - position, nowVelocity - velocity, courseAcceleration, gravity, limit );
+        if ( traffic is not null ) burn += traffic.Dodge( ship, flight.Flight.Cruise ) * VelocityGain;
+        Burn( ship, burn, gravity, limit, flight.OrbitalTurn, plan.Aim );
+        _settled[ship] = ships.Positions[ship];
+    }
+
+    // Flies one tick of a burn under gravity. The ship turns to face a burn above FaceBurn of full thrust, and toward rest
+    // otherwise. Only Vernier of full thrust is there whichever way it faces; the rest comes from the main drive as the
+    // ship lines up with the burn, and anything past what is there is left unburnt.
+    private void Burn( int ship, Vector2 burn, Vector2 gravity, float limit, float turn, Vector2 rest ) {
+        var position = ships.Positions[ship];
+        var velocity = ships.Velocities[ship];
         float wanted = burn.Length( );
         var direction = wanted > 1e-5f ? burn / wanted : Vector2.Zero;
-        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], wanted > limit * FaceBurn ? direction : plan.Aim, flight.OrbitalTurn );
+        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], wanted > limit * FaceBurn ? direction : rest, turn );
         float aligned = MathF.Max( 0, Vector2.Dot( ships.Headings[ship], direction ) );
         float available = limit * (Vernier + (1 - Vernier) * aligned * aligned);
         if ( wanted > available ) {
@@ -136,7 +152,7 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         position += velocity * Dt;
         clearance.Constrain( ref position, ref velocity );
         ships.Velocities[ship] = velocity;
-        ships.Positions[ship] = _settled[ship] = position;
+        ships.Positions[ship] = position;
         // The plume shows the main drive, so a burn the ship faces lights it and a small correction barely does.
         ships.Thrust[ship] = float.Lerp( ships.Thrust[ship], wanted / limit * aligned, 0.18f );
     }
@@ -153,6 +169,10 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
     }
 
     private void Steer( int ship, in MotionPlan plan, in SquadFlight flight ) {
+        if ( flight.Flight.Acceleration > 0 ) {
+            Fly( ship, plan, flight );
+            return;
+        }
         var goal = plan.Goal;
         var error = goal - ships.Positions[ship];
         var avoid = Separation( ship );
@@ -165,12 +185,6 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
             desired *= 0.22f + 0.78f * MathF.Max( Vector2.Dot( ships.Headings[ship], wish ), 0 );
         }
         var velocity = Steering.Mix( ships.Velocities[ship], desired, flight.Response );
-        // On the frontier the change in velocity is held to what the hull's engines can give in a tick.
-        if ( flight.Flight.Acceleration > 0 ) {
-            var change = velocity - ships.Velocities[ship];
-            float most = flight.Flight.Acceleration * Dt;
-            if ( change.LengthSquared( ) > most * most ) velocity = ships.Velocities[ship] + change * (most / change.Length( ));
-        }
         if ( error.LengthSquared( ) < 0.0001f && velocity.LengthSquared( ) < 0.0001f && avoid == Vector2.Zero ) {
             ships.Positions[ship] = goal;
             velocity = Vector2.Zero;
@@ -181,6 +195,29 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         }
         ships.Velocities[ship] = velocity;
         ships.Thrust[ship] = Math.Clamp( velocity.Length( ) / 20, 0, 1 );
+    }
+
+    // Formation flying and moves to a point on the frontier. The wish is the skirmish steering's: toward the goal, around
+    // bodies and apart from squad mates, at no more than the squad's speed. It is flown like a course: the ship closes no
+    // faster than its drive can brake from, burns for the difference between the wish and its velocity less what gravity
+    // gives, adds any dodge, and turns to face a hard burn. Holding station in a gravity well takes a steady burn, and a
+    // ship that arrives keeps station by burning rather than being set down on its goal.
+    private void Fly( int ship, in MotionPlan plan, in SquadFlight flight ) {
+        var position = ships.Positions[ship];
+        float limit = MathF.Max( flight.Flight.Acceleration, 1 );
+        var error = plan.Goal - position;
+        float gap = error.Length( );
+        float closing = MathF.Min( MathF.Min( gap * ApproachGain, MathF.Sqrt( limit * gap ) ), flight.Speed );
+        var wish = gap > 1e-6f ? error * (closing / gap) : Vector2.Zero;
+        if ( traffic is not null ) wish += traffic.Dodge( ship, flight.Flight.Cruise );
+        wish = clearance.Deflect( position, plan.Goal, wish + Separation( ship ) );
+        float speed = wish.Length( );
+        if ( speed > flight.Speed ) wish *= flight.Speed / speed;
+        var gravity = field.GravityAt( position );
+        var burn = (wish - ships.Velocities[ship]) * VelocityGain - gravity;
+        // Unhurried, a ship faces the way it is going, or keeps its heading once it has arrived.
+        var rest = speed > .5f ? wish / speed : ships.Headings[ship];
+        Burn( ship, burn, gravity, limit, flight.SteerTurn, rest );
     }
 
     // Pushes a ship away from neighbours closer than AvoidRadius. Neighbours are read at last tick's positions (planning
@@ -223,7 +260,8 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         // velocity around the Sun, and the chaser has to carry it too before it can close at cruise speed. Capping the
         // velocity against the Sun instead left a chaser trailing for good behind any contact moving faster than its
         // cruise, such as raiders orbiting Jupiter or Mars.
-        var wanted = clearance.Deflect( ships.Positions[ship], plan.Goal, plan.ContactVelocity + closing );
+        var dodge = traffic?.Dodge( ship, flight.Cruise ) ?? Vector2.Zero;
+        var wanted = clearance.Deflect( ships.Positions[ship], plan.Goal, plan.ContactVelocity + closing + dodge );
         var relativeWanted = wanted - plan.ContactVelocity;
         float relativeSpeed = relativeWanted.Length();
         if ( relativeSpeed > cruise ) wanted = plan.ContactVelocity + relativeWanted * (cruise / relativeSpeed);
