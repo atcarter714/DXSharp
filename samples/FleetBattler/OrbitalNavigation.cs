@@ -249,9 +249,11 @@ internal sealed partial class FleetSimulation {
         WorldPoint center = Berth( squad.Order, tick, out var tangent );
         squad.Center = squad.Anchor = center;
         squad.Direction = tangent;
+        squad.Spin = 0;
         for ( int i = squad.First; i < squad.First + squad.Count; ++i ) {
             _ships.Positions[i] = _ships.PreviousPositions[i] = center + RotateSlot( _ships.Offsets[i], tangent );
             _ships.Headings[i] = _ships.PreviousHeadings[i] = tangent;
+            _ships.Spins[i] = 0;
             _ships.Velocities[i] = (Berth( squad.Order, tick + 1, out _ ) - center) / (float)StepSeconds;
         }
     }
@@ -287,8 +289,10 @@ internal sealed partial class FleetSimulation {
         // On the campaign calendar the cruise leg of an interplanetary transfer takes weeks to months.
         float cruise = TravelDistance( distance ) / (Solar ? flight.Cruise * 0.78f : flight.Cruise) * (FrontierProgression ? Pacing.Table.InSystemTransfer : 1);
         float traverse = (Solar ? 3.4f : 2.1f) + cruise;
-        float turn = MathF.PI / (OrbitalTurnStep * flight.TurnRate) * (float)StepSeconds;
-        int arrival = start + (int)MathF.Ceiling( MathF.Max( traverse, turn * 5 ) / (float)StepSeconds );
+        var attitude = AttitudeTuning.Current;
+        float turn = Steering.HalfTurnSeconds( attitude.SpinRate * flight.TurnRate, attitude.SpinAcceleration * flight.TurnRate );
+        // A short hop still needs time to swing out, flip for the brake burn and settle into the orbit's heading.
+        int arrival = start + (int)MathF.Ceiling( MathF.Max( traverse, turn * 3.5f ) / (float)StepSeconds );
         var velocity = departureVelocity ?? (unit.IsShip ? _ships.Velocities[unit.Ship] : SquadVelocity( unit.Squad ));
         // A course leaves the drive some headroom, so a ship can still correct drift and work against gravity while it
         // flies the planned burns. A leg that would need more is stretched until it doesn't.

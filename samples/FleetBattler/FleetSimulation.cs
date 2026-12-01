@@ -67,6 +67,8 @@ internal sealed partial class FleetSimulation {
         internal ShipDesign Design;
         internal WorldPoint Home, Center, Anchor;
         internal Vector2 Direction;
+        // How fast a campaign formation is swinging round, in radians a second.
+        internal float Spin;
         internal Order Order;
     }
 
@@ -404,7 +406,8 @@ internal sealed partial class FleetSimulation {
         }
         ref var squad = ref _squads[selected.Squad];
         squad.Order = order;
-        if ( order.Body == 0 && WorldPoint.DistanceSquared( order.Target, squad.Center ) > 0.25f )
+        // A skirmish formation faces its new point at once; a campaign one swings round to it while planning.
+        if ( !Frontier && order.Body == 0 && WorldPoint.DistanceSquared( order.Target, squad.Center ) > 0.25f )
             squad.Direction = Vector2.Normalize( order.Target - squad.Center );
         // A ship that flew alone rejoins its squad's formation, except when it is the whole squad: the order was plotted
         // from where that ship already is.
@@ -693,6 +696,7 @@ internal sealed partial class FleetSimulation {
             _ships.Orders[i] = default;
             _ships.Velocities[i] = default;
             _ships.Thrust[i] = 0;
+            _ships.Spins[i] = 0;
             _ships.Incoming[i] = 0;
             _ships.RailIncoming[i] = 0;
             _ships.NextShot[i] = Frontier ? Tick : 0;

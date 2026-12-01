@@ -12,6 +12,8 @@ internal sealed class ShipStore {
     // Each ship's slot in its squad's formation, relative to the squad anchor.
     internal readonly Vector2[] Offsets;
     internal readonly float[] Thrust;
+    // How fast each ship is turning, in radians a second, so a campaign hull eases into and out of turns.
+    internal readonly float[] Spins;
     // A ship's own order when it leaves formation (detached, rejoining, servicing).
     internal readonly FleetSimulation.Order[] Orders;
     internal readonly int[] SquadOf;
@@ -33,6 +35,7 @@ internal sealed class ShipStore {
         PreviousHeadings = new Vector2[capacity];
         Offsets = new Vector2[capacity];
         Thrust = new float[capacity];
+        Spins = new float[capacity];
         Orders = new FleetSimulation.Order[capacity];
         SquadOf = new int[capacity];
         Generation = new int[capacity];

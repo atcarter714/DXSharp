@@ -25,6 +25,7 @@ internal static class FleetQualification {
         VerifyBodyAxes( );
         VerifyGalacticSky( );
         VerifyTrafficSense( );
+        VerifyAttitude( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -2054,6 +2055,54 @@ internal static class FleetQualification {
         public float InterceptPace( float distance ) => 1;
     }
 
+    private static void VerifyAttitude( ) {
+        var attitude = AttitudeTuning.Current;
+        float rate = attitude.SpinRate * .65f, acceleration = attitude.SpinAcceleration * .65f, dt = (float)FleetSimulation.StepSeconds;
+        // A half turn from rest: the hull spins up, holds its rate, spins down, and stops exactly on the new heading,
+        // never turning or changing its spin faster than it can, in about the time HalfTurnSeconds gives.
+        var facing = Vector2.UnitX;
+        float spin = 0, worstTurn = 0, worstChange = 0, last = 0;
+        int ticks = 0;
+        for ( ; ticks < 2000 && facing != -Vector2.UnitX; ++ticks ) {
+            var next = Steering.Rotate( facing, ref spin, -Vector2.UnitX, rate, acceleration, dt );
+            float turn = MathF.Abs( Steering.SignedAngle( facing, next ) );
+            worstTurn = MathF.Max( worstTurn, turn );
+            worstChange = MathF.Max( worstChange, MathF.Abs( turn - last ) );
+            last = turn;
+            facing = next;
+        }
+        float expected = Steering.HalfTurnSeconds( rate, acceleration );
+        Require( facing == -Vector2.UnitX && spin == 0 && worstTurn <= rate * dt * 1.001f && worstChange <= acceleration * dt * dt * 1.5f &&
+            MathF.Abs( ticks * dt - expected ) < .1f * expected && expected > MathF.PI / (FleetSimulation.OrbitalTurnStep * .65f) * dt,
+            "a corvette eases through a half turn, a little slower than the old fixed-rate snap, and stops on the new heading" );
+
+        // A goal that wobbles five degrees either way every tick, as a burn near the facing threshold used to: the hull
+        // stays steady instead of shaking with it, where a turn at a fixed rate follows every wobble.
+        var settled = Vector2.UnitX;
+        float steadySpin = 0, wobble = 0, oldWobble = 0;
+        var old = Vector2.UnitX;
+        for ( int tick = 0; tick < 600; ++tick ) {
+            var (sin, cos) = MathF.SinCos( (tick % 2 == 0 ? 5 : -5) * MathF.PI / 180 );
+            var goal = new Vector2( cos, sin );
+            var before = settled;
+            settled = Steering.Rotate( settled, ref steadySpin, goal, rate, acceleration, dt );
+            var oldBefore = old;
+            old = Steering.TurnToward( old, goal, FleetSimulation.OrbitalTurnStep * .65f );
+            if ( tick < 300 ) continue;
+            wobble = MathF.Max( wobble, MathF.Abs( Steering.SignedAngle( before, settled ) ) );
+            oldWobble = MathF.Max( oldWobble, MathF.Abs( Steering.SignedAngle( oldBefore, old ) ) );
+        }
+        Require( wobble < .2f * MathF.PI / 180 && oldWobble > 1.5f * MathF.PI / 180,
+            "a hull with spin inertia holds steady under a wobbling goal, where a fixed-rate turn shakes with it" );
+
+        // The aim swings smoothly from the resting heading to the burn as the burn grows through the window.
+        var rest = Vector2.UnitY;
+        Require( attitude.Aim( rest, Vector2.UnitX, attitude.FaceBurnStart ) == rest &&
+            attitude.Aim( rest, Vector2.UnitX, attitude.FaceBurnFull ) == Vector2.UnitX &&
+            MathF.Abs( Steering.SignedAngle( rest, attitude.Aim( rest, Vector2.UnitX, (attitude.FaceBurnStart + attitude.FaceBurnFull) / 2 ) ) + MathF.PI / 4 ) < 1e-3f,
+            "a ship's aim moves part way to a moderate burn instead of flipping at a threshold" );
+    }
+
     private static void VerifyTrafficSense( ) {
         // One pass, seen from each ship: head-on, both turn to their own left, which is opposite ways; a pass that already
         // clears, one that has gone by and one too far ahead ask for nothing.
@@ -2066,8 +2115,9 @@ internal static class FleetQualification {
             TrafficSense.Pass( new( 10 * (TrafficSense.Horizon + 1), 0 ), new( -10, 0 ) ) == Vector2.Zero,
             "a close pass asks each ship to fly sideways, opposite ways, and a clear, past or distant one asks for none" );
 
-        const float Limit = 40, Turn = .088f;
-        var flight = new SquadFlight( .05f, 26, .09f, Turn, new FlightStats( 20, Limit, 1, 100 ) );
+        const float Limit = 40;
+        var attitude = AttitudeTuning.Current;
+        var flight = new SquadFlight( .05f, 26, .09f, .088f, new FlightStats( 20, Limit, 1, 100 ), attitude.SpinRate, attitude.SpinAcceleration );
         // Two campaign ships of different squads flying straight at each other's starting points.
         (float Closest, float WorstBurn) Meet( bool aware ) {
             var store = new ShipStore( 2, refits: false );
@@ -2115,7 +2165,7 @@ internal static class FleetQualification {
 
         // One ship holding a point under gravity, and one told to turn back. Hovering takes a steady burn, gravity stronger
         // than the drive pulls a ship away however it burns, and turning back is a burn the ship has to turn to face.
-        (WorldPoint End, float Thrust, float WorstBurn, float WorstTurn) Hold( Vector2 gravity, Vector2 velocity, WorldPoint goal ) {
+        (WorldPoint End, float Thrust, float WorstBurn, float WorstTurn, float WorstSpinChange) Hold( Vector2 gravity, Vector2 velocity, WorldPoint goal, int ticks = 600 ) {
             var store = new ShipStore( 1, refits: false );
             var grid = new SpatialGrid( 1, 120, ShipMotionSystem.AvoidRadius );
             var clearance = new BodyClearance( 1, _ => BodyClass.Star, _ => 0 );
@@ -2126,8 +2176,8 @@ internal static class FleetQualification {
             store.Velocities[0] = velocity;
             store.Headings[0] = Vector2.UnitX;
             store.Hull[0] = 1;
-            float worstBurn = 0, worstTurn = 0;
-            for ( int tick = 0; tick < 600; ++tick ) {
+            float worstBurn = 0, worstTurn = 0, worstSpinChange = 0, lastTurn = 0;
+            for ( int tick = 0; tick < ticks; ++tick ) {
                 motion.BeginPlanning( 1 );
                 motion.SetFlight( 0, flight );
                 ref var plan = ref motion.Plan( 0 );
@@ -2140,17 +2190,23 @@ internal static class FleetQualification {
                 motion.Run( InlineWorkScheduler.Instance );
                 float dt = (float)FleetSimulation.StepSeconds;
                 worstBurn = MathF.Max( worstBurn, (store.Velocities[0] - before - gravity * dt).Length( ) / dt );
-                worstTurn = MathF.Max( worstTurn, MathF.Acos( Math.Clamp( Vector2.Dot( heading, store.Headings[0] ), -1, 1 ) ) );
+                float turn = Steering.SignedAngle( heading, store.Headings[0] );
+                worstTurn = MathF.Max( worstTurn, MathF.Abs( turn ) );
+                worstSpinChange = MathF.Max( worstSpinChange, MathF.Abs( turn - lastTurn ) );
+                lastTurn = turn;
             }
-            return (store.Positions[0], store.Thrust[0], worstBurn, worstTurn);
+            return (store.Positions[0], store.Thrust[0], worstBurn, worstTurn, worstSpinChange);
         }
+        float dt = (float)FleetSimulation.StepSeconds;
         var hover = Hold( new( 0, -15 ), Vector2.Zero, default );
         var falling = Hold( new( 0, -60 ), Vector2.Zero, default );
-        var reverse = Hold( Vector2.Zero, new( 20, 0 ), new( -30, 0 ) );
+        // Turning back takes a while: the hull swings round at its spin rate before its main drive bears.
+        var reverse = Hold( Vector2.Zero, new( 20, 0 ), new( -30, 0 ), ticks: 900 );
         Require( WorldPoint.Distance( hover.End, default ) < .5f && hover.Thrust > .2f && hover.WorstBurn <= Limit * 1.0001f &&
             falling.End.Y < -50 && falling.WorstBurn <= Limit * 1.0001f &&
-            WorldPoint.Distance( reverse.End, new WorldPoint( -30, 0 ) ) < .5f && reverse.WorstBurn <= Limit * 1.0001f && reverse.WorstTurn <= Turn * 1.001f,
-            "a campaign ship holds a point by burning against gravity, cannot hover in a pull stronger than its drive, and turns back within its thrust and turn rate" );
+            WorldPoint.Distance( reverse.End, new WorldPoint( -30, 0 ) ) < .5f && reverse.WorstBurn <= Limit * 1.0001f &&
+            reverse.WorstTurn <= attitude.SpinRate * dt * 1.001f && reverse.WorstSpinChange <= attitude.SpinAcceleration * dt * dt * 1.001f,
+            "a campaign ship holds a point by burning against gravity, cannot hover in a pull stronger than its drive, and turns back within its thrust, spin rate and spin acceleration" );
     }
 
     private sealed class FixedMotionField : IMotionField {
