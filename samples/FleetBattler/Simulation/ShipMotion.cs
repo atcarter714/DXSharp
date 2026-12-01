@@ -11,6 +11,8 @@ namespace FleetBattler;
 internal sealed partial class FleetSimulation : IMotionField {
     private readonly ShipMotionSystem _motion;
     private readonly BodyClearance _clearance;
+    // What campaign ships see of each other's motion, or null on a skirmish board.
+    private readonly TrafficSense? _traffic;
 
     // Links every living ship into its grid cell. Ships are pushed in reverse slot order, so each cell lists them ascending.
     private void RebuildGrid( ) {
@@ -18,6 +20,7 @@ internal sealed partial class FleetSimulation : IMotionField {
         for ( int ship = Count - 1; ship >= 0; --ship ) {
             if ( Alive( ship ) ) _grid.Insert( ship, _ships.Positions[ship] );
         }
+        _traffic?.Capture( _ships, Count );
     }
 
     // Moves every squad and its ships one tick. Returns how many cyan and amber squads hold the capture zone.

@@ -24,6 +24,7 @@ internal static class FleetQualification {
         VerifyPlanetSurfaces( );
         VerifyBodyAxes( );
         VerifyGalacticSky( );
+        VerifyTrafficSense( );
         VerifyClock( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
@@ -2039,6 +2040,110 @@ internal static class FleetQualification {
 
     private static double Length( (double X, double Y) offset ) => Math.Sqrt( offset.X * offset.X + offset.Y * offset.Y );
 
+    private sealed class ConstantField( Vector2 gravity ) : IMotionField {
+        public Vector2 GravityAt( WorldPoint position ) => gravity;
+        public float InterceptPace( float distance ) => 1;
+    }
+
+    private static void VerifyTrafficSense( ) {
+        // One pass, seen from each ship: head-on, both turn to their own left, which is opposite ways; a pass that already
+        // clears, one that has gone by and one too far ahead ask for nothing.
+        var mine = TrafficSense.Pass( new( 10, 0 ), new( -10, 0 ) );
+        var theirs = TrafficSense.Pass( new( -10, 0 ), new( 10, 0 ) );
+        Require( mine.Y < 0 && MathF.Abs( mine.X ) < 1e-5f && (mine + theirs).Length( ) < 1e-5f &&
+            MathF.Abs( mine.Length( ) - TrafficSense.Clearance ) < 1e-3f &&
+            TrafficSense.Pass( new( 10, TrafficSense.Clearance + .1f ), new( -10, 0 ) ) == Vector2.Zero &&
+            TrafficSense.Pass( new( -10, 0 ), new( -10, 0 ) ) == Vector2.Zero &&
+            TrafficSense.Pass( new( 10 * (TrafficSense.Horizon + 1), 0 ), new( -10, 0 ) ) == Vector2.Zero,
+            "a close pass asks each ship to fly sideways, opposite ways, and a clear, past or distant one asks for none" );
+
+        const float Limit = 40, Turn = .088f;
+        var flight = new SquadFlight( .05f, 26, .09f, Turn, new FlightStats( 20, Limit, 1, 100 ) );
+        // Two campaign ships of different squads flying straight at each other's starting points.
+        (float Closest, float WorstBurn) Meet( bool aware ) {
+            var store = new ShipStore( 2, refits: false );
+            var grid = new SpatialGrid( 2, 120, ShipMotionSystem.AvoidRadius );
+            var clearance = new BodyClearance( 1, _ => BodyClass.Star, _ => 0 );
+            var bodies = new BodyStore( 1 );
+            bodies.Poses[0] = bodies.PreviousPoses[0] = new( new WorldPoint( 5000, 0 ), 1 );
+            clearance.Rebuild( bodies, (float)FleetSimulation.StepSeconds );
+            var sense = aware ? new TrafficSense( 2, 120 ) : null;
+            var motion = new ShipMotionSystem( store, grid, new ConstantField( Vector2.Zero ), clearance, 2, 2, sense );
+            for ( int ship = 0; ship < 2; ++ship ) {
+                store.Positions[ship] = new( ship == 0 ? -40 : 40, 0 );
+                store.Velocities[ship] = new( ship == 0 ? 18 : -18, 0 );
+                store.Headings[ship] = new( ship == 0 ? 1 : -1, 0 );
+                store.Hull[ship] = 1;
+                store.SquadOf[ship] = ship;
+            }
+            float closest = float.MaxValue, worst = 0;
+            for ( int tick = 0; tick < 400; ++tick ) {
+                grid.Clear( );
+                for ( int ship = 1; ship >= 0; --ship ) grid.Insert( ship, store.Positions[ship] );
+                sense?.Capture( store, 2 );
+                motion.BeginPlanning( 2 );
+                Span<Vector2> before = [store.Velocities[0], store.Velocities[1]];
+                for ( int ship = 0; ship < 2; ++ship ) {
+                    store.PreviousPositions[ship] = store.Positions[ship];
+                    motion.SetFlight( ship, flight );
+                    ref var plan = ref motion.Plan( ship );
+                    plan.Squad = ship;
+                    plan.Mode = MotionMode.Steer;
+                    plan.Goal = new( ship == 0 ? 40 : -40, 0 );
+                    plan.Aim = Vector2.UnitX;
+                }
+                motion.Run( InlineWorkScheduler.Instance );
+                for ( int ship = 0; ship < 2; ++ship )
+                    worst = MathF.Max( worst, (store.Velocities[ship] - before[ship]).Length( ) / (float)FleetSimulation.StepSeconds );
+                closest = MathF.Min( closest, WorldPoint.Distance( store.Positions[0], store.Positions[1] ) );
+            }
+            return (closest, worst);
+        }
+        var blind = Meet( aware: false );
+        var aware = Meet( aware: true );
+        Require( blind.Closest < 1 && aware.Closest > ShipMotionSystem.AvoidRadius && aware.WorstBurn <= Limit * 1.0001f && blind.WorstBurn <= Limit * 1.0001f,
+            "two ships flying head-on see each other coming and burn aside to pass clear, within their engines, where blind ones collide" );
+
+        // One ship holding a point under gravity, and one told to turn back. Hovering takes a steady burn, gravity stronger
+        // than the drive pulls a ship away however it burns, and turning back is a burn the ship has to turn to face.
+        (WorldPoint End, float Thrust, float WorstBurn, float WorstTurn) Hold( Vector2 gravity, Vector2 velocity, WorldPoint goal ) {
+            var store = new ShipStore( 1, refits: false );
+            var grid = new SpatialGrid( 1, 120, ShipMotionSystem.AvoidRadius );
+            var clearance = new BodyClearance( 1, _ => BodyClass.Star, _ => 0 );
+            var bodies = new BodyStore( 1 );
+            bodies.Poses[0] = bodies.PreviousPoses[0] = new( new WorldPoint( 5000, 0 ), 1 );
+            clearance.Rebuild( bodies, (float)FleetSimulation.StepSeconds );
+            var motion = new ShipMotionSystem( store, grid, new ConstantField( gravity ), clearance, 1, 1, new TrafficSense( 1, 120 ) );
+            store.Velocities[0] = velocity;
+            store.Headings[0] = Vector2.UnitX;
+            store.Hull[0] = 1;
+            float worstBurn = 0, worstTurn = 0;
+            for ( int tick = 0; tick < 600; ++tick ) {
+                motion.BeginPlanning( 1 );
+                motion.SetFlight( 0, flight );
+                ref var plan = ref motion.Plan( 0 );
+                plan.Mode = MotionMode.Steer;
+                plan.Goal = goal;
+                plan.Aim = Vector2.UnitX;
+                store.PreviousPositions[0] = store.Positions[0];
+                var before = store.Velocities[0];
+                var heading = store.Headings[0];
+                motion.Run( InlineWorkScheduler.Instance );
+                float dt = (float)FleetSimulation.StepSeconds;
+                worstBurn = MathF.Max( worstBurn, (store.Velocities[0] - before - gravity * dt).Length( ) / dt );
+                worstTurn = MathF.Max( worstTurn, MathF.Acos( Math.Clamp( Vector2.Dot( heading, store.Headings[0] ), -1, 1 ) ) );
+            }
+            return (store.Positions[0], store.Thrust[0], worstBurn, worstTurn);
+        }
+        var hover = Hold( new( 0, -15 ), Vector2.Zero, default );
+        var falling = Hold( new( 0, -60 ), Vector2.Zero, default );
+        var reverse = Hold( Vector2.Zero, new( 20, 0 ), new( -30, 0 ) );
+        Require( WorldPoint.Distance( hover.End, default ) < .5f && hover.Thrust > .2f && hover.WorstBurn <= Limit * 1.0001f &&
+            falling.End.Y < -50 && falling.WorstBurn <= Limit * 1.0001f &&
+            WorldPoint.Distance( reverse.End, new WorldPoint( -30, 0 ) ) < .5f && reverse.WorstBurn <= Limit * 1.0001f && reverse.WorstTurn <= Turn * 1.001f,
+            "a campaign ship holds a point by burning against gravity, cannot hover in a pull stronger than its drive, and turns back within its thrust and turn rate" );
+    }
+
     private sealed class FixedMotionField : IMotionField {
         public Vector2 GravityAt( WorldPoint position ) => -position.ToVector2( ) * .001f;
         public float InterceptPace( float distance ) => Math.Clamp( distance / 50, 1, 4 );
@@ -2129,7 +2234,7 @@ internal static class FleetQualification {
         Require( Raid( threaded ) == Raid( InlineWorkScheduler.Instance ), "a frontier raid matches on the threaded scheduler" );
 
         // The integrator alone, with every motion mode mixed through the same batches: steering with crowded separation,
-        // coasts and gravity intercepts. A fixed field stands in for the solar system, and a drifting planet in the middle
+        // coasts and gravity intercepts, all dodging each other's traffic. A fixed field stands in for the solar system, and a drifting planet in the middle
         // of the crowd makes every mode steer around it or be held outside it.
         static double[] Integrate( IWorkScheduler scheduler ) {
             const int ships = 3000, squads = 3;
@@ -2137,12 +2242,14 @@ internal static class FleetQualification {
             var grid = new SpatialGrid( ships, 120, ShipMotionSystem.AvoidRadius );
             var bodies = new BodyStore( 2 );
             var clearance = new BodyClearance( 2, body => body == 0 ? BodyClass.Star : BodyClass.Terrestrial, _ => 0 );
-            var motion = new ShipMotionSystem( store, grid, new FixedMotionField( ), clearance, ships, squads );
+            var sense = new TrafficSense( ships, 120 );
+            var motion = new ShipMotionSystem( store, grid, new FixedMotionField( ), clearance, ships, squads, sense );
             for ( int ship = 0; ship < ships; ++ship ) {
                 store.Positions[ship] = new( (ship * 37 % 160 - 80) * .5f, (ship * 91 % 160 - 80) * .5f );
                 store.Velocities[ship] = new( ship % 7 - 3, ship % 5 - 2 );
                 store.Headings[ship] = Vector2.UnitX;
                 store.Hull[ship] = (byte)(ship % 11 == 0 ? 0 : 1);
+                store.SquadOf[ship] = ship % squads;
             }
             for ( int tick = 0; tick < 40; ++tick ) {
                 bodies.Poses.CopyTo( bodies.PreviousPoses, 0 );
@@ -2153,6 +2260,7 @@ internal static class FleetQualification {
                 grid.Clear( );
                 for ( int ship = ships - 1; ship >= 0; --ship )
                     if ( store.Hull[ship] > 0 ) grid.Insert( ship, store.Positions[ship] );
+                sense.Capture( store, ships );
                 motion.BeginPlanning( ships );
                 for ( int squad = 0; squad < squads; ++squad )
                     motion.SetFlight( squad, new SquadFlight( .05f, 30 + squad, .09f, .088f, new FlightStats( 20 + squad, 40, 1, 100 ) ) );
