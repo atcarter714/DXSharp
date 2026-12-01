@@ -125,18 +125,43 @@ internal static class Kepler {
             dt = Math.IEEERemainder( dt, period );
             if ( dt == 0 ) return (position, velocity);
         }
-        double rootMu = Math.Sqrt( mu );
+        double rootMu = Math.Sqrt( mu ), target = rootMu * dt;
+        // The universal Kepler equation F(chi) = sqrt(mu) dt rises steadily with chi (its slope is the radius), so its
+        // root can be bracketed and Newton's method kept inside the bracket. Unguarded, Newton can leap from a poor
+        // first guess on a hyperbola into overflowing hyperbolic functions and return a mirror-image state.
+        double F( double x ) {
+            var (cx, sx) = Stumpff( alpha * x * x );
+            return r0 * radialSpeed / rootMu * x * x * cx + (1 - alpha * r0) * x * x * x * sx + r0 * x;
+        }
+        // NaN and infinity both mean the trial went too far.
+        bool Beyond( double x ) {
+            double value = F( x );
+            return !(value < target);
+        }
+        double low = 0, high = 0;
+        double reach = Math.Max( Math.Abs( Guess( ) ), r0 * 1e-6 + 1e-9 ) * Math.Sign( dt );
+        if ( dt > 0 ) {
+            high = reach;
+            for ( int i = 0; i < 200 && !Beyond( high ); ++i ) { low = high; high *= 2; }
+        } else {
+            low = reach;
+            for ( int i = 0; i < 200 && Beyond( low ); ++i ) { high = low; low *= 2; }
+        }
         double chi = Guess( );
+        if ( !(chi > low && chi < high) ) chi = (low + high) / 2;
         double c = 0, s = 0, z = 0;
-        for ( int i = 0; i < 100; ++i ) {
+        for ( int i = 0; i < 200; ++i ) {
             z = alpha * chi * chi;
             (c, s) = Stumpff( z );
             double chi2 = chi * chi, chi3 = chi2 * chi;
-            double f = r0 * radialSpeed / rootMu * chi2 * c + (1 - alpha * r0) * chi3 * s + r0 * chi - rootMu * dt;
+            double f = r0 * radialSpeed / rootMu * chi2 * c + (1 - alpha * r0) * chi3 * s + r0 * chi - target;
+            if ( f < 0 ) low = chi; else high = chi;
             double slope = r0 * radialSpeed / rootMu * chi * (1 - z * s) + (1 - alpha * r0) * chi2 * c + r0;
-            double step = f / slope;
-            chi -= step;
-            if ( Math.Abs( step ) <= 1e-12 * Math.Max( 1, Math.Abs( chi ) ) ) break;
+            double trial = chi - f / slope;
+            if ( !(trial > low && trial < high) ) trial = (low + high) / 2;
+            double step = trial - chi;
+            chi = trial;
+            if ( Math.Abs( step ) <= 1e-12 * Math.Max( 1, Math.Abs( chi ) ) || high - low <= 1e-13 * Math.Max( 1, Math.Abs( chi ) ) ) break;
         }
         z = alpha * chi * chi;
         (c, s) = Stumpff( z );

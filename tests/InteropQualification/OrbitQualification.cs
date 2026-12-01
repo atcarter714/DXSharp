@@ -61,6 +61,18 @@ internal static class OrbitQualification {
             agree &= Vector3d.Distance( r, expected ) < 1e-7 * expected.Length && Vector3d.Distance( v, expectedVelocity ) < 1e-7 * expectedVelocity.Length;
         }
         Require( agree, "universal-variable propagation lands where Kepler's equation puts an ellipse or a hyperbola, forward or back, over many revolutions" );
+        // A departure hyperbola carried out from just past periapsis in short steps. A step of a second or so gives a
+        // first guess on the wrong side of zero, which once sent the solver into a mirror-image state.
+        var leaving = new OrbitalElements( -44_409, 1.168, 30 * Degrees, 0, 0, .01, 0 );
+        var (lr, lv) = Kepler.State( leaving, 398600.4418, 0 );
+        bool steady = true;
+        foreach ( double seconds in new[] { 1.0, 7, 1440 } ) {
+            var (r, v) = (lr, lv);
+            for ( double elapsed = 0; elapsed < 86_400; elapsed += seconds ) (r, v) = Kepler.Propagate( r, v, 398600.4418, seconds );
+            var (expected, _) = Kepler.State( leaving, 398600.4418, Math.Ceiling( 86_400 / seconds ) * seconds );
+            steady &= Vector3d.Distance( r, expected ) < 1e-6 * expected.Length;
+        }
+        Require( steady, "a hyperbola carried out in steps of a second, seven seconds or 24 minutes stays on its conic" );
     }
 
     private static void VerifySolEphemeris( ) {

@@ -10,6 +10,8 @@
     { "id": "warp.10000x", "label": "10000x", "gameSecondsPerSecond": 10000, "note": "The Moon goes round Earth in about four minutes." },
     { "id": "warp.day", "label": "1 DAY/S", "gameSecondsPerSecond": 86400, "default": true, "note": "A day each second: Earth's year takes six minutes." },
     { "id": "warp.week", "label": "1 WEEK/S", "gameSecondsPerSecond": 604800, "note": "A transfer to Mars takes under a minute." },
-    { "id": "warp.month", "label": "1 MONTH/S", "gameSecondsPerSecond": 2629800, "note": "For the long crossings to the outer planets." }
+    { "id": "warp.month", "label": "1 MONTH/S", "gameSecondsPerSecond": 2629800, "note": "For the long crossings to the outer planets." },
+    { "id": "drop.burn", "frames": 120, "note": "While one of your ships burns, warp drops so the burn plays over at least this many frames (two seconds). The physics doesn't need it: burns are integrated in small steps at any warp. It is there so you see your ships manoeuvre." },
+    { "id": "drop.contact", "km": 5000, "warp": "warp.1x", "note": "Hostile ships closer than this hold the clock at this warp, so a fight plays out in real time." }
   ]
 }
