@@ -38,17 +38,22 @@ internal sealed partial class FleetSimulation : IMotionField {
             if ( squad.Alive == 0 ) continue;
             var flight = Frontier ? Flight( i ) : default;
             float orbitalTurn = Frontier ? OrbitalTurnStep * flight.TurnRate : OrbitalTurnStep;
+            var attitude = AttitudeTuning.Current;
+            float spinRate = Frontier ? attitude.SpinRate * flight.TurnRate : 0, spinAcceleration = Frontier ? attitude.SpinAcceleration * flight.TurnRate : 0;
             _motion.SetFlight( i, new SquadFlight(
                 OrbitalTurn: orbitalTurn,
                 Speed: Frontier ? 1.3f * flight.Cruise : MaxSpeed,
                 Response: Frontier ? Math.Clamp( Response * flight.Acceleration / 55, 0.04f, 0.24f ) : Response,
                 SteerTurn: Frontier ? TurnStep * flight.TurnRate : TurnStep,
-                Flight: flight ) );
+                Flight: flight, SpinRate: spinRate, SpinAcceleration: spinAcceleration ) );
+            // A campaign formation swings round slower than its hulls turn, so its slots never outrun the ships.
+            float formationRate = spinRate * attitude.FormationSpin, formationAcceleration = spinAcceleration * attitude.FormationSpin;
             Vector2 squadAim = squad.Direction;
             if ( squad.Order.Pursuit != 0 ) squad.Order = FollowPursuit( new( i ), squad.Order, squad.Center );
             if ( squad.Order.Enemy != 0 ) {
                 squad.Anchor = Chase( ref squad.Order, squad.Center, SquadVelocity( i ), i, out var facing );
-                squad.Direction = facing;
+                squad.Direction = Frontier
+                    ? Steering.Rotate( squad.Direction, ref squad.Spin, facing, formationRate, formationAcceleration, (float)StepSeconds ) : facing;
                 if ( Frontier && squad.Faction == 0 && squad.Order.Enemy == 0 )
                     squad.Order = ResumeOrbit( new( i ), squad.Center );
             } else {
@@ -56,7 +61,10 @@ internal sealed partial class FleetSimulation : IMotionField {
                 squad.Anchor = Frontier && squad.Order.Body != 0 ? Navigate( ref squad.Order, out tangent, out squadAim )
                     : Resolve( ref squad.Order, squad.Alive, out tangent );
                 if ( squad.Order.Body != 0 ) squad.Direction = Frontier
-                    ? Steering.TurnToward( squad.Direction, tangent, orbitalTurn ) : tangent;
+                    ? Steering.Rotate( squad.Direction, ref squad.Spin, tangent, formationRate, formationAcceleration, (float)StepSeconds ) : tangent;
+                else if ( Frontier && WorldPoint.DistanceSquared( squad.Order.Target, squad.Center ) > 0.25f )
+                    squad.Direction = Steering.Rotate( squad.Direction, ref squad.Spin, Vector2.Normalize( squad.Order.Target - squad.Center ),
+                        formationRate, formationAcceleration, (float)StepSeconds );
             }
             int end = squad.First + squad.Count;
             for ( int ship = squad.First; ship < end; ++ship ) {

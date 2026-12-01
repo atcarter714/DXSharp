@@ -81,23 +81,31 @@ internal sealed class TrafficSense {
         return wanted > most ? dodge * (most / wanted) : dodge;
     }
 
-    // The sideways velocity that widens one closing pass to Clearance by the time it happens. offset is this ship's
-    // position relative to the other and closing its velocity relative to the other. The pass happens at time t =
+    // The sideways velocity that widens one pass to Clearance by the time it happens. offset is this ship's position
+    // relative to the other and closing its velocity relative to the other. The pass happens at time t =
     // -offset.closing / |closing|^2, and the gap then is offset + closing * t, so a shortfall s needs s / t more speed
     // along the gap. Both ships ask for it, which leaves a margin for the time each takes to burn. A pass that is nearly
     // head-on turns to the closing velocity's left, which the other ship sees as its own left too, since its closing
     // velocity is the opposite one.
+    //
+    // The ask changes smoothly, so a ship eases into and out of a dodge instead of twitching: it fades in over the last
+    // part of Horizon as a pass comes into view, and once the pass is behind, the ships keep easing apart only while they
+    // are still inside Clearance, by the same rule with the gap they have now.
     internal static Vector2 Pass( Vector2 offset, Vector2 closing ) {
         float speedSquared = closing.LengthSquared( );
         if ( speedSquared < 1e-4f ) return Vector2.Zero;
         float t = -Vector2.Dot( offset, closing ) / speedSquared;
-        if ( t <= 0 || t > Horizon ) return Vector2.Zero;
-        var gap = offset + closing * t;
+        if ( t > Horizon ) return Vector2.Zero;
+        var gap = t > 0 ? offset + closing * t : offset;
         float miss = gap.Length( );
         if ( miss >= Clearance ) return Vector2.Zero;
         var side = miss > 1e-3f ? gap / miss : Vector2.Normalize( new Vector2( -closing.Y, closing.X ) );
+        float fade = Math.Clamp( (Horizon - t) / (Horizon * (1 - FadeFrom)), 0, 1 );
         // A pass a fraction of a second away asks for more than any drive can give; the cap in Dodge keeps it to what a
         // dodge may ask, and the floor on t keeps the sum finite.
-        return side * ((Clearance - miss) / MathF.Max( t, .2f ));
+        return side * ((Clearance - miss) / MathF.Max( t, .2f ) * fade * fade * (3 - 2 * fade));
     }
+
+    // The share of Horizon from which a pass coming into view starts to count fully.
+    private const float FadeFrom = .7f;
 }

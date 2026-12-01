@@ -28,8 +28,11 @@ internal struct MotionPlan {
     internal Vector2 ContactVelocity;
 }
 
-// Flight limits shared by every ship of one squad this tick.
-internal readonly record struct SquadFlight( float OrbitalTurn, float Speed, float Response, float SteerTurn, FlightStats Flight );
+// Flight limits shared by every ship of one squad this tick. SpinRate and SpinAcceleration are the campaign hull's
+// attitude limits in radians a second and a second squared (see AttitudeTuning); skirmish boards turn by OrbitalTurn and
+// SteerTurn, radians a tick.
+internal readonly record struct SquadFlight( float OrbitalTurn, float Speed, float Response, float SteerTurn, FlightStats Flight,
+    float SpinRate = 0, float SpinAcceleration = 0 );
 
 // What the integrator needs from the world without knowing about solar systems or bodies.
 internal interface IMotionField {
@@ -65,8 +68,6 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
     // The share of full thrust that attitude thrusters and drive gimbals give whichever way the ship faces. The rest comes
     // from the main drive only as the ship turns to face the burn.
     private const float Vernier = 0.25f;
-    // A burn above this share of full thrust turns the ship to face it.
-    private const float FaceBurn = 0.2f;
     // Ships per batch. Large enough that scheduling costs little next to the work, small enough to share among workers.
     private const int BatchSize = 128;
 
@@ -104,7 +105,7 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
             switch ( plan.Mode ) {
                 case MotionMode.Steer: Steer( ship, plan, _flights[plan.Squad] ); break;
                 case MotionMode.OnCourse: Coast( ship, plan, _flights[plan.Squad] ); break;
-                case MotionMode.Intercept: Intercept( ship, plan, _flights[plan.Squad].Flight ); break;
+                case MotionMode.Intercept: Intercept( ship, plan, _flights[plan.Squad] ); break;
             }
         }
     }
@@ -129,19 +130,21 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         var gravity = field.GravityAt( position );
         var burn = CourseBurn( now - position, nowVelocity - velocity, courseAcceleration, gravity, limit );
         if ( traffic is not null ) burn += traffic.Dodge( ship, flight.Flight.Cruise ) * VelocityGain;
-        Burn( ship, burn, gravity, limit, flight.OrbitalTurn, plan.Aim );
+        Burn( ship, burn, gravity, limit, flight, plan.Aim );
         _settled[ship] = ships.Positions[ship];
     }
 
-    // Flies one tick of a burn under gravity. The ship turns to face a burn above FaceBurn of full thrust, and toward rest
-    // otherwise. Only Vernier of full thrust is there whichever way it faces; the rest comes from the main drive as the
-    // ship lines up with the burn, and anything past what is there is left unburnt.
-    private void Burn( int ship, Vector2 burn, Vector2 gravity, float limit, float turn, Vector2 rest ) {
+    // Flies one tick of a burn under gravity. The ship swings its nose from rest toward the burn as the burn grows (see
+    // AttitudeTuning.Aim), turning with the hull's spin rate and spin acceleration, so it eases into and out of every turn.
+    // Only Vernier of full thrust is there whichever way it faces; the rest comes from the main drive as the ship lines up
+    // with the burn, and anything past what is there is left unburnt.
+    private void Burn( int ship, Vector2 burn, Vector2 gravity, float limit, in SquadFlight flight, Vector2 rest ) {
         var position = ships.Positions[ship];
         var velocity = ships.Velocities[ship];
         float wanted = burn.Length( );
-        var direction = wanted > 1e-5f ? burn / wanted : Vector2.Zero;
-        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], wanted > limit * FaceBurn ? direction : rest, turn );
+        var direction = wanted > 1e-5f ? burn / wanted : rest;
+        var aim = AttitudeTuning.Current.Aim( rest, direction, wanted / limit );
+        ships.Headings[ship] = Steering.Rotate( ships.Headings[ship], ref ships.Spins[ship], aim, flight.SpinRate, flight.SpinAcceleration, Dt );
         float aligned = MathF.Max( 0, Vector2.Dot( ships.Headings[ship], direction ) );
         float available = limit * (Vernier + (1 - Vernier) * aligned * aligned);
         if ( wanted > available ) {
@@ -215,9 +218,9 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         if ( speed > flight.Speed ) wish *= flight.Speed / speed;
         var gravity = field.GravityAt( position );
         var burn = (wish - ships.Velocities[ship]) * VelocityGain - gravity;
-        // Unhurried, a ship faces the way it is going, or keeps its heading once it has arrived.
-        var rest = speed > .5f ? wish / speed : ships.Headings[ship];
-        Burn( ship, burn, gravity, limit, flight.SteerTurn, rest );
+        // Unhurried, a ship faces the way it is going, or the formation's way once it has arrived.
+        var rest = speed > .5f ? wish / speed : plan.Aim;
+        Burn( ship, burn, gravity, limit, flight, rest );
     }
 
     // Pushes a ship away from neighbours closer than AvoidRadius. Neighbours are read at last tick's positions (planning
@@ -244,7 +247,8 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         return steering;
     }
 
-    private void Intercept( int ship, in MotionPlan plan, FlightStats flight ) {
+    private void Intercept( int ship, in MotionPlan plan, in SquadFlight squadFlight ) {
+        var flight = squadFlight.Flight;
         var displacement = plan.Goal - ships.Positions[ship];
         float distance = displacement.Length();
         // A chase across interplanetary space gets the same time compression as a paced transfer, easing back to true speed
@@ -273,7 +277,7 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
             return;
         }
         var burn = relative / correction;
-        ships.Headings[ship] = Steering.TurnToward( ships.Headings[ship], burn, FleetSimulation.OrbitalTurnStep * flight.TurnRate );
+        ships.Headings[ship] = Steering.Rotate( ships.Headings[ship], ref ships.Spins[ship], burn, squadFlight.SpinRate, squadFlight.SpinAcceleration, Dt );
         float alignment = Math.Clamp( (Vector2.Dot( ships.Headings[ship], burn ) - .86f) / .14f, 0, 1 );
         float impulse = MathF.Min( correction, acceleration * Dt * alignment );
         ships.Velocities[ship] += burn * impulse;
