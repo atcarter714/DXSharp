@@ -20,7 +20,8 @@
       "class": "Star",
       "rotationHours": 609.12,
       "axialTilt": 7.25,
-      "poleLongitude": 345.8
+      "poleLongitude": 345.8,
+      "radiusKm": 695700, "gm": 132712440018.0
     },
     {
       "id": "earth",
@@ -41,7 +42,8 @@
       "class": "Terrestrial",
       "rotationHours": 23.9345,
       "axialTilt": 23.44,
-      "poleLongitude": 90
+      "poleLongitude": 90,
+      "radiusKm": 6371.0, "gm": 398600.4418, "inclination": -1.531e-05, "meanLongitude": 100.46457166, "perihelionLongitude": 102.93768193, "ascendingNode": 0.0
     },
     {
       "id": "jupiter",
@@ -62,7 +64,8 @@
       "class": "GasGiant",
       "rotationHours": 9.925,
       "axialTilt": 3.13,
-      "poleLongitude": 247.8
+      "poleLongitude": 247.8,
+      "radiusKm": 69911, "gm": 126686534.0, "inclination": 1.30439695, "meanLongitude": 34.39644051, "perihelionLongitude": 14.72847983, "ascendingNode": 100.47390909
     },
     {
       "id": "moon",
@@ -84,7 +87,8 @@
       "class": "Moon",
       "rotationHours": 655.7,
       "axialTilt": 1.54,
-      "poleLongitude": 0
+      "poleLongitude": 0,
+      "radiusKm": 1737.4, "gm": 4902.8, "plane": "ecliptic", "inclination": 5.145
     },
     {
       "id": "arrokoth",
@@ -105,7 +109,8 @@
       "class": "SmallBody",
       "rotationHours": 15,
       "axialTilt": 98,
-      "poleLongitude": 312.5
+      "poleLongitude": 312.5,
+      "radiusKm": 9, "inclination": 2.45, "ascendingNode": 158.9, "perihelionLongitude": 333.3
     },
     {
       "id": "mercury",
@@ -126,7 +131,8 @@
       "class": "Terrestrial",
       "rotationHours": 1407.6,
       "axialTilt": 0.03,
-      "poleLongitude": 318.2
+      "poleLongitude": 318.2,
+      "radiusKm": 2439.7, "gm": 22032.09, "inclination": 7.00497902, "meanLongitude": 252.2503235, "perihelionLongitude": 77.45779628, "ascendingNode": 48.33076593
     },
     {
       "id": "venus",
@@ -147,7 +153,8 @@
       "class": "Terrestrial",
       "rotationHours": -5832.5,
       "axialTilt": 2.64,
-      "poleLongitude": 30.2
+      "poleLongitude": 30.2,
+      "radiusKm": 6051.8, "gm": 324858.59, "inclination": 3.39467605, "meanLongitude": 181.9790995, "perihelionLongitude": 131.60246718, "ascendingNode": 76.67984255
     },
     {
       "id": "mars",
@@ -168,7 +175,8 @@
       "class": "Terrestrial",
       "rotationHours": 24.6229,
       "axialTilt": 25.19,
-      "poleLongitude": 352.9
+      "poleLongitude": 352.9,
+      "radiusKm": 3389.5, "gm": 42828.37, "inclination": 1.84969142, "meanLongitude": -4.55343205, "perihelionLongitude": -23.94362959, "ascendingNode": 49.55953891
     },
     {
       "id": "saturn",
@@ -189,7 +197,8 @@
       "class": "GasGiant",
       "rotationHours": 10.7,
       "axialTilt": 26.73,
-      "poleLongitude": 79.5
+      "poleLongitude": 79.5,
+      "radiusKm": 58232, "gm": 37931187.0, "inclination": 2.48599187, "meanLongitude": 49.95424423, "perihelionLongitude": 92.59887831, "ascendingNode": 113.66242448
     },
     {
       "id": "uranus",
@@ -210,7 +219,8 @@
       "class": "IceGiant",
       "rotationHours": -17.2,
       "axialTilt": 82.23,
-      "poleLongitude": 257.6
+      "poleLongitude": 257.6,
+      "radiusKm": 25362, "gm": 5793939.0, "inclination": 0.77263783, "meanLongitude": 313.23810451, "perihelionLongitude": 170.9542763, "ascendingNode": 74.01692503
     },
     {
       "id": "neptune",
@@ -231,7 +241,8 @@
       "class": "IceGiant",
       "rotationHours": 16.1,
       "axialTilt": 28.32,
-      "poleLongitude": 319.2
+      "poleLongitude": 319.2,
+      "radiusKm": 24622, "gm": 6836529.0, "inclination": 1.77004347, "meanLongitude": -55.12002969, "perihelionLongitude": 44.96476227, "ascendingNode": 131.78422574
     },
     {
       "id": "ceres",
@@ -252,7 +263,8 @@
       "class": "SmallBody",
       "rotationHours": 9.074,
       "axialTilt": 4,
-      "poleLongitude": 11.2
+      "poleLongitude": 11.2,
+      "radiusKm": 469.7, "gm": 62.6284, "inclination": 10.59, "ascendingNode": 80.3, "perihelionLongitude": 153.9
     },
     {
       "id": "vesta",
@@ -273,7 +285,8 @@
       "class": "SmallBody",
       "rotationHours": 5.342,
       "axialTilt": 29,
-      "poleLongitude": 330.8
+      "poleLongitude": 330.8,
+      "radiusKm": 262.7, "gm": 17.288, "inclination": 7.14, "ascendingNode": 103.8, "perihelionLongitude": 255.0
     },
     {
       "id": "pluto",
@@ -294,7 +307,8 @@
       "class": "SmallBody",
       "rotationHours": 153.2928,
       "axialTilt": 119.6,
-      "poleLongitude": 137.4
+      "poleLongitude": 137.4,
+      "radiusKm": 1188.3, "gm": 869.6, "inclination": 17.14001206, "meanLongitude": 238.92903833, "perihelionLongitude": 224.06891629, "ascendingNode": 110.30393684
     },
     {
       "id": "halley",
@@ -314,185 +328,216 @@
       "retrogradeComet": true,
       "habitability": 0,
       "class": "SmallBody",
-      "rotationHours": 52.8
+      "rotationHours": 52.8,
+      "radiusKm": 5.5, "inclination": 162.26, "ascendingNode": 58.42, "perihelionLongitude": 169.75
     },
     {
       "id": "charon", "index": 15, "name": "CHARON", "kind": "PLUTO SATELLITE",
       "parent": 13, "planetRadii": 16.49, "periodDays": 6.3872, "rotationHours": 153.2928,
-      "radius": 0.009, "phase": 0.24, "color": [0.64, 0.56, 0.53], "class": "Moon", "habitability": 7
+      "radius": 0.009, "phase": 0.24, "color": [0.64, 0.56, 0.53], "class": "Moon", "habitability": 7,
+      "radiusKm": 606, "gm": 106.1, "inclination": 0.0
     },
     {
       "id": "europa", "index": 16, "name": "EUROPA", "kind": "JUPITER ICE MOON",
       "parent": 2, "planetRadii": 9.598, "periodDays": 3.551, "rotationHours": 85.224,
-      "eccentricity": 0.009, "radius": 0.017, "phase": 0.44, "color": [0.74, 0.65, 0.54], "class": "Moon", "habitability": 14
+      "eccentricity": 0.009, "radius": 0.017, "phase": 0.44, "color": [0.74, 0.65, 0.54], "class": "Moon", "habitability": 14,
+      "radiusKm": 1560.8, "gm": 3202.739, "inclination": 0.47
     },
     {
       "id": "titan", "index": 17, "name": "TITAN", "kind": "SATURN HAZE MOON",
       "parent": 8, "planetRadii": 20.98, "periodDays": 15.945, "rotationHours": 382.68,
-      "eccentricity": 0.029, "radius": 0.025, "phase": 0.61, "color": [0.82, 0.53, 0.26], "class": "Moon", "habitability": 19
+      "eccentricity": 0.029, "radius": 0.025, "phase": 0.61, "color": [0.82, 0.53, 0.26], "class": "Moon", "habitability": 19,
+      "radiusKm": 2574.7, "gm": 8978.14, "inclination": 0.35
     },
     {
       "id": "triton", "index": 18, "name": "TRITON", "kind": "NEPTUNE CAPTURED MOON",
       "parent": 10, "planetRadii": 14.41, "periodDays": 5.877, "rotationHours": -141.048, "retrogradeOrbit": true,
-      "radius": 0.016, "phase": 0.38, "color": [0.65, 0.76, 0.79], "class": "Moon", "habitability": 11
+      "radius": 0.016, "phase": 0.38, "color": [0.65, 0.76, 0.79], "class": "Moon", "habitability": 11,
+      "radiusKm": 1353.4, "gm": 1427.6, "inclination": 156.9
     },
     {
       "id": "phobos", "index": 19, "name": "PHOBOS", "kind": "NATURAL SATELLITE",
       "parent": 7, "planetRadii": 2.766, "periodDays": 0.31891, "rotationHours": 7.65384,
       "eccentricity": 0.015, "radius": 0.008, "phase": 0.7426,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 11.27, "gm": 0.0007087, "inclination": 1.09
     },
     {
       "id": "deimos", "index": 20, "name": "DEIMOS", "kind": "NATURAL SATELLITE",
       "parent": 7, "planetRadii": 6.922, "periodDays": 1.26244, "rotationHours": 30.29856,
       "eccentricity": 0.0003, "radius": 0.006, "phase": 0.3607,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 6.2, "gm": 9.6e-05, "inclination": 0.93
     },
     {
       "id": "io", "index": 21, "name": "IO", "kind": "NATURAL SATELLITE",
       "parent": 2, "planetRadii": 6.032, "periodDays": 1.762732, "rotationHours": 42.30557,
       "eccentricity": 0.004, "radius": 0.018, "phase": 0.9787,
-      "color": [0.91, 0.67, 0.31], "class": "Moon", "habitability": 4
+      "color": [0.91, 0.67, 0.31], "class": "Moon", "habitability": 4,
+      "radiusKm": 1821.6, "gm": 5959.916, "inclination": 0.04
     },
     {
       "id": "ganymede", "index": 22, "name": "GANYMEDE", "kind": "NATURAL SATELLITE",
       "parent": 2, "planetRadii": 15.31, "periodDays": 7.155588, "rotationHours": 171.73411,
       "eccentricity": 0.001, "radius": 0.024, "phase": 0.5967,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 2634.1, "gm": 9887.834, "inclination": 0.2
     },
     {
       "id": "callisto", "index": 23, "name": "CALLISTO", "kind": "NATURAL SATELLITE",
       "parent": 2, "planetRadii": 26.93, "periodDays": 16.69044, "rotationHours": 400.57056,
       "eccentricity": 0.007, "radius": 0.022, "phase": 0.2148,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 2410.3, "gm": 7179.289, "inclination": 0.19
     },
     {
       "id": "mimas", "index": 24, "name": "MIMAS", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 3.186, "periodDays": 0.942422, "rotationHours": 22.61813,
       "eccentricity": 0.02, "radius": 0.008, "phase": 0.8328,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 198.2, "gm": 2.5026, "inclination": 1.57
     },
     {
       "id": "enceladus", "index": 25, "name": "ENCELADUS", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 4.086, "periodDays": 1.37022, "rotationHours": 32.88528,
       "eccentricity": 0.005, "radius": 0.01, "phase": 0.4508,
-      "color": [0.82, 0.89, 0.96], "class": "Moon", "habitability": 4
+      "color": [0.82, 0.89, 0.96], "class": "Moon", "habitability": 4,
+      "radiusKm": 252.1, "gm": 7.2027, "inclination": 0.01
     },
     {
       "id": "tethys", "index": 26, "name": "TETHYS", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 5.059, "periodDays": 1.8878, "rotationHours": 45.3072,
       "eccentricity": 0.001, "radius": 0.011, "phase": 0.0689,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 531.1, "gm": 41.2067, "inclination": 1.12
     },
     {
       "id": "dione", "index": 27, "name": "DIONE", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 6.481, "periodDays": 2.7369, "rotationHours": 65.6856,
       "eccentricity": 0.002, "radius": 0.011, "phase": 0.6869,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 561.4, "gm": 73.1146, "inclination": 0.02
     },
     {
       "id": "rhea", "index": 28, "name": "RHEA", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 9.052, "periodDays": 4.5182, "rotationHours": 108.4368,
       "eccentricity": 0.001, "radius": 0.014, "phase": 0.305,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 763.8, "gm": 153.9426, "inclination": 0.35
     },
     {
       "id": "hyperion", "index": 29, "name": "HYPERION", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 25.77, "periodDays": 21.2766, "rotationHours": 0,
       "eccentricity": 0.104, "radius": 0.008, "phase": 0.923,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 135, "gm": 0.3727, "inclination": 0.43, "axisKm": 1481009
     },
     {
       "id": "iapetus", "index": 30, "name": "IAPETUS", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 61.15, "periodDays": 79.3215, "rotationHours": 1903.716,
       "eccentricity": 0.029, "radius": 0.014, "phase": 0.541,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 734.5, "gm": 120.5038, "plane": "ecliptic", "inclination": 15.47
     },
     {
       "id": "phoebe", "index": 31, "name": "PHOEBE", "kind": "NATURAL SATELLITE",
       "parent": 8, "planetRadii": 222.0, "periodDays": 550.3, "rotationHours": 9.27,
       "eccentricity": 0.164, "radius": 0.007, "phase": 0.1591,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4, "retrogradeOrbit": true
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4, "retrogradeOrbit": true,
+      "radiusKm": 106.5, "gm": 0.5532, "plane": "ecliptic", "inclination": 175.3
     },
     {
       "id": "miranda", "index": 32, "name": "MIRANDA", "kind": "NATURAL SATELLITE",
       "parent": 9, "planetRadii": 5.102, "periodDays": 1.413479, "rotationHours": 33.9235,
       "eccentricity": 0.001, "radius": 0.01, "phase": 0.7771,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 235.8, "gm": 4.4, "inclination": 4.34
     },
     {
       "id": "ariel", "index": 33, "name": "ARIEL", "kind": "NATURAL SATELLITE",
       "parent": 9, "planetRadii": 7.532, "periodDays": 2.5204, "rotationHours": 60.4896,
       "eccentricity": 0.001, "radius": 0.013, "phase": 0.3951,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 578.9, "gm": 83.5, "inclination": 0.26
     },
     {
       "id": "umbriel", "index": 34, "name": "UMBRIEL", "kind": "NATURAL SATELLITE",
       "parent": 9, "planetRadii": 10.49, "periodDays": 4.1442, "rotationHours": 99.4608,
       "eccentricity": 0.004, "radius": 0.013, "phase": 0.0132,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 584.7, "gm": 85.1, "inclination": 0.13
     },
     {
       "id": "titania", "index": 35, "name": "TITANIA", "kind": "NATURAL SATELLITE",
       "parent": 9, "planetRadii": 17.19, "periodDays": 8.705869, "rotationHours": 208.94086,
       "eccentricity": 0.002, "radius": 0.015, "phase": 0.6312,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 788.4, "gm": 226.9, "inclination": 0.34
     },
     {
       "id": "oberon", "index": 36, "name": "OBERON", "kind": "NATURAL SATELLITE",
       "parent": 9, "planetRadii": 23.01, "periodDays": 13.463237, "rotationHours": 323.11769,
       "eccentricity": 0.002, "radius": 0.015, "phase": 0.2492,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 761.4, "gm": 205.3, "inclination": 0.06
     },
     {
       "id": "proteus", "index": 37, "name": "PROTEUS", "kind": "NATURAL SATELLITE",
       "parent": 10, "planetRadii": 4.778, "periodDays": 1.1223, "rotationHours": 26.9352,
       "eccentricity": 0.001, "radius": 0.009, "phase": 0.8673,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 210, "gm": 2.94, "inclination": 0.08
     },
     {
       "id": "nereid", "index": 38, "name": "NEREID", "kind": "NATURAL SATELLITE",
       "parent": 10, "planetRadii": 223.9, "periodDays": 360.13, "rotationHours": 0,
       "eccentricity": 0.751, "radius": 0.008, "phase": 0.4853,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 170, "plane": "ecliptic", "inclination": 7.23
     },
     {
       "id": "styx", "index": 39, "name": "STYX", "kind": "NATURAL SATELLITE",
       "parent": 13, "planetRadii": 35.9, "periodDays": 20.16, "rotationHours": 483.84,
       "eccentricity": 0.025, "radius": 0.005, "phase": 0.1033,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 5
     },
     {
       "id": "nix", "index": 40, "name": "NIX", "kind": "NATURAL SATELLITE",
       "parent": 13, "planetRadii": 40.98, "periodDays": 24.85, "rotationHours": 596.4,
       "eccentricity": 0.015, "radius": 0.006, "phase": 0.7214,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 19
     },
     {
       "id": "kerberos", "index": 41, "name": "KERBEROS", "kind": "NATURAL SATELLITE",
       "parent": 13, "planetRadii": 48.63, "periodDays": 32.17, "rotationHours": 772.08,
       "eccentricity": 0.002, "radius": 0.005, "phase": 0.3394,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 6
     },
     {
       "id": "hydra", "index": 42, "name": "HYDRA", "kind": "NATURAL SATELLITE",
       "parent": 13, "planetRadii": 54.48, "periodDays": 38.2, "rotationHours": 916.8,
       "eccentricity": 0.006, "radius": 0.006, "phase": 0.9574,
-      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4
+      "color": [0.61, 0.66, 0.72], "class": "Moon", "habitability": 4,
+      "radiusKm": 20
     },
     {
       "id": "pallas", "index": 43, "name": "PALLAS", "kind": "MAIN BELT ASTEROID",
       "parent": 0, "axisAu": 2.77215, "rotationHours": 7.813,
       "eccentricity": 0.231, "radius": 0.012, "phase": 0.5755,
       "color": [0.61, 0.59, 0.55], "class": "SmallBody", "habitability": 4,
-      "axialTilt": 84, "poleLongitude": 30
+      "axialTilt": 84, "poleLongitude": 30,
+      "radiusKm": 256, "gm": 13.63, "inclination": 34.8, "ascendingNode": 173.1, "perihelionLongitude": 123.1
     },
     {
       "id": "psyche", "index": 44, "name": "PSYCHE", "kind": "MAIN BELT ASTEROID",
       "parent": 0, "axisAu": 2.9277, "rotationHours": 4.196,
       "eccentricity": 0.1339, "radius": 0.011, "phase": 0.1935,
       "color": [0.61, 0.59, 0.55], "class": "SmallBody", "habitability": 4,
-      "axialTilt": 95, "poleLongitude": 32
+      "axialTilt": 95, "poleLongitude": 32,
+      "radiusKm": 111, "gm": 1.53, "inclination": 3.1, "ascendingNode": 150.0, "perihelionLongitude": 19.0
     }
   ]
 }
