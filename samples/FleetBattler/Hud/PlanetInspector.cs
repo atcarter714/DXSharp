@@ -128,8 +128,8 @@ internal sealed partial class FleetHud {
         _canvas.Text( catalog ? catalogLayer == SiteLayer.Orbit ? "ORBITAL CONSTRUCTION" : "SURFACE CONSTRUCTION" : "SITE INVENTORY", x + 10, y + 84, 1, catalog ? EnergyTint : SpaceDraw.Cyan );
 
         int row = 0;
-        foreach ( var facility in FleetSimulation.Facilities ) {
-            if ( !ShowSite( fleet, body, facility, catalog, catalogLayer ) ) continue;
+        Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
+        foreach ( var facility in sites[..SiteRows( fleet, body, catalog, catalogLayer, sites )] ) {
             var plan = FleetSimulation.Facility( facility );
             int remaining = fleet.SiteRemaining( body, facility );
             float top = y + SiteTop + 5 + row++ * layout.InspectorRow;
@@ -204,8 +204,15 @@ internal sealed partial class FleetHud {
         }
     }
 
-    private static bool ShowSite( FleetSimulation fleet, int body, PlanetFacility facility, bool catalog, SiteLayer catalogLayer ) =>
-        catalog ? FleetSimulation.Facility( facility ).Layer == catalogLayer && fleet.FitsBody( body, facility ) && fleet.SiteRemaining( body, facility ) < 0 : fleet.SiteRemaining( body, facility ) >= 0;
+    // The rows the inspector lists: in the build catalog every type this layer can hold, with built ones after the rest, so
+    // a depot or yard that is already up stays in view with its status; otherwise just what the body has.
+    private static int SiteRows( FleetSimulation fleet, int body, bool catalog, SiteLayer catalogLayer, Span<PlanetFacility> rows ) {
+        if ( catalog ) return fleet.CatalogSites( body, catalogLayer, rows );
+        int count = 0;
+        foreach ( var facility in FleetSimulation.Facilities )
+            if ( fleet.SiteRemaining( body, facility ) >= 0 ) rows[count++] = facility;
+        return count;
+    }
 
     private static bool ShowClimate( FleetSimulation fleet, int body ) => fleet.Researched( ResearchTopic.ClimateEngineering ) &&
         fleet.Planet( body ).Surveyed && fleet.Colonizable( body ) && fleet.NaturalHabitability( body ) is >= 20 and < 70;
@@ -228,11 +235,11 @@ internal sealed partial class FleetHud {
         if ( !catalog && fleet.CanOpenYard( body ) && Contains( point, x + width - 127, InspectorTop + 61, 57, 21 ) )
             return new( HudAction.OpenYard, body );
         int row = 0;
-        foreach ( var facility in FleetSimulation.Facilities ) {
-            if ( !ShowSite( fleet, body, facility, catalog, catalogLayer ) ) continue;
+        Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
+        foreach ( var facility in sites[..SiteRows( fleet, body, catalog, catalogLayer, sites )] ) {
             float top = InspectorTop + SiteTop + 5 + row++ * layout.InspectorRow;
             if ( !Contains( point, x + 8, top, width - 16, layout.InspectorRow - 2 ) ) continue;
-            if ( catalog ) return new( HudAction.BuildSite, (int)facility );
+            if ( catalog && fleet.SiteRemaining( body, facility ) < 0 ) return new( HudAction.BuildSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) > 0 && point.X >= x + width - 28 )
                 return new( HudAction.CancelSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) == 0 && FleetSimulation.Facility( facility ).UpgradeBonus > 0 &&
@@ -250,7 +257,7 @@ internal sealed partial class FleetHud {
         internal float InspectorWidth => Width < 590 ? 227 : 282;
         internal float InspectorX => Width - InspectorWidth - 14;
         internal float InspectorHeight => MathF.Min( 302, Bottom - InspectorTop - 6 );
-        internal float InspectorRow => MathF.Min( 30, (InspectorHeight - SiteTop - 22) / 7 );
+        internal float InspectorRow => MathF.Min( 30, (InspectorHeight - SiteTop - 22) / 8 );
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
     }
 }

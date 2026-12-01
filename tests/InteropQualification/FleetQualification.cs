@@ -1037,7 +1037,9 @@ internal static class FleetQualification {
             "surface crews begin a warehouse while the space constructor builds the yard" );
         AdvanceUntil( fleet, () => fleet.YardCount == 1, "orbital yard opens" );
         Require( fleet.ResourceCapacity is { Ore: 650, Energy: 500, Science: 450 } &&
-            fleet.BuildFacility( home, PlanetFacility.OrbitalStore, new( 2 ) ) && fleet.QueueShip( home, HullBlueprint.Colony ),
+            fleet.BuildFacility( home, PlanetFacility.OrbitalStore, new( 2 ) ) &&
+            fleet.ColonyShipHint( ) == "BUILD A COLONY SHIP AT A SHIPYARD" && fleet.QueueShip( home, HullBlueprint.Colony ) &&
+            fleet.ColonyShipHint( ) == "COLONY SHIP IN THE YARD QUEUE",
             "completed surface storage lifts caps and the orbital yard builds a colony hull" );
         AdvanceUntil( fleet, () => fleet.LastLaunch.Hull == HullBlueprint.Colony, "colony ship is commissioned" );
         int ship = fleet.LastLaunch.Ship, squad = fleet.SquadronOf( ship );
@@ -1050,6 +1052,12 @@ internal static class FleetQualification {
             fleet.ColonyBlock( moon, unit ) == "BUILD A LANDING DEPOT FIRST" &&
             fleet.BuildFacility( moon, PlanetFacility.Depot, new( 1 ) ), "survey alone cannot establish a colony or an orbital shipyard" );
         AdvanceUntil( fleet, () => fleet.DepotAt( moon ) == 0, "landing depot supplies the colony", fleet.RouteTicks( new( 1 ) ) + 2000 );
+        Span<PlanetFacility> catalog = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
+        int catalogRows = fleet.CatalogSites( moon, SiteLayer.Orbit, catalog );
+        Require( fleet.ColonyShipHint( ) is null && fleet.ColonyBlock( moon, null ) == "SELECT A COLONY SHIP" &&
+            catalog[..catalogRows].IndexOf( PlanetFacility.Depot ) == catalogRows - 1 &&
+            catalog[..catalogRows].IndexOf( PlanetFacility.Lab ) is >= 0 and var lab && lab < catalogRows - 1,
+            "a built depot stays in the build list after the types still to build, and settling asks for the ship in service" );
         Require( fleet.ResourceCapacity is { Ore: 830, Energy: 750, Science: 500 } &&
             !fleet.BeginColony( giant, unit ) && fleet.BeginColony( moon, unit ) &&
             fleet.SiteRemaining( moon, PlanetFacility.Mine ) < 0 && fleet.Colony( moon ).WorkRemaining == FleetSimulation.ColonyDuration,
@@ -1059,7 +1067,8 @@ internal static class FleetQualification {
         Require( !fleet.Alive( ship ) && fleet.ShipsLost == losses && !fleet.IsFleetLeader( squad ) &&
             fleet.FleetName( squad ) is null && fleet.Colony( moon ).Population == FleetSimulation.ColonyLandingPopulation &&
             fleet.SurfaceWorkLimit( moon ) == 1 && fleet.BuildFacility( moon, PlanetFacility.Mine ) &&
-            fleet.SiteWorker( moon, PlanetFacility.Mine ) is null, "founding consumes the ship and unlocks local surface crews" );
+            fleet.SiteWorker( moon, PlanetFacility.Mine ) is null && fleet.ColonyShipHint( ) == "BUILD A COLONY SHIP AT A SHIPYARD",
+            "founding consumes the ship, unlocks local surface crews, and the next colony needs a new hull" );
         AdvanceUntil( fleet, () => fleet.Colony( moon ).Population > FleetSimulation.ColonyLandingPopulation,
             "a settlement grows while housing remains", 1500 );
         Require( fleet.SiteRemaining( moon, PlanetFacility.Mine ) == 0 &&

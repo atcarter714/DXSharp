@@ -93,9 +93,14 @@ internal sealed partial class FleetSimulation {
         }
         if ( DepotAt( body ) != 0 ) return "BUILD A LANDING DEPOT FIRST";
         if ( _colonyShips[body] is not null ) return "COLONY SHIP ALREADY ASSIGNED";
-        if ( selection is not { } unit || !ValidColonyShip( unit ) ) return "SELECT A COLONY SHIP";
+        if ( selection is not { } unit || !ValidColonyShip( unit ) ) return ColonyShipHint( ) ?? "SELECT A COLONY SHIP";
         return CanReach( unit, body ) ? null : "OUTSIDE COLONY SHIP RANGE";
     }
+
+    // What stands between the player and having a colony ship to pick, or null when one is in service. Settling waits on
+    // a hull from an orbital shipyard, so a body that is otherwise ready says so instead of asking for a ship that is not there.
+    internal string? ColonyShipHint( ) =>
+        ActiveColonyShips( ) > 0 ? null : _colonyReserved > 0 ? "COLONY SHIP IN THE YARD QUEUE" : "BUILD A COLONY SHIP AT A SHIPYARD";
 
     internal bool BeginColony( int body, FleetSelection unit ) {
         if ( ColonyBlock( body, unit ) is not null ) return false;
