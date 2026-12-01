@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "about": "The campaign clock. Planets, moons and ships share one clock in real seconds; time warp makes more of it pass per real second. Each simulation tick covers the warp's share of game time, and bodies and coasting ships follow exact orbits, so they stay right at any warp. A content pack can override any row by id.",
+  "clock": [
+    { "id": "start", "date": "2075-01-01", "note": "The campaign's first day. Planets stand where they really will on that date." },
+    { "id": "warp.1x", "label": "1x", "gameSecondsPerSecond": 1, "note": "Real time: watch a docking or a close pass." },
+    { "id": "warp.10x", "label": "10x", "gameSecondsPerSecond": 10 },
+    { "id": "warp.100x", "label": "100x", "gameSecondsPerSecond": 100, "note": "A low Earth orbit takes about a minute." },
+    { "id": "warp.1000x", "label": "1000x", "gameSecondsPerSecond": 1000 },
+    { "id": "warp.10000x", "label": "10000x", "gameSecondsPerSecond": 10000, "note": "The Moon goes round Earth in about four minutes." },
+    { "id": "warp.day", "label": "1 DAY/S", "gameSecondsPerSecond": 86400, "default": true, "note": "A day each second: Earth's year takes six minutes." },
+    { "id": "warp.week", "label": "1 WEEK/S", "gameSecondsPerSecond": 604800, "note": "A transfer to Mars takes under a minute." },
+    { "id": "warp.month", "label": "1 MONTH/S", "gameSecondsPerSecond": 2629800, "note": "For the long crossings to the outer planets." }
+  ]
+}
