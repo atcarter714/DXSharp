@@ -89,6 +89,17 @@ internal sealed partial class FleetSimulation {
         return slots.For( Facility( facility ).Layer ) > 0;
     }
 
+    // The rows of a body's build list for one layer, written into rows: every facility type the body can hold, the ones
+    // still to build first and then the ones already built or under way, so nothing that was built drops out of the list.
+    internal int CatalogSites( int body, SiteLayer layer, Span<PlanetFacility> rows ) {
+        int count = 0;
+        for ( int pass = 0; pass < 2; ++pass )
+            foreach ( var facility in Facilities )
+                if ( Facility( facility ).Layer == layer && FitsBody( body, facility ) && (SiteRemaining( body, facility ) >= 0) == (pass == 1) )
+                    rows[count++] = facility;
+        return count;
+    }
+
     internal int OccupiedSlots( int body, SiteLayer layer ) {
         int used = 0;
         foreach ( var facility in Facilities )
