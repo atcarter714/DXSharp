@@ -28,6 +28,7 @@ internal static class FleetQualification {
         VerifyAttitude( );
         VerifyClock( );
         OrbitQualification.Run( );
+        FlightQualification.Run( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
         VerifyFrontier( );

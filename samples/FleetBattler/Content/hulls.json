@@ -12,6 +12,10 @@
       "cruise": 25,
       "acceleration": 55,
       "turn": 1,
+      "dryTons": 350,
+      "propellantTons": 650,
+      "thrustKn": 1800,
+      "exhaustKmS": 9,
       "scale": 1,
       "improvedOre": 6,
       "improvedTicks": 60
@@ -27,6 +31,10 @@
       "cruise": 29,
       "acceleration": 61,
       "turn": 1,
+      "dryTons": 140,
+      "propellantTons": 360,
+      "thrustKn": 900,
+      "exhaustKmS": 9,
       "scale": 0.75
     },
     {
@@ -40,6 +48,10 @@
       "cruise": 20,
       "acceleration": 44,
       "turn": 0.75,
+      "dryTons": 600,
+      "propellantTons": 900,
+      "thrustKn": 1500,
+      "exhaustKmS": 9,
       "scale": 0.56
     },
     {
@@ -53,6 +65,10 @@
       "cruise": 18,
       "acceleration": 39,
       "turn": 0.65,
+      "dryTons": 1800,
+      "propellantTons": 2400,
+      "thrustKn": 3000,
+      "exhaustKmS": 9,
       "scale": 0.56
     },
     {
@@ -66,6 +82,10 @@
       "cruise": 16,
       "acceleration": 37,
       "turn": 0.62,
+      "dryTons": 4000,
+      "propellantTons": 6000,
+      "thrustKn": 6000,
+      "exhaustKmS": 9,
       "scale": 0.68
     },
     {
@@ -79,6 +99,10 @@
       "cruise": 21,
       "acceleration": 43,
       "turn": 0.72,
+      "dryTons": 700,
+      "propellantTons": 1100,
+      "thrustKn": 3000,
+      "exhaustKmS": 9,
       "scale": 1,
       "requires": "Escorts"
     },
@@ -93,6 +117,10 @@
       "cruise": 19,
       "acceleration": 40,
       "turn": 0.7,
+      "dryTons": 800,
+      "propellantTons": 1200,
+      "thrustKn": 2000,
+      "exhaustKmS": 9,
       "scale": 0.62
     },
     {
@@ -106,6 +134,10 @@
       "cruise": 21,
       "acceleration": 43,
       "turn": 0.68,
+      "dryTons": 1500,
+      "propellantTons": 2100,
+      "thrustKn": 5000,
+      "exhaustKmS": 9,
       "scale": 1.55,
       "requires": "HeavyFrames"
     },
@@ -120,6 +152,10 @@
       "cruise": 20,
       "acceleration": 39,
       "turn": 0.62,
+      "dryTons": 3500,
+      "propellantTons": 4500,
+      "thrustKn": 9000,
+      "exhaustKmS": 9,
       "scale": 1.95,
       "requires": "HeavyFrames"
     },
@@ -134,6 +170,10 @@
       "cruise": 17,
       "acceleration": 32,
       "turn": 0.48,
+      "dryTons": 9000,
+      "propellantTons": 10000,
+      "thrustKn": 16000,
+      "exhaustKmS": 9,
       "scale": 2.45,
       "requires": "CapitalFrames"
     },
@@ -148,6 +188,10 @@
       "cruise": 16,
       "acceleration": 31,
       "turn": 0.46,
+      "dryTons": 11000,
+      "propellantTons": 12000,
+      "thrustKn": 17000,
+      "exhaustKmS": 9,
       "scale": 2.65,
       "requires": "CapitalFrames"
     },
@@ -162,6 +206,10 @@
       "cruise": 13,
       "acceleration": 25,
       "turn": 0.4,
+      "dryTons": 30000,
+      "propellantTons": 30000,
+      "thrustKn": 36000,
+      "exhaustKmS": 9,
       "scale": 3.15,
       "requires": "CapitalFrames"
     }
