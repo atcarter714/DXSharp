@@ -86,7 +86,7 @@ internal static class FlightSystem {
     private static double Burn( Ephemeris system, FlightStore store, int i, double now, double end ) {
         double thrust = store.ThrustKn[i], exhaust = store.ExhaustKmS[i], flow = Drive.Flow( thrust, exhaust );
         var axis = store.BurnAxis[i];
-        bool prograde = store.BurnSteer[i] == Steering.Prograde;
+        var steer = store.BurnSteer[i];
         while ( now < end && store.BurnLeft[i] > SpentDeltaV ) {
             int body = store.Body[i];
             double mu = system.Mu[body], tons = store.Tons[i];
@@ -95,7 +95,7 @@ internal static class FlightSystem {
             double toSpend = Drive.BurnSeconds( tons, store.BurnLeft[i], thrust, exhaust );
             double toDry = (tons - store.DryTons[i]) / flow;
             double h = Math.Min( Math.Min( end - now, MaxSubstep( mu, r, v ) ), Math.Min( toSpend, toDry ) );
-            Integrate( mu, prograde ? default : axis, thrust, tons, flow, h, ref r, ref v );
+            Integrate( mu, steer, axis, thrust, tons, flow, h, ref r, ref v );
             double after = tons - flow * h;
             bool spent = h == toSpend, dry = h == toDry;
             store.BurnLeft[i] = spent || dry ? 0 : store.BurnLeft[i] - exhaust * Math.Log( tons / after );
@@ -117,13 +117,16 @@ internal static class FlightSystem {
         return alpha > 0 ? Math.Min( crossing, Math.Tau / Math.Sqrt( mu * alpha * alpha * alpha ) / SubstepsPerOrbit ) : crossing;
     }
 
-    // One RK4 step of gravity plus thrust, with mass falling linearly over the step. A zero axis means prograde: the
-    // thrust follows each stage's own velocity.
-    private static void Integrate( double mu, Vector3d axis, double thrust, double tons, double flow, double h, ref Vector3d r, ref Vector3d v ) {
-        bool prograde = axis.LengthSquared == 0;
+    // One RK4 step of gravity plus thrust, with mass falling linearly over the step. Prograde and retrograde burns point
+    // along or against each stage's own velocity, and an inertial burn holds the axis.
+    private static void Integrate( double mu, Steering steer, Vector3d axis, double thrust, double tons, double flow, double h, ref Vector3d r, ref Vector3d v ) {
         Vector3d Acceleration( Vector3d position, Vector3d velocity, double t ) {
             double distance = position.Length;
-            var direction = prograde ? velocity.Normalized : axis;
+            var direction = steer switch {
+                Steering.Prograde => velocity.Normalized,
+                Steering.Retrograde => -velocity.Normalized,
+                _ => axis,
+            };
             return position * (-mu / (distance * distance * distance)) + direction * Drive.Acceleration( thrust, tons - flow * t );
         }
         var k1v = Acceleration( r, v, 0 );
