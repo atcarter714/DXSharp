@@ -4,8 +4,9 @@ internal enum FlightMode : byte { Coast, Burn, Down }
 
 // How a burn points. Inertial holds one direction fixed in space, the usual choice for a short burn or a course
 // correction. Prograde follows the ship's velocity about its body, the way a long, low-thrust burn out of a parking orbit
-// is flown: a fixed direction held through a third of an orbit would end up pushing sideways.
-internal enum Steering : byte { Inertial, Prograde }
+// is flown: a fixed direction held through a third of an orbit would end up pushing sideways. Retrograde points against
+// the velocity, the way a long capture or braking burn is flown.
+internal enum Steering : byte { Inertial, Prograde, Retrograde }
 
 // A planned burn: centred on Time (seconds since J2000), changing velocity by DeltaV (km/s, in the reference frame of
 // the body the ship is about when the burn starts). A real engine can't change velocity at an instant, so the burn
