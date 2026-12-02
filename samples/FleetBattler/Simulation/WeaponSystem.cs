@@ -107,8 +107,8 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
         int reach = (int)MathF.Ceiling( range / grid.CellSize ) + 1;
         float limit = range * range, best = limit;
         int target = -1, least = int.MaxValue;
-        for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( grid.Side - 2, cell.Y + reach ); ++y ) {
-            for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( grid.Side - 2, cell.X + reach ); ++x ) {
+        for ( long y = Math.Max( grid.Low, cell.Y - reach ); y <= Math.Min( grid.High, cell.Y + reach ); ++y ) {
+            for ( long x = Math.Max( grid.Low, cell.X - reach ); x <= Math.Min( grid.High, cell.X + reach ); ++x ) {
                 int other = grid.First( x, y );
                 for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = grid.Next( other ) ) {
                     if ( !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
@@ -133,8 +133,8 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
         int reach = (int)MathF.Ceiling( range / grid.CellSize ) + 1;
         float best = range * range;
         int target = -1;
-        for ( int y = Math.Max( 1, cell.Y - reach ); y <= Math.Min( grid.Side - 2, cell.Y + reach ); ++y ) {
-            for ( int x = Math.Max( 1, cell.X - reach ); x <= Math.Min( grid.Side - 2, cell.X + reach ); ++x ) {
+        for ( long y = Math.Max( grid.Low, cell.Y - reach ); y <= Math.Min( grid.High, cell.Y + reach ); ++y ) {
+            for ( long x = Math.Max( grid.Low, cell.X - reach ); x <= Math.Min( grid.High, cell.X + reach ); ++x ) {
                 int other = grid.First( x, y );
                 for ( int visited = 0; other >= 0 && visited < 8; ++visited, other = grid.Next( other ) ) {
                     if ( !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
