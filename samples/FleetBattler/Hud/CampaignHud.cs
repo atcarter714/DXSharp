@@ -42,9 +42,10 @@ internal sealed partial class FleetHud {
     private bool _calendar;
     private GameSpan TimeLeft( int ticks, float speed ) => new( ticks, speed, _calendar );
 
-    // The star date from calendar minutes; see FleetSimulation.CalendarTick for campaign ticks.
+    // The date from calendar minutes since the campaign's start date in clock.json; see FleetSimulation.CalendarTick
+    // for campaign ticks.
     internal static DateOnly StarDate( int calendarMinutes ) =>
-        new DateOnly( 2184, 1, 1 ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
+        DateOnly.FromDateTime( Orbits.CampaignCalendar.Current.Start ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
 
     private void ClockPanel( Layout layout, int campaignTick, float speed, bool paused, string mapButton ) {
         float x = layout.ClockX;

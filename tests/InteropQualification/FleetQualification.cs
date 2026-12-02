@@ -1397,8 +1397,8 @@ internal static class FleetQualification {
         sol.StartScenario( ScenarioCatalog.Load( "frontier" ) );
         Require( sol.FrontierProgression && !sandbox.FrontierProgression && sol.Planet( FleetSimulation.Homeworld ).Surveyed &&
             sol.Planet( 7 ).SurveyRequired == table.SurveyTicks && sandbox.Planet( 7 ).SurveyRequired == FleetSimulation.FrontierSurveyDuration &&
-            FleetHud.StarDate( sol.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == new DateOnly( 2184, 12, 31 ) &&
-            FleetHud.StarDate( sandbox.CalendarTick( SolarCatalog.EarthYearTicks ) ) == new DateOnly( 2184, 12, 31 ),
+            FleetHud.StarDate( sol.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == new DateOnly( 2076, 1, 1 ) &&
+            FleetHud.StarDate( sandbox.CalendarTick( SolarCatalog.EarthYearTicks ) ) == new DateOnly( 2076, 1, 1 ),
             "the campaign keeps Earth surveyed when it switches calendars and dates a sidereal year in 365 campaign days" );
         Require( sol.Hull( HullBlueprint.Corvette ).Duration == Pacing.Scale( sandbox.Hull( HullBlueprint.Corvette ).Duration, table.HullScale ) &&
             sol.ConstructionDuration( PlanetFacility.Mine ) == Pacing.Scale( FleetSimulation.Facility( PlanetFacility.Mine ).Duration, table.StructureScale ) &&
@@ -1571,7 +1571,7 @@ internal static class FleetQualification {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         var selection = new CommandSelection( fleet.Capacity );
         Require( fleet.SelectExpedition( selection ) == 2 && selection.Ships[0] && selection.Ships[1] &&
-            FleetHud.StarDate( 0 ) == new DateOnly( 2184, 1, 1 ) && FleetHud.StarDate( 1440 ) == new DateOnly( 2184, 1, 2 ),
+            FleetHud.StarDate( 0 ) == new DateOnly( 2075, 1, 1 ) && FleetHud.StarDate( 1440 ) == new DateOnly( 2075, 1, 2 ),
             "the suggested crew selects an idle scout and constructor and the star date derives from ticks" );
         var route = new GalaxyRoute( 0, FleetSimulation.Proxima, "", "LOCKED", 2 );
         var solNode = FleetHud.GalaxyNodePixel( 0, 660, 500, true );
@@ -1652,8 +1652,18 @@ internal static class FleetQualification {
         SolarCatalog.Evaluate( SolarCatalog.EarthYearTicks, 100, oneYear );
         // The same relative tolerance at any earth-orbit: about three millionths of the orbit's radius.
         Require( WorldPoint.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
-            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2184, 12, 31 ),
+            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2076, 1, 1 ),
             "Earth completes one orbit in one displayed sidereal year" );
+        // On the start date each planet stands at its real ecliptic longitude, from the same J2000 elements the true-scale
+        // orbit core uses.
+        double worst = 0;
+        foreach ( var id in (string[])["mercury", "venus", "earth", "mars", "jupiter", "saturn", "neptune"] ) {
+            var real = FleetBattler.Orbits.Ephemeris.Sol.PositionOf( FleetBattler.Orbits.Ephemeris.Sol.Find( id ), FleetBattler.Orbits.CampaignCalendar.Current.StartSeconds );
+            var board = atEpoch[SolarCatalog.Find( id )].Center - atEpoch[0].Center;
+            double gap = Math.Abs( Math.IEEERemainder( Math.Atan2( board.Y, board.X ) - Math.Atan2( real.Y, real.X ), Math.Tau ) );
+            worst = Math.Max( worst, gap );
+        }
+        Require( worst < Math.PI / 180 / 100, $"every planet starts where it really is on the campaign's start date ({worst * 180 / Math.PI:F3} degrees off at most)" );
 
         var designer = new ShipDesigner( );
         designer.Open( sol, HullBlueprint.Destroyer );

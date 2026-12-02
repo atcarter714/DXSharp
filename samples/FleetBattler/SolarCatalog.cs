@@ -6,7 +6,7 @@ namespace FleetBattler;
 internal readonly record struct SolarBody( string Name, string Kind, int Parent, float Axis, float Eccentricity,
     float Radius, float Phase, float Period, Vector3 Color, float PhysicalAxis = 0,
     int Habitability = 0, BodyClass Class = BodyClass.SmallBody, float RotationHours = 24, bool RetrogradeOrbit = false, string Id = "",
-    float AxialTilt = 0, float PoleLongitude = 0 ) {
+    float AxialTilt = 0, float PoleLongitude = 0, float Perihelion = 0 ) {
     // A moon that keeps one face to its planet: it turns once per orbit, the same way it orbits. The campaign calendar
     // slows moons down (see MoonPacing), so such a moon turns with its paced orbit rather than its catalogue hours.
     internal bool Synchronous => Parent > 0 && RotationHours != 0 && (RotationHours < 0) == RetrogradeOrbit &&
@@ -87,6 +87,7 @@ internal static class SolarCatalog {
                 CatalogJson.Number( row, "axialTilt", 0, 180, 0 ) * Degrees, CatalogJson.Number( row, "poleLongitude", 0, 360, 0 ) * Degrees );
         }
         if ( bodies.Any( body => body.Name is null ) ) throw new InvalidDataException( "Missing solar body." );
+        OnTheDate( bodies );
         // A moon's orbit keeps its true size in radii of its planet as the campaign draws it, so a moon system has its
         // real shape around the enlarged planet: Io six Jupiter radii out, Callisto twenty-seven, and Phobos clear of the
         // ships parked low over Mars. Parents come before their moons.
@@ -98,6 +99,28 @@ internal static class SolarCatalog {
                 bodies[i] = bodies[i] with { Axis = planetRadii[i] * parentRadius * Scale.MoonDistance };
             }
         return bodies;
+    }
+
+    // Puts every body that circles the Sun where it really is on the campaign's start date. Its phase is its real mean
+    // anomaly on that date, from the J2000 elements in bodies.json, and its orbit is turned so that it stands at its real
+    // ecliptic longitude, which leaves the perihelion within a degree or so of the real one's direction projected onto
+    // the ecliptic (the board's plane). Moons keep their catalogue phases, since the campaign calendar paces them.
+    private static void OnTheDate( SolarBody[] bodies ) {
+        var system = Orbits.Ephemeris.Sol;
+        double start = Orbits.CampaignCalendar.Current.StartSeconds;
+        for ( int i = 1; i < bodies.Length; ++i ) {
+            if ( bodies[i].Parent != 0 ) continue;
+            int real = system.Find( bodies[i].Id );
+            if ( real <= 0 || system.Parent[real] != 0 ) continue;
+            var orbit = system.Orbits[real];
+            double mean = orbit.MeanAnomaly + orbit.MeanMotion( system.Mu[0] ) * (start - orbit.Epoch);
+            double phase = mean / Math.Tau;
+            var placed = bodies[i] with { Phase = (float)(phase - Math.Floor( phase )), Perihelion = 0 };
+            bodies[i] = placed;
+            var (x, y) = TrackOffset( bodies, i, placed.Phase );
+            var where = system.PositionOf( real, start );
+            bodies[i] = placed with { Perihelion = (float)Math.IEEERemainder( Math.Atan2( where.Y, where.X ) - Math.Atan2( y, x ), Math.Tau ) };
+        }
     }
 
     internal static ref readonly SolarBody Get( int index ) => ref Catalog[index];
@@ -133,14 +156,23 @@ internal static class SolarCatalog {
     }
 
     // Where a body sits relative to its parent at this phase, in board radii and in doubles.
-    internal static (double X, double Y) TrackOffset( int index, double phase ) {
-        ref readonly var body = ref Catalog[index];
-        if ( body.PhysicalAxis == 0 ) return CelestialSystem.OrbitOffset( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase );
+    internal static (double X, double Y) TrackOffset( int index, double phase ) => TrackOffset( Catalog, index, phase );
+
+    private static (double X, double Y) TrackOffset( SolarBody[] catalog, int index, double phase ) {
+        ref readonly var body = ref catalog[index];
+        if ( body.PhysicalAxis == 0 ) return Turn( body, CelestialSystem.OrbitOffset( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase ) );
         // Map the comet's true heliocentric distance, so a compressed scale bends its orbit the same way as the planets'.
         var (x, y) = CelestialSystem.OrbitOffset( body.PhysicalAxis, body.Eccentricity, -phase );
         double au = Math.Sqrt( x * x + y * y );
         double scale = Scale.EarthOrbit * Math.Pow( au, Scale.DistanceExponent ) / au;
-        return (x * scale, y * scale);
+        return Turn( body, (x * scale, y * scale) );
+    }
+
+    // An offset from the orbit's own axes (perihelion along +x) to the board's, which are the ecliptic's.
+    private static (double X, double Y) Turn( in SolarBody body, (double X, double Y) offset ) {
+        if ( body.Perihelion == 0 ) return offset;
+        var (sin, cos) = Math.SinCos( body.Perihelion );
+        return (offset.X * cos - offset.Y * sin, offset.X * sin + offset.Y * cos);
     }
 
     // A point on a body's drawn orbit, with fraction running once around it. A track sampled by time, as TrackOffset
@@ -152,9 +184,9 @@ internal static class SolarCatalog {
         double anomaly = e > 0.5 ? around - 0.425 * Math.Sin( 2 * around ) : around;
         float axis = body.PhysicalAxis > 0 ? body.PhysicalAxis : body.Axis;
         var point = new Vector2( (float)(axis * (Math.Cos( anomaly ) - e)), (float)(axis * Math.Sqrt( 1 - e * e ) * Math.Sin( anomaly )) );
-        if ( body.PhysicalAxis == 0 ) return point;
-        float radius = point.Length( );
-        return point * (Axis( radius ) / radius);
+        if ( body.PhysicalAxis > 0 ) point *= Axis( point.Length( ) ) / point.Length( );
+        var (x, y) = Turn( body, (point.X, point.Y) );
+        return new( (float)x, (float)y );
     }
 
     // Heliocentric distance in board radii for a distance in AU, and back.
