@@ -31,7 +31,7 @@ internal sealed partial class FleetSimulation {
             var position = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
             int pirates = 0, escorts = 0, attacker = -1;
             for ( int ship = 0; ship < Count; ++ship ) {
-                if ( !Alive( ship ) || WorldPoint.DistanceSquared( _ships.Positions[ship], position ) > PirateControlRadius * PirateControlRadius ) continue;
+                if ( !Alive( ship ) || !WithinReach( _ships.Positions[ship], position, PirateControlRadius ) ) continue;
                 if ( FactionOf( ship ) == FactionId.Raiders ) { ++pirates; attacker = ship; }
                 else if ( FactionOf( ship ) == FactionId.Sol && IsWarship( Role( SquadronOf( ship ) ) ) ) escorts += NavalWeight( Role( SquadronOf( ship ) ) );
             }
@@ -138,7 +138,7 @@ internal sealed partial class FleetSimulation {
             int strength = NavalWeight( Role( SquadronOf( ship ) ) );
             if ( strength == 0 ) continue;
             float distance = WorldPoint.DistanceSquared( position, _ships.Positions[ship] );
-            if ( distance > radius * radius ) continue;
+            if ( !WithinReach( position, _ships.Positions[ship], radius ) ) continue;
             weight += strength;
             if ( distance < closest ) { closest = distance; nearest = _ships.Positions[ship]; }
         }

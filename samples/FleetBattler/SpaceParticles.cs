@@ -103,7 +103,7 @@ internal sealed class SpaceParticles : IDisposable {
                     local.Y += MathF.Cos( seed * 19 + i * 2.4f ) * emitter.Width * age;
                     var right = new Vector2( -ship.Heading.Y, ship.Heading.X );
                     var world = ship.Center + (right * local.X - ship.Heading * local.Z) * ship.Motion.Z;
-                    var (pixel, depth) = Project( world, local.Y * ship.Motion.Z, view, size );
+                    var (pixel, depth) = Project( world, local.Y * ship.Motion.Z + ship.Place.X, view, size );
                     float radius = Math.Clamp( emitter.Width * ship.Motion.Z * pixelsPerUnit * (.62f + .85f * age), 1, 42 );
                     Add( pixel, radius, depth, new( color, throttle * Fade( age ) * .9f ), i % 3 == 1 ? 10 : 11, seed + age );
                 }
@@ -114,7 +114,7 @@ internal sealed class SpaceParticles : IDisposable {
     internal void Explosions( ReadOnlySpan<BattleEffect> effects, Matrix4x4 view, Size size ) {
         foreach ( var effect in effects ) {
             if ( effect.Style.Z != 1 ) continue;
-            var (pixel, depth) = Project( new( effect.Segment.X, effect.Segment.Y ), .75f, view, size );
+            var (pixel, depth) = Project( new( effect.Segment.X, effect.Segment.Y ), .75f + effect.Lift.X, view, size );
             float age = effect.Style.X;
             float sprite = age * 8;
             float scale = Math.Clamp( size.Height / 720f, 1, 2.8f );

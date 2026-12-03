@@ -77,8 +77,9 @@ internal sealed partial class FleetSimulation {
     internal SiteSlots Slots( int body ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         // Slots follow the catalog radius, so the scale.json body-size factor and the campaign's larger bodies stay visual.
-        float radius = _bodyStore.Poses[body].Radius / BoardRadius / (Solar ? SolarCatalog.Scale.BodySize : 1) /
-                       (Frontier ? CelestialSystem.CampaignBodyScale : 1);
+        // Sol's poses are true kilometres, so its slots read the catalog row itself.
+        float radius = Solar ? SolarCatalog.Get( body ).Radius / SolarCatalog.Scale.BodySize
+            : _bodyStore.Poses[body].Radius / BoardRadius / (Frontier ? CelestialSystem.CampaignBodyScale : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
         return new( surface, orbit );

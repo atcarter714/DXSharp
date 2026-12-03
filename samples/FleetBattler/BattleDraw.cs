@@ -6,7 +6,7 @@ using DXSharp.Shaders;
 namespace FleetBattler;
 
 internal static class BattleDraw {
-    internal const uint EffectStride = 32;
+    internal const uint EffectStride = 48;
     internal const uint ConstantCount = 20;
     internal const int RouteSegments = FleetSimulation.RouteResolution, RouteCapacity = RouteSegments + 3;
     // Per body: a work beam for each facility, the yard's welder, and a survey's scanner cone and footprint.
@@ -14,24 +14,29 @@ internal static class BattleDraw {
 
     // A survey's footprint over the body it maps: a grid painted in one band per orbit, from the limb inward, behind a
     // bright scan line that follows the scanning ship. Orbits is 0 for a timed survey, which paints a single band.
-    internal static BattleEffect SurveyFootprint( Vector2 center, float radius, float heading, int orbits, float progress, float time ) =>
-        new( new( center.X, center.Y, radius, 0 ), new( time, Math.Max( 1, orbits ) + Math.Clamp( progress, 0, .999f ), 11, heading ) );
+    // height is the body's centre above the frame's origin.
+    internal static BattleEffect SurveyFootprint( Vector2 center, float radius, float heading, int orbits, float progress, float time, float height = 0 ) =>
+        new( new( center.X, center.Y, radius, 0 ), new( time, Math.Max( 1, orbits ) + Math.Clamp( progress, 0, .999f ), 11, heading ),
+            new( height, height, 0, 0 ) );
     // A survey's scanner: a cone of light from the ship to a swath of the body's surface, with pulses running down it and
     // a bright line sweeping across it. It is light, not a solid, so it draws in the additive glow pass.
-    internal static BattleEffect ScannerCone( Vector2 ship, Vector2 swath, float halfWidth, float time, float strength ) =>
-        new( new( ship.X, ship.Y, swath.X, swath.Y ), new( time, halfWidth, 12, strength ) );
+    // shipHeight and swathHeight are the two ends' heights above the frame's origin.
+    internal static BattleEffect ScannerCone( Vector2 ship, Vector2 swath, float halfWidth, float time, float strength,
+        float shipHeight = 0, float swathHeight = 0 ) =>
+        new( new( ship.X, ship.Y, swath.X, swath.Y ), new( time, halfWidth, 12, strength ), new( shipHeight, swathHeight, 0, 0 ) );
     private const int OrbitSegments = 72;
-    internal const int SolarTrackCapacity = (CelestialSystem.BodyCount - CelestialSystem.FrontierBodyCount + 4) * OrbitSegments;
+    // One track for every body that orbits something, and the main belt's and the Kuiper belt's edges.
+    internal const int SolarTrackCapacity = (CelestialSystem.BodyCount - 1 + 4) * OrbitSegments;
 
-    internal static BattleEffect ReceiverSignal( Vector2 position, int tick, float interpolation ) {
+    internal static BattleEffect ReceiverSignal( Vector2 position, int tick, float interpolation, float height = 0 ) {
         const int period = 150;
         float phase = (tick % period + interpolation) / period;
-        return new( new( position.X, position.Y, position.X, position.Y ), new( phase, 0, 10, 0 ) );
+        return new( new( position.X, position.Y, position.X, position.Y ), new( phase, 0, 10, 0 ), new( height, height, 0, 0 ) );
     }
 
     private const string Effects = """
         cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Viewport; };
-        struct Input { float4 segment : POSITION; float4 style : COLOR; };
+        struct Input { float4 segment : POSITION; float4 style : COLOR; float4 lift : TEXCOORD5; };
         struct Output {
             float4 position : SV_Position;
             float2 uv : TEXCOORD0;
@@ -43,8 +48,9 @@ internal static class BattleDraw {
             const float2 corners[6] = {float2(0,-1),float2(1,-1),float2(0,1),float2(0,1),float2(1,-1),float2(1,1)};
             float2 uv = corners[id];
             float2 screenScale = float2(Viewport.x,Viewport.y)*0.5;
-            float4 start = mul(float4(input.segment.x,0.36,input.segment.y,1),ViewProjection);
-            float4 end = mul(float4(input.segment.z,0.36,input.segment.w,1),ViewProjection);
+            // lift carries each end's height above the frame's origin, which is zero on a board that plays in the plane.
+            float4 start = mul(float4(input.segment.x,0.36+input.lift.x,input.segment.y,1),ViewProjection);
+            float4 end = mul(float4(input.segment.z,0.36+input.lift.y,input.segment.w,1),ViewProjection);
             float2 delta = (end.xy/end.w-start.xy/start.w)*screenScale;
             float2 right = float2(-delta.y,delta.x) / max(0.01,length(delta));
             float2 pos = lerp(start.xy/start.w,end.xy/end.w,uv.x) + right*uv.y*Viewport.z*2.4/screenScale;
@@ -56,7 +62,7 @@ internal static class BattleDraw {
             } else if (input.style.z == 11) {
                 uv.x = uv.x*2-1;
                 float reach = input.segment.z*1.12;
-                float4 corner = mul(float4(input.segment.x+uv.x*reach,0,input.segment.y+uv.y*reach,1),ViewProjection);
+                float4 corner = mul(float4(input.segment.x+uv.x*reach,input.lift.x,input.segment.y+uv.y*reach,1),ViewProjection);
                 pos = corner.xy/corner.w;
             } else if (input.style.z == 12) {
                 // A cone from the ship (narrow, at ship height) to a swath on the body (wide, on the plane), at true depth
@@ -65,7 +71,7 @@ internal static class BattleDraw {
                 float2 across = float2(-along.y, along.x) * (input.style.y / max(length(along), 1e-4));
                 width = lerp(0.04, 1, uv.x);
                 float2 world = lerp(input.segment.xy, input.segment.zw, uv.x) + across * uv.y * width;
-                float4 corner = mul(float4(world.x, lerp(0.36, 0, uv.x), world.y, 1), ViewProjection);
+                float4 corner = mul(float4(world.x, lerp(0.36+input.lift.x, input.lift.y, uv.x), world.y, 1), ViewProjection);
                 pos = corner.xy/corner.w;
                 depth = corner.z/corner.w;
             } else if (input.style.z == 1 || input.style.z == 10) {
@@ -199,7 +205,7 @@ internal static class BattleDraw {
 
     private const string Markers = """
         cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Viewport; };
-        struct Input { float2 center : TEXCOORD0; float4 tint : TEXCOORD2; float4 motion : TEXCOORD3; };
+        struct Input { float2 center : TEXCOORD0; float4 tint : TEXCOORD2; float4 motion : TEXCOORD3; float4 place : TEXCOORD5; };
         struct Output {
             float4 position : SV_Position;
             float2 uv : TEXCOORD;
@@ -208,7 +214,7 @@ internal static class BattleDraw {
         Output VS(Input input, uint id : SV_VertexID) {
             const float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(-1,1),float2(-1,1),float2(1,-1),float2(1,1)};
             float2 uv = corners[id];
-            float4 projected = mul(float4(input.center.x,0.1,input.center.y,1),ViewProjection);
+            float4 projected = mul(float4(input.center.x,0.1+input.place.x,input.center.y,1),ViewProjection);
             float size = clamp(1.86*Viewport.w, 6, 80);
             Output output;
             output.position = float4(projected.xy/projected.w + uv*(2*size/Viewport.xy),0.06,1);
@@ -236,14 +242,16 @@ internal static class BattleDraw {
     internal static PipelineState CreateEffects( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) =>
         device.CreateGraphicsPipeline( root, compiler.Compile( Effects, "VS", "vs_6_0" ), compiler.Compile( Effects, "PS", "ps_6_0" ), [
             new( "POSITION", VertexFormat.Float4, 0, InstanceStepRate: 1 ),
-            new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 )
+            new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 ),
+            new( "TEXCOORD", VertexFormat.Float4, 32, 5, InstanceStepRate: 1 )
         ], depthEnabled: true );
 
     // The same effects drawn as light: each one adds to what is behind it and writes no depth.
     internal static PipelineState CreateGlows( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) =>
         device.CreateGraphicsPipeline( root, compiler.Compile( Effects, "VS", "vs_6_0" ), compiler.Compile( Effects, "PS", "ps_6_0" ), [
             new( "POSITION", VertexFormat.Float4, 0, InstanceStepRate: 1 ),
-            new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 )
+            new( "COLOR", VertexFormat.Float4, 16, InstanceStepRate: 1 ),
+            new( "TEXCOORD", VertexFormat.Float4, 32, 5, InstanceStepRate: 1 )
         ], PixelFormat.Rgba8Unorm, new() { DepthEnabled = true, DepthWriteEnabled = false, DepthComparison = ComparisonFunction.Less },
             additiveBlend: true );
 
@@ -251,15 +259,20 @@ internal static class BattleDraw {
         device.CreateGraphicsPipeline( root, compiler.Compile( Markers, "VS", "vs_6_0" ), compiler.Compile( Markers, "PS", "ps_6_0" ), [
             new( "TEXCOORD", VertexFormat.Float2, 0, 0, 1, 1 ),
             new( "TEXCOORD", VertexFormat.Float4, 16, 2, 1, 1 ),
-            new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 )
+            new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 ),
+            new( "TEXCOORD", VertexFormat.Float4, 48, 5, 1, 1 )
         ], depthEnabled: true );
 
-    private static readonly Vector2[] SolarTracks = BuildSolarTracks( );
-    private static Vector2[] BuildSolarTracks( ) {
-        var tracks = new Vector2[(SolarTrackCapacity / OrbitSegments) * (OrbitSegments + 1)];
+    // Sol's orbits as the ephemeris has them: each body's true ellipse about its parent, at its real size and tilted as it
+    // really is, in km from the parent. Then the main belt's and the Kuiper belt's edges, as rings in the ecliptic about
+    // the Sun.
+    private static readonly Vector3[] SolarTracks = BuildSolarTracks( );
+    private static Vector3[] BuildSolarTracks( ) {
+        var system = Orbits.Ephemeris.Sol;
+        var tracks = new Vector3[(SolarTrackCapacity / OrbitSegments) * (OrbitSegments + 1)];
         int next = 0;
-        for ( int body = CelestialSystem.FrontierBodyCount; body < CelestialSystem.BodyCount; ++body ) {
-            for ( int i = 0; i <= OrbitSegments; ++i ) tracks[next++] = SolarCatalog.TrackPoint( body, (double)i / OrbitSegments );
+        for ( int body = 1; body < CelestialSystem.BodyCount; ++body ) {
+            for ( int i = 0; i <= OrbitSegments; ++i ) tracks[next++] = TrackPoint( system, body, (double)i / OrbitSegments );
         }
         var belt = ComputeTraffic.Belt( solar: true );
         Ring( belt.Inner );
@@ -271,23 +284,35 @@ internal static class BattleDraw {
         void Ring( float radius ) {
             for ( int i = 0; i <= OrbitSegments; ++i ) {
                 var (sin, cos) = MathF.SinCos( i * MathF.Tau / OrbitSegments );
-                tracks[next++] = new Vector2( cos, sin ) * radius;
+                tracks[next++] = new Vector3( cos, sin, 0 ) * (radius * FleetSimulation.AuKm);
             }
         }
+    }
+
+    // A point on a body's orbit about its parent, with fraction running once around it. A track sampled by time
+    // crosses a comet's whole perihelion passage in one segment and draws it as a long straight V. This walks the
+    // eccentric anomaly instead, packed toward both apsides on very eccentric orbits, so the sharp ends stay curved.
+    private static Vector3 TrackPoint( Orbits.Ephemeris system, int body, double fraction ) {
+        var orbit = system.Orbits[body];
+        double e = orbit.Eccentricity, a = orbit.SemiMajorAxis, around = fraction * Math.Tau;
+        double anomaly = e > 0.5 ? around - 0.425 * Math.Sin( 2 * around ) : around;
+        var (p, q) = Orbits.Kepler.Axes( orbit );
+        var point = system.Frames[body].Apply( p * (a * (Math.Cos( anomaly ) - e)) + q * (a * Math.Sqrt( 1 - e * e ) * Math.Sin( anomaly )) );
+        return new( (float)point.X, (float)point.Y, (float)point.Z );
     }
 
     // The Fill methods write effects relative to origin, the render origin of the frame drawing them (see CameraFrame).
     internal static int FillSolarTracks( FleetSimulation fleet, Span<BattleEffect> output, WorldPoint origin, float interpolation = 1 ) {
         if ( !fleet.Solar ) return 0;
-        float scale = fleet.BoardRadius;
         int next = 0;
         for ( int i = 0; i < SolarTracks.Length; i += OrbitSegments + 1 ) {
-            int body = CelestialSystem.FrontierBodyCount + i / (OrbitSegments + 1);
-            var parent = (body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center : default) - origin;
+            int body = 1 + i / (OrbitSegments + 1);
+            var parent = body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center : default;
+            var offset = WorldPoint.Delta( parent, origin );
             for ( int j = 0; j < OrbitSegments; ++j ) {
-                var from = parent + SolarTracks[i + j] * scale;
-                var to = parent + SolarTracks[i + j + 1] * scale;
-                output[next++] = new( new( from.X, from.Y, to.X, to.Y ), new( 0, 0, 5, 0 ) );
+                var from = offset + SolarTracks[i + j];
+                var to = offset + SolarTracks[i + j + 1];
+                output[next++] = new( new( from.X, from.Y, to.X, to.Y ), new( 0, 0, 5, 0 ), new( from.Z, to.Z, 0, 0 ) );
             }
         }
         return next;
@@ -297,8 +322,8 @@ internal static class BattleDraw {
         int count = 0;
         for ( int ship = 0; ship < fleet.Count; ++ship ) {
             if ( !fleet.RepairingAtYard( ship ) ) continue;
-            var point = fleet.VisualPosition( ship, interpolation ) - origin;
-            output[count++] = new( new( point.X, point.Y, point.X, point.Y ), new( 0, 0, 9, 0 ) );
+            var point = fleet.VisualPosition( ship, interpolation );
+            output[count++] = BattleEffect.Between( point, point, origin, new( 0, 0, 9, 0 ) );
         }
         return count;
     }
@@ -319,26 +344,30 @@ internal static class BattleDraw {
         for ( int i = 0; i + 1 < pointCount; ++i ) {
             var start = points[i] - origin;
             var end = points[i + 1] - origin;
+            // Each end's height above the origin: a route in Sol climbs and dips with the orbits it follows.
+            float rise = (float)(points[i].Z - origin.Z), fall = (float)(points[i + 1].Z - origin.Z);
             float full = Vector2.Distance( start, end );
             if ( !clear ) {
                 if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) { along += full; continue; }
                 var exit = ExitPoint( start, end, ship, clearance );
-                along += Vector2.Distance( start, exit );
+                float skipped = Vector2.Distance( start, exit );
+                along += skipped;
+                rise = float.Lerp( rise, fall, full > 0 ? skipped / full : 0 );
                 start = exit;
                 clear = true;
             }
             float length = Vector2.Distance( start, end );
             if ( length <= 1e-3f ) { along += length; continue; }
-            output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( along, length, 2, 0 ) );
+            output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( along, length, 2, 0 ), new( rise, fall, 0, 0 ) );
             along += length;
         }
         if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } tracked ) {
             var target = tracked - origin;
             if ( Vector2.DistanceSquared( destination, target ) > 0.05f )
-                output[count++] = new( new( destination.X, destination.Y, target.X, target.Y ), new( 0, 0, 7, 0 ) );
-            output[count++] = new( new( target.X, target.Y, target.X, target.Y ), new( 0, 0, 8, 0 ) );
+                output[count++] = BattleEffect.Between( routeEnd, tracked, origin, new( 0, 0, 7, 0 ) );
+            output[count++] = BattleEffect.Between( tracked, tracked, origin, new( 0, 0, 8, 0 ) );
         }
-        output[count++] = new( new( destination.X, destination.Y, destination.X, destination.Y ), new( 0, 0, 4, 0 ) );
+        output[count++] = BattleEffect.Between( routeEnd, routeEnd, origin, new( 0, 0, 4, 0 ) );
         return count;
     }
 

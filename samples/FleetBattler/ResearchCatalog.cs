@@ -7,7 +7,8 @@ internal enum ContentArt : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Recei
 
 internal sealed record Technology( string Name, string Benefit, string Description, ContentArt Artwork,
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
-    int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect );
+    int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
+    int ExhaustPercent = 100 );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -81,7 +82,8 @@ internal sealed class ResearchCatalog {
                 item.TryGetProperty( "exclusive", out _ ) ? Copy( item, "exclusive", 32 ) : null,
                 Number( item, "upkeepReduction", 0, 8, 0 ), Number( item, "extractionBonus", 0, 8, 0 ),
                 Number( item, "surveyBonus", 0, 30, 0 ),
-                item.TryGetProperty( "pulseEffect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null );
+                item.TryGetProperty( "pulseEffect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
+                Number( item, "exhaustPercent", 100, 1000, 100 ) );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

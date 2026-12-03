@@ -146,11 +146,12 @@ internal sealed class CommandSelection {
 
     // A world point in pixels, for a matrix built around origin (see CameraFrame).
     internal static Vector2 Project( WorldPoint world, WorldPoint origin, Matrix4x4 matrix, Vector2 dimensions ) =>
-        Project( world - origin, matrix, dimensions );
+        Project( world - origin, matrix, dimensions, (float)(world.Z - origin.Z) );
 
-    // A point already relative to the matrix's origin, in pixels.
-    internal static Vector2 Project( Vector2 world, Matrix4x4 matrix, Vector2 dimensions ) {
-        var clip = Vector4.Transform( new Vector4( world.X, 0.1f, world.Y, 1 ), matrix );
+    // A point already relative to the matrix's origin, in pixels. height is its height above the origin, which only
+    // Sol's points have.
+    internal static Vector2 Project( Vector2 world, Matrix4x4 matrix, Vector2 dimensions, float height = 0 ) {
+        var clip = Vector4.Transform( new Vector4( world.X, 0.1f + height, world.Y, 1 ), matrix );
         return (new Vector2( clip.X, -clip.Y ) / clip.W + Vector2.One) * dimensions * 0.5f;
     }
 }

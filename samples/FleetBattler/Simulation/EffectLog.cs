@@ -27,8 +27,7 @@ internal sealed class EffectLog( int capacity ) {
             int lifetime = entry.Burst ? BurstDuration : ShotDuration;
             int age = tick - entry.Tick;
             if ( age >= lifetime ) continue;
-            Vector2 from = entry.From - origin, to = entry.To - origin;
-            output[count++] = new( new Vector4( from.X, from.Y, to.X, to.Y ),
+            output[count++] = BattleEffect.Between( entry.From, entry.To, origin,
                 new Vector4( (float)age / lifetime, entry.Faction, entry.Burst ? 1 : 0, (float)entry.Effect ) );
         }
         return count;

@@ -81,6 +81,26 @@ internal sealed class FlightStore {
         return i;
     }
 
+    // Puts a ship with full tanks into a given row, for a store whose rows follow another table's slots (the campaign's
+    // ship slots). The row may be the next free one or one already in use, which is reset.
+    internal void Put( int row, in Drive drive, int body, Vector3d position, Vector3d velocity, byte faction = 0, bool watched = false ) {
+        if ( (uint)row > (uint)Count || row == Capacity ) throw new ArgumentOutOfRangeException( nameof(row) );
+        if ( row == Count ) ++Count;
+        Body[row] = body;
+        Position[row] = position;
+        Velocity[row] = velocity;
+        Tons[row] = drive.FullTons;
+        DryTons[row] = drive.DryTons;
+        ThrustKn[row] = drive.ThrustKn;
+        ExhaustKmS[row] = drive.ExhaustKmS;
+        Mode[row] = FlightMode.Coast;
+        Planned[row] = false;
+        BurnLeft[row] = 0;
+        Faction[row] = faction;
+        Watched[row] = watched;
+        EventCount[row] = 0;
+    }
+
     // Adds a copy of another store's row, for trying a burn out before committing to it.
     internal int AddCopy( FlightStore source, int row ) {
         if ( Count == Capacity ) throw new InvalidOperationException( "The flight store is full." );

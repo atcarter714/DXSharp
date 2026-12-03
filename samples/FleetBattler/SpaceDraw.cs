@@ -428,8 +428,9 @@ internal static class SpaceDraw {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
                 minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
-            var direction = star - pose.Center;
-            projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z) / worldPerPixel;
+            // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
+            var direction = WorldPoint.Delta( star, pose.Center );
+            projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z + direction.Z * towardEye.Y) / worldPerPixel;
             // The star's w is its temperature; a generated system adds its surface seed as the fraction, which the
             // star shader cannot see and the planet shader reads back with frac().
             if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount
@@ -440,6 +441,12 @@ internal static class SpaceDraw {
         values[9] = new( sun.X, sun.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
         var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
         values[10] = new( earth.X, earth.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
+        if ( fleet.Solar ) {
+            // Sol draws every orbit as a track, tilted as it really is (BattleDraw.FillSolarTracks), so the backdrop's flat
+            // rings stand down: a ring of negative size is never within a line's width of any point.
+            float none = -100 * worldPerPixel;
+            values[9].Z = values[9].W = values[10].Z = none;
+        }
         var site = fleet.Site - origin;
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {

@@ -18,7 +18,8 @@ internal readonly record struct SolarBody( string Name, string Kind, int Parent,
 
 // Solar system scale from Content/scale.json. Distances are in board radii unless a name says AU.
 internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
-    float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels, float ShipSize ) {
+    float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels, float ShipSize,
+    float ParkingSpeedKms, float MinShipPixels ) {
 
     internal static SolarScale Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -30,8 +31,9 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
         }
         var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 400 ), Value( "distance-exponent", "factor", .2f, 1 ),
             Value( "body-size", "factor", .1f, 10 ), Value( "moon-distance", "factor", .1f, 10 ), Value( "travel-sqrt-beyond", "au", .05f, 100 ),
-            Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", .002f, 1 ),
-            Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ) );
+            Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", 1e-6f, 1 ),
+            Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ), Value( "parking-speed", "kms", 1, 20 ),
+            Value( "min-ship-pixels", "pixels", 0, 32 ) );
         if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );
         return scale;
     }
@@ -88,15 +90,17 @@ internal static class SolarCatalog {
         }
         if ( bodies.Any( body => body.Name is null ) ) throw new InvalidDataException( "Missing solar body." );
         OnTheDate( bodies );
-        // A moon's orbit keeps its true size in radii of its planet as the campaign draws it, so a moon system has its
-        // real shape around the enlarged planet: Io six Jupiter radii out, Callisto twenty-seven, and Phobos clear of the
-        // ships parked low over Mars. Parents come before their moons.
+        // A moon's orbit is its true size, as the ephemeris has it, on the same scale as the planets' orbits: the Moon
+        // 384,000 km from Earth, Io 422,000 km from Jupiter. Parents come before their moons.
+        var system = Orbits.Ephemeris.Sol;
         for ( int i = 1; i < bodies.Length; ++i )
             if ( planetRadii[i] > 0 ) {
                 float parentRadius = bodies[bodies[i].Parent].Radius * CelestialSystem.CampaignBodyScale;
                 if ( planetRadii[i] * Scale.MoonDistance <= 1 + (bodies[i].Radius + 0.001f) / parentRadius )
                     throw new InvalidDataException( $"Body {i} would orbit inside its planet." );
-                bodies[i] = bodies[i] with { Axis = planetRadii[i] * parentRadius * Scale.MoonDistance };
+                int real = system.Find( bodies[i].Id );
+                if ( real <= 0 ) throw new InvalidDataException( $"Body {i} has no orbit in the ephemeris." );
+                bodies[i] = bodies[i] with { Axis = (float)(system.Orbits[real].SemiMajorAxis / Orbits.Ephemeris.AstronomicalUnit) * Scale.EarthOrbit };
             }
         return bodies;
     }

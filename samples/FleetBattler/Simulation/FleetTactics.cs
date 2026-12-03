@@ -51,10 +51,8 @@ internal sealed partial class FleetSimulation {
         for ( int ship = 0; ship < Count; ++ship ) {
             int power = ShipPower( ship );
             if ( power == 0 ) continue;
-            var position = _ships.Positions[ship];
-            request.Contacts[request.ContactCount++] = new( ) {
-                X = TacticalFrame.Fix( position.X ), Y = TacticalFrame.Fix( position.Y ), Faction = SideOf( ship ), Power = power
-            };
+            var (x, y) = TacticalPoint( _ships.Positions[ship] );
+            request.Contacts[request.ContactCount++] = new( ) { X = x, Y = y, Faction = SideOf( ship ), Power = power };
         }
         _probedSquads = SquadCount;
         int squadReach = TacticalFrame.Reach( SquadReach );
@@ -72,10 +70,37 @@ internal sealed partial class FleetSimulation {
         }
         _tactics.Submit( );
 
-        static int AddProbe( TacticalRequest request, WorldPoint at, int reach ) {
-            request.Probes[request.ProbeCount] = new( ) { X = TacticalFrame.Fix( at.X ), Y = TacticalFrame.Fix( at.Y ), Reach = reach };
+        int AddProbe( TacticalRequest request, WorldPoint at, int reach ) {
+            var (x, y) = TacticalPoint( at );
+            request.Probes[request.ProbeCount] = new( ) { X = x, Y = y, Reach = reach };
             return request.ProbeCount++;
         }
+    }
+
+    // Where the picture puts a point. On a board, the point itself. Across Sol at true scale the board's reaches, tens of
+    // kilometres, would never find two ships together, and the planets lie far past the picture's fixed-point range. There
+    // the place that counts for a fight is the planet's own space, the sphere of influence of a planet and its moons: every
+    // point in it maps to that planet's one cell of the picture, set well apart from the others. Points between the planets
+    // map at one unit per million kilometres from the Sun, so a squad still sees warships coasting tens of millions of
+    // kilometres away.
+    private const int SolRegion = 1 << 24, SolRegionSpacing = 1 << 16;
+    private const double SolCruiseScale = 1e-6;
+
+    private (int X, int Y) TacticalPoint( WorldPoint at ) {
+        if ( !Solar ) return (TacticalFrame.Fix( at.X ), TacticalFrame.Fix( at.Y ));
+        int planet = SolPlanetSpace( at );
+        return planet == 0
+            ? (TacticalFrame.Fix( at.X * SolCruiseScale ), TacticalFrame.Fix( at.Y * SolCruiseScale ))
+            : (SolRegion + planet * SolRegionSpacing, 0);
+    }
+
+    // Whether two points are close enough for a fight or a blockade: within reach on a board, in the same planet's space
+    // in Sol, or within reach at the picture's scale between the planets.
+    private bool WithinReach( WorldPoint a, WorldPoint b, float reach ) {
+        if ( !Solar ) return WorldPoint.DistanceSquared( a, b ) <= reach * reach;
+        var (ax, ay) = TacticalPoint( a );
+        var (bx, by) = TacticalPoint( b );
+        return TacticalFrame.Covers( new TacticalProbe { X = ax, Y = ay, Reach = TacticalFrame.Reach( reach ) }, new TacticalContact { X = bx, Y = by } );
     }
 
     private TacticalRequest? Tactics( ) => TacticsActive ? _tactics.Latest( Tick, Scheduler ) : null;
@@ -90,13 +115,13 @@ internal sealed partial class FleetSimulation {
                 if ( Counts( faction ) ) power += reading[faction];
             return power;
         }
-        var area = new TacticalProbe { X = TacticalFrame.Fix( at.X ), Y = TacticalFrame.Fix( at.Y ), Reach = TacticalFrame.Reach( reach ) };
+        var (areaX, areaY) = TacticalPoint( at );
+        var area = new TacticalProbe { X = areaX, Y = areaY, Reach = TacticalFrame.Reach( reach ) };
         int total = 0;
         for ( int ship = 0; ship < Count; ++ship ) {
             if ( !Alive( ship ) || !Counts( SideOf( ship ) ) ) continue;
-            var position = _ships.Positions[ship];
-            var contact = new TacticalContact { X = TacticalFrame.Fix( position.X ), Y = TacticalFrame.Fix( position.Y ) };
-            if ( TacticalFrame.Covers( area, contact ) ) total += ShipPower( ship );
+            var (x, y) = TacticalPoint( _ships.Positions[ship] );
+            if ( TacticalFrame.Covers( area, new TacticalContact { X = x, Y = y } ) ) total += ShipPower( ship );
         }
         return total;
 
