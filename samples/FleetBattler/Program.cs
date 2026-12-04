@@ -72,7 +72,7 @@ internal static class Program {
             throw new ArgumentException( "View qualification requires the Frontier scenario and at least fourteen frames." );
         if ( viewTest ) {
             CampaignQualification.Run( );
-            if ( frameLimit == 0 ) frameLimit = 15;
+            if ( frameLimit == 0 ) frameLimit = 16;
         }
         int trafficCount = frontier ? 0 : int.Parse( Option( args, "--traffic=", "0" ) );
         int debrisCount = int.Parse( Option( args, "--debris=", ComputeTraffic.DefaultDebris.ToString( ) ) );
@@ -106,6 +106,7 @@ internal static class Program {
         using var glows = BattleDraw.CreateGlows( device, battleRoot, compiler );
         using var markers = BattleDraw.CreateMarkers( device, battleRoot, compiler );
         using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount );
+        using var orbitTracks = new ComputeOrbitTracks( device, compiler, 2 );
         // The AI's tactical picture is solved on the GPU from here on; every system the campaign opens inherits it.
         using var tactics = new ComputeTactics( device, compiler );
         fleet.TacticalSolver = tactics;
@@ -136,11 +137,15 @@ internal static class Program {
         using var menuArt = FleetHud.LoadMenuArtwork( device, commands );
         using var atlas = FleetHud.LoadAtlas( device, commands );
         using var particles = new SpaceParticles( device, commands, compiler, 2 );
+        using var orbitReadback = viewTest && fleet.Solar
+            ? device.CreateBuffer( ComputeOrbitTracks.QualificationBytes, BufferMemory.Readback ) : null;
+        if ( orbitReadback is not null ) orbitTracks.RecordQualification( commands, fleet, orbitReadback );
         commands.Close( );
         queue.Wait( queue.Submit( commands ) );
+        if ( orbitReadback is not null ) ComputeOrbitTracks.VerifyQualification( orbitReadback );
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, menuArt,
-            traffic, tactics, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
+            traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
             [first, second], [firstHud, secondHud], [firstEffects, secondEffects] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );

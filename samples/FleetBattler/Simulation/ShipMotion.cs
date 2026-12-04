@@ -25,6 +25,10 @@ internal sealed partial class FleetSimulation : IMotionField {
 
     // Moves every squad and its ships one tick. Returns how many cyan and amber squads hold the capture zone.
     private (int Cyan, int Amber) MoveSquads( ) {
+        if ( Solar ) {
+            MoveSolShips( );
+            return TallySquads( );
+        }
         PlanMotion( );
         _motion.Run( Scheduler );
         return TallySquads( );

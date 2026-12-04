@@ -74,7 +74,8 @@ internal sealed partial class FleetSimulation {
     }
 
     internal bool FlyPast( FleetSelection unit, int body ) {
-        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || !CanReach( unit, body ) ) return false;
+        // Sol's pilots fly real conics; a scripted pass past a body has no place among them.
+        if ( !Frontier || Solar || body <= 0 || body >= _bodyStore.Poses.Length || !CanReach( unit, body ) ) return false;
         int target = FlybyDestination( body );
         if ( !CanReach( unit, target ) ) return false;
         var from = Center( unit );

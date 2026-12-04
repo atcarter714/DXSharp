@@ -77,8 +77,9 @@ internal sealed partial class FleetSimulation {
     internal SiteSlots Slots( int body ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         // Slots follow the catalog radius, so the scale.json body-size factor and the campaign's larger bodies stay visual.
-        float radius = _bodyStore.Poses[body].Radius / BoardRadius / (Solar ? SolarCatalog.Scale.BodySize : 1) /
-                       (Frontier ? CelestialSystem.CampaignBodyScale : 1);
+        // Sol's poses are true kilometres, so its slots read the catalog row itself.
+        float radius = Solar ? SolarCatalog.Get( body ).Radius / SolarCatalog.Scale.BodySize
+            : _bodyStore.Poses[body].Radius / BoardRadius / (Frontier ? CelestialSystem.CampaignBodyScale : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
         return new( surface, orbit );
@@ -153,11 +154,12 @@ internal sealed partial class FleetSimulation {
         var plan = Facility( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
-            var orbit = OrbitalOrder( worker, body, survey: false );
+            var berth = Solar ? FacilityOrbit( body, facility ) : default;
+            var orbit = Solar ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
             orbit.Construction = (byte)((int)facility + 1);
             orbit.Service = ServiceOrder.None;
             orbit.ServiceTicks = 0;
-            Construction( body, facility ) = new( worker, new( orbit.Radius, orbit.Phase + 0.24f ), false );
+            Construction( body, facility ) = new( worker, Solar ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false );
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
@@ -206,11 +208,18 @@ internal sealed partial class FleetSimulation {
     }
 
     internal WorldPoint SitePosition( int body, PlanetFacility facility, float interpolation ) =>
-        SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + interpolation ), VisualBody( body, interpolation ).Center );
+        SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + (double)interpolation ), VisualBody( body, interpolation ).Center );
 
     private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {
         var orbit = Construction( body, facility ).Orbit;
         if ( orbit.X > 0 ) return orbit;
+        if ( Solar ) {
+            // Put stations above ordinary ship parking where the host has room for a higher orbit.
+            double parking = SolParking( body, 0 );
+            double high = Math.Max( parking, SolSystem.SphereOfInfluence[body] * .25 );
+            double radius = Math.Clamp( SolSystem.Radius[body] * 2.5, parking, high );
+            return new( (float)radius, (int)facility * 2.399963f );
+        }
         float phase = facility switch {
             PlanetFacility.Lab => MathF.PI, PlanetFacility.Depot => MathF.PI / 2,
             PlanetFacility.Solar => MathF.PI / 4, _ => -MathF.PI / 2
@@ -218,14 +227,14 @@ internal sealed partial class FleetSimulation {
         return new( OrbitRadius( body, 1 ) + 4, phase );
     }
 
-    private WorldPoint SitePositionAt( int body, PlanetFacility facility, float tick, WorldPoint center ) {
+    private WorldPoint SitePositionAt( int body, PlanetFacility facility, double tick, WorldPoint center ) {
         if ( Frontier && Facility( facility ).Layer == SiteLayer.Surface ) {
             float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
-            var (surfaceY, surfaceX) = MathF.SinCos( offset + 0.003f * tick );
-            return center + new Vector2( surfaceX, surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
+            var (surfaceY, surfaceX) = Math.SinCos( offset + 0.003f * tick );
+            return center + new Vector2( (float)surfaceX, (float)surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
         }
         var orbit = FacilityOrbit( body, facility );
-        var (sin, cos) = MathF.SinCos( orbit.Y + tick * OrbitRate( body, orbit.X ) );
-        return center + new Vector2( cos, sin ) * orbit.X;
+        var (sin, cos) = Math.SinCos( orbit.Y + tick * OrbitRate( body, orbit.X ) );
+        return center + new Vector2( (float)cos, (float)sin ) * orbit.X;
     }
 }

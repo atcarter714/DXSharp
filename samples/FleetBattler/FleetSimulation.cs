@@ -4,8 +4,10 @@ using FleetBattler.Engine;
 
 namespace FleetBattler;
 
+// Place.X is the ship's height above the frame's origin, so a ship in Sol is drawn where it really is, above or below the
+// ecliptic; the other components are spare. Boards that play in the plane leave it zero.
 [StructLayout( LayoutKind.Sequential )]
-internal readonly record struct ShipInstance( Vector2 Center, Vector2 Heading, Vector4 Tint, Vector4 Motion = default );
+internal readonly record struct ShipInstance( Vector2 Center, Vector2 Heading, Vector4 Tint, Vector4 Motion = default, Vector4 Place = default );
 
 internal readonly record struct FleetSelection( int Squad, int Ship = -1 ) {
     internal bool IsShip => Ship >= 0;
@@ -105,16 +107,20 @@ internal sealed partial class FleetSimulation {
         int cyan = frontier ? 3 : (ships + 1) / 2;
         int largestSquad = (cyan + SquadsPerFaction - 1) / SquadsPerFaction;
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
-        BoardRadius = MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
-        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius );
+        BoardRadius = Solar ? AuKm : MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
+        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius, bounded: !Solar );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
-        _traffic = frontier ? new TrafficSense( capacity, NavigationRadius ) : null;
+        _traffic = frontier && !Solar ? new TrafficSense( capacity, NavigationRadius ) : null;
         _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity, _traffic );
         _tactics = new TacticalPicture( capacity, _squads.Capacity + _bodyStore.Count + 1 );
         _siteProbe = new int[_bodyStore.Count];
         _siteProbeFacility = new PlanetFacility[_bodyStore.Count];
-        CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
+        if ( Solar ) {
+            OpenSolFlight( capacity );
+            SolPoses( SolSeconds( 0 ), _bodyStore.Poses );
+        }
+        else CelestialSystem.Evaluate( SystemIndex, 0, BoardRadius, _bodyStore.Poses, Frontier );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         _targetLimit = NavigationRadius - formationRadius * 0.6f;
         Site = new( BoardRadius * 0.14f, -BoardRadius * 0.07f );
@@ -154,6 +160,10 @@ internal sealed partial class FleetSimulation {
         EvaluateBodies( WorldTick, _bodyStore.Poses );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         if ( !Frontier ) return;
+        if ( Solar ) {
+            ReplanSol( );
+            return;
+        }
         for ( int i = 0; i < SquadCount; ++i ) {
             ref var squad = ref _squads[i];
             if ( squad.Alive == 0 || squad.Order.Body == 0 || squad.Order.Enemy != 0 || squad.Order.Transfer.End != 0 ) continue;
@@ -169,8 +179,10 @@ internal sealed partial class FleetSimulation {
     }
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.
-    private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) =>
-        CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
+    private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) {
+        if ( Solar ) SolPoses( SolSeconds( worldTick ), bodies );
+        else CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
+    }
 
     // How far a body has turned on its axis, in radians, drawn interpolation of the way from the last tick to this one.
     // A Sol moon that keeps one face to its planet turns with its orbit on the campaign calendar, as its pose does.
@@ -180,8 +192,11 @@ internal sealed partial class FleetSimulation {
         if ( !Solar ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
         ref readonly var catalog = ref SolarCatalog.Get( body );
         if ( !catalog.Synchronous ) return SolarCatalog.SpinRadians( WorldTick, interpolation, catalog.RotationHours );
-        double calendar = double.Lerp( CalendarTick( WorldTick - 1 ), CalendarTick( WorldTick ), interpolation );
-        return SolarCatalog.LockedSpin( body, calendar, BoardRadius, MoonPacing );
+        // A locked moon turns its longitude zero toward its planet, wherever their true orbits put the two.
+        var toPlanet = WorldPoint.Delta( VisualBody( catalog.Parent, interpolation ).Center, VisualBody( body, interpolation ).Center );
+        var facing = new Vector3( toPlanet.X, toPlanet.Z, toPlanet.Y );
+        var (x0, _, z0) = BodyAxes.Frame( catalog.Pole, 0 );
+        return MathF.Atan2( Vector3.Dot( facing, x0 ), Vector3.Dot( facing, z0 ) );
     }
 
     // How the campaign calendar slows moons down: see the moon-period-offset and moon-speed-limit rows of pacing.json.
@@ -332,6 +347,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int ShipCount( int squad ) => _squads[squad].Alive;
+    internal int FirstShip( int squad ) => _squads[squad].First;
     internal bool IsPlayerSquad( int squad ) => _squads[squad].Faction == 0;
     internal bool IsScoutSquad( int squad ) => IsPlayerSquad( squad ) && Role( squad ) == HullRole.Scout;
 
@@ -401,6 +417,7 @@ internal sealed partial class FleetSimulation {
             throw new ArgumentOutOfRangeException( nameof(selected) );
         if ( selected.IsShip ) {
             _ships.Orders[selected.Ship] = order;
+            if ( Solar ) PlanSol( selected );
             RefreshSurveys( );
             return;
         }
@@ -413,11 +430,15 @@ internal sealed partial class FleetSimulation {
         // from where that ship already is.
         for ( int i = squad.First; i < squad.First + squad.Count; ++i )
             _ships.Orders[i] = new Order { Rejoining = Frontier && squad.Alive > 1 && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
+        if ( Solar ) PlanSol( selected );
         RefreshSurveys( );
     }
 
+    // The orbit a group of count ships, or a facility, holds about body. In Sol that is the body's parking orbit, high
+    // above a giant planet, so every orbit a site or a squad holds there is one a ship can actually reach.
     internal float OrbitRadius( int body, int count ) =>
-        _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6 + (count == 1 ? 0 : MathF.Sqrt( count ) * Pitch * 0.55f);
+        (Solar ? SolParking( body, 0 ) : _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6) +
+        (count == 1 ? 0 : MathF.Sqrt( count ) * Pitch * 0.55f);
 
     // One fixed tick. The phases always run in this order, and the replay hash depends on it: later phases see what
     // earlier ones wrote this tick. New work joins a named phase rather than reordering them.
@@ -535,10 +556,11 @@ internal sealed partial class FleetSimulation {
                 bool highlighted = selection.IsEmpty ? ship == selected.Ship || !selected.IsShip && i == selected.Squad : selection[ship];
                 var color = squad.Role == HullRole.Colony ? new Vector4( 0.58f, 1.9f, 1.31f, 1 ) : tint;
                 if ( highlighted ) color.W = 1.66f;
-                destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( VisualPosition( ship, interpolation ) - origin,
+                var place = VisualPosition( ship, interpolation );
+                destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( place - origin,
                     interpolation == 1 ? _ships.Headings[ship] : Vector2.Normalize( Vector2.Lerp( _ships.PreviousHeadings[ship], _ships.Headings[ship], interpolation ) ), color,
                     new Vector4( _ships.Thrust[ship], exhaust + (ship % 173) / 173f,
-                        displayScale, (float)_ships.Hull[ship] / hullPoints + (highlighted ? 2 : 0) ) );
+                        displayScale, (float)_ships.Hull[ship] / hullPoints + (highlighted ? 2 : 0) ), new Vector4( (float)(place.Z - origin.Z), 0, 0, 0 ) );
             }
         }
         return corvettes;
@@ -709,6 +731,8 @@ internal sealed partial class FleetSimulation {
         if ( squadIndex == SquadCount ) Count += count;
         _squads.Place( squadIndex, new Squad { First = first, Count = count, Alive = count, Faction = faction, Home = center, Center = center,
             FleetId = ++_nextFleetId, Role = role, Design = design, Anchor = center, Direction = heading, Order = new Order { Target = center } } );
+        if ( Solar )
+            for ( int i = first; i < first + count; ++i ) PlaceSolShip( i, role, faction );
         return squadIndex;
     }
 

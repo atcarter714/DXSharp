@@ -3,8 +3,17 @@ using System.Runtime.InteropServices;
 
 namespace FleetBattler;
 
+// Segment holds the two ends in the plane (x, y of the start, then of the end) and Lift their heights above the frame's
+// origin (x at the start, y at the end), so an effect in Sol stands where its ends really are, above or below the ecliptic.
+// Boards that play in the plane leave Lift zero.
 [StructLayout( LayoutKind.Sequential )]
-internal readonly record struct BattleEffect( Vector4 Segment, Vector4 Style );
+internal readonly record struct BattleEffect( Vector4 Segment, Vector4 Style, Vector4 Lift = default ) {
+    // An effect from one world point to another, drawn relative to origin.
+    internal static BattleEffect Between( WorldPoint from, WorldPoint to, WorldPoint origin, Vector4 style ) {
+        Vector2 a = from - origin, b = to - origin;
+        return new( new( a.X, a.Y, b.X, b.Y ), style, new( (float)(from.Z - origin.Z), (float)(to.Z - origin.Z), 0, 0 ) );
+    }
+}
 
 internal sealed partial class FleetSimulation : ICombatRules {
     internal const int HullCapacity = 72, EffectCapacity = 512;
@@ -68,7 +77,8 @@ internal sealed partial class FleetSimulation : ICombatRules {
     // closes in once it arrives (see FollowPursuit). A contact in open space is chased straight at the stretched pace.
     private bool LongChase( WorldPoint from, int target, out int host ) {
         host = 0;
-        if ( !Frontier || !Solar ) return false;
+        // Sol's pilots meet a contact anywhere in the system by their own transfer, so only boards chase this way.
+        if ( !Frontier || Solar ) return false;
         var position = _ships.Positions[target];
         if ( WorldPoint.DistanceSquared( from, position ) <= ChaseReach * ChaseReach ) return false;
         host = LocalHost( position );

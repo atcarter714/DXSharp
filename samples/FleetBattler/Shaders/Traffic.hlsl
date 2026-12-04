@@ -1,5 +1,6 @@
 struct Agent { float2 center; float2 velocity; };
-struct Ship { float2 center; float2 heading; float4 tint; float4 motion; };
+// Matches ShipInstance: place.x is a height above the plane, which traffic never leaves.
+struct Ship { float2 center; float2 heading; float4 tint; float4 motion; float4 place; };
 RWStructuredBuffer<Agent> Agents : register(u0);
 RWStructuredBuffer<Ship> Ships : register(u1);
 RWStructuredBuffer<float4> Bodies : register(u2);
@@ -80,6 +81,7 @@ void Steering(uint3 threadId : SV_DispatchThreadID) {
     ship.heading = length(agent.velocity) > 0.001 ? normalize(agent.velocity) : float2(-sin(phase),cos(phase));
     ship.tint = float4(0.58,0.66,0.76,0.68);
     ship.motion = float4(0,Unit(seed),0.28,0);
+    ship.place = float4(0,0,0,0);
     Ships[id] = ship;
 }
 RWStructuredBuffer<float4> TrafficTotals : register(u3);

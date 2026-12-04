@@ -51,7 +51,9 @@ internal sealed partial class FleetSimulation {
         }
     }
     // The tick the ephemeris and star date read: calendar minutes, 24 per campaign tick.
-    internal int CalendarTick( int tick ) => Pacing.CalendarMinutes( tick, FrontierProgression );
+    // Minutes of calendar time since the start. Sol runs on the campaign calendar even without the campaign's pacing,
+    // because at true scale a minute a tick would leave every ship most of a playing session from the Moon.
+    internal int CalendarTick( int tick ) => Pacing.CalendarMinutes( tick, FrontierProgression || Solar );
     private int EconomyInterval => FrontierProgression ? Pacing.Table.EconomyCycleTicks : IncomeInterval;
     private int ScienceInterval => FrontierProgression ? EconomyInterval * 2 : EconomyInterval;
     internal bool Established => Frontier && Solar;

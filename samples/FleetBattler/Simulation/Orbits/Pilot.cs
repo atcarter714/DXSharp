@@ -70,6 +70,8 @@ internal static class Pilot {
     // How close a settled orbit's periapsis and apoapsis must be to the goal radius, and how far they may drift once
     // there before the pilot trims again. Burns smaller than MinBurn (km/s) aren't worth flying.
     private const double Tolerance = .02, Hold = .05, MinBurn = 5e-4;
+    // Station-keeping trims are far smaller: a centimetre a second, enough to keep a held station for many orbits.
+    private const double KeepBurn = 1e-5;
     // An orbit rounder than this has no apsis worth waiting for.
     private const double Circle = .005;
     // The slowest a ship leaves a planet's sphere, so a climb to a radius near the planet's own still gets out.
@@ -84,6 +86,7 @@ internal static class Pilot {
     // Every piloted ship at time now, after a FlightSystem step.
     internal static void Step( Ephemeris system, FlightStore flight, PilotStore pilots, double now ) {
         for ( int i = 0; i < flight.Count; ++i ) Update( system, flight, pilots, i, now );
+
     }
 
     internal static void Update( Ephemeris system, FlightStore flight, PilotStore pilots, int ship, double now ) {
@@ -100,6 +103,7 @@ internal static class Pilot {
         }
         var context = new Context( system, flight, pilots, ship, now );
         int body = flight.Body[ship], frame = context.GoalFrame;
+        if ( PassingThrough( context, frame ) ) return;
         if ( body == frame ) {
             if ( context.Meets ) Close( context );
             else Settle( context, goal.Radius, true );
@@ -122,6 +126,21 @@ internal static class Pilot {
             return;
         }
         Escape( context, Parking( system, parent ) );
+    }
+
+    // A sphere the ship only crosses on its way somewhere else, such as the Moon's on the climb out of Earth's: it keeps
+    // its leg and coasts on through, as long as its path clears the surface and leaves the sphere again. Settling there
+    // would spend the voyage's propellant on a capture nobody asked for. The crossing bends the path a little; the
+    // corrections on the leg take that out once the ship is back in the leg's own sphere.
+    private static bool PassingThrough( in Context c, int frame ) {
+        int body = c.Body;
+        var leg = c.Leg;
+        if ( body == 0 || body == frame || Under( c.System, frame, body ) || leg.Frame == body || leg.Aim == body ) return false;
+        if ( leg.State is not (LegState.Departing or LegState.Cruise) ) return false;
+        var orbit = c.Orbit;
+        if ( orbit.Bound || orbit.Periapse < Safe( c.System, body ) ) return false;
+        c.Phase = leg.State == LegState.Departing ? PilotPhase.Departing : PilotPhase.Cruising;
+        return true;
     }
 
     // Everything one decision needs, gathered once.
@@ -199,9 +218,13 @@ internal static class Pilot {
         c.Phase = orbit.Bound && rp >= safe && ra < 3 * radius ? PilotPhase.Trimming : PilotPhase.Capturing;
         bool inbound = Vector3d.Dot( r, v ) < 0;
         // Falling in from far out: set the periapsis now, while a small push across the path still moves it a long way.
-        if ( inbound && (!orbit.Bound || ra > 3 * radius) && distance > 3 * radius && Math.Abs( rp / radius - 1 ) > .1 ) {
-            AimPeriapsis( c, radius );
-            return false;
+        // A slow ship arrives higher than the goal, where its long capture burn can't sink it into the ground.
+        if ( inbound && (!orbit.Bound || ra > 3 * radius) && distance > 3 * radius ) {
+            double arrive = ArrivalPeriapsis( c, orbit, radius );
+            if ( Math.Abs( rp / arrive - 1 ) > .1 ) {
+                AimPeriapsis( c, arrive );
+                return false;
+            }
         }
         // Falling into the body with no room left to do it gently.
         if ( inbound && rp < safe ) {
@@ -284,6 +307,50 @@ internal static class Pilot {
         }
     }
 
+    // Where to put the periapsis of an arrival for a capture into a circular orbit of radius. A finite burn centred on the
+    // periapsis spends its first half before it and slows the ship below the speed the impulsive plan assumes, so the
+    // orbit it leaves dips under the plan; for a ship with a weak drive arriving fast, the dip reaches the ground. A
+    // trial copy of the ship flies the capture on this arrival's own hyperbola (or ellipse) with its periapsis at the
+    // radius; while it ends too low, the periapsis goes up by twice what the burn lost and the trial flies again. The
+    // orbit the capture leaves is then trimmed down to the goal by short burns.
+    private static double ArrivalPeriapsis( in Context c, in OrbitalElements orbit, double radius ) {
+        double mu = c.Mu, safe = Safe( c.System, c.Body ) * 1.01;
+        var position = c.Position;
+        var velocity = c.Velocity;
+        var normal = Vector3d.Cross( position, velocity );
+        if ( normal.LengthSquared < 1e-18 ) return radius;
+        normal = normal.Normalized;
+        var eccentricity = Vector3d.Cross( velocity, normal * normal.Length ) / mu - position.Normalized;
+        var toward = eccentricity.LengthSquared > 1e-12 ? eccentricity.Normalized : position.Normalized;
+        double energy = velocity.LengthSquared / 2 - mu / position.Length;
+        double periapsis = Math.Max( radius, safe );
+        var trial = new FlightStore( 1 );
+        for ( int round = 0; round < 4; ++round ) {
+            double speed = Math.Sqrt( Math.Max( 0, 2 * energy + 2 * mu / periapsis ) ), circular = Math.Sqrt( mu / periapsis );
+            if ( speed <= circular ) return periapsis;
+            double seconds = c.Flight.BurnSeconds( c.Ship, speed - circular );
+            // Too short a burn to dip at all, against the time the ship takes to sweep past the periapsis.
+            if ( seconds < .1 * periapsis / speed ) return periapsis;
+            var (start, startVelocity) = Kepler.Propagate( toward * periapsis, Vector3d.Cross( normal, toward ) * speed, mu, -seconds - 600 );
+            trial.Clear( );
+            int row = trial.AddCopy( c.Flight, c.Ship );
+            trial.Body[row] = c.Body;
+            trial.Position[row] = start;
+            trial.Velocity[row] = startVelocity;
+            trial.Mode[row] = FlightMode.Coast;
+            var burn = TransferPlanner.Capture( mu, start, startVelocity, c.Now, periapsis * 1.02 ) with { Steer = Steering.Retrograde };
+            if ( burn.DeltaV.LengthSquared == 0 ) return periapsis;
+            trial.Schedule( row, burn );
+            double end = burn.Time + seconds / 2 + 60;
+            FlightSystem.Advance( c.System, trial, row, c.Now, end - c.Now );
+            double low = trial.Mode[row] == FlightMode.Down ? c.System.Radius[c.Body]
+                : trial.Body[row] != c.Body ? periapsis : Kepler.Elements( trial.Position[row], trial.Velocity[row], mu, end ).Periapse;
+            if ( low >= safe ) return periapsis;
+            periapsis += 2 * Math.Max( periapsis - low, periapsis * .02 );
+        }
+        return Math.Min( periapsis, c.System.SphereOfInfluence[c.Body] * .3 );
+    }
+
     // A capture burn at the coming periapsis, leaving an orbit with the given apoapsis. A finite burn loses some of its
     // effect to gravity, so trial copies of the ship fly it until it leaves the ship bound well inside the sphere.
     private static void Capture( in Context c, in OrbitalElements orbit, double apoapsis ) {
@@ -353,19 +420,24 @@ internal static class Pilot {
 
     // A fresh intercept from the ship's own orbit toward aim.
     private static void Depart( in Context c, int aim, double radius ) {
-        var course = Intercept( c, aim, radius, c.Now + 120 );
-        if ( course.Valid ) {
-            double half = c.Flight.BurnSeconds( c.Ship, course.Burn.Length ) / 2;
-            if ( course.Departure - half < c.Now + 30 ) course = Intercept( c, aim, radius, c.Now + 60 + half );
+        double earliest = c.Now + 120;
+        for ( int attempt = 0; attempt < 3; ++attempt ) {
+            var course = Intercept( c, aim, radius, earliest );
+            if ( course.Valid ) {
+                double half = c.Flight.BurnSeconds( c.Ship, course.Burn.Length ) / 2;
+                if ( course.Departure - half < c.Now + 30 ) course = Intercept( c, aim, radius, c.Now + 60 + half );
+            }
+            if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) break;
+            if ( Aimed( c, course, aim, radius ) is { } burn ) {
+                Schedule( c, burn );
+                c.Leg = new( LegState.Departing, c.Body, aim, burn.Time, course.Arrival, course.Excess, 0 );
+                c.Phase = aim == PilotLeg.Target ? PilotPhase.Closing : PilotPhase.Departing;
+                return;
+            }
+            double period = c.Orbit.Period( c.Mu );
+            earliest = course.Departure + (double.IsFinite( period ) ? period / 4 : 3600);
         }
-        if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) {
-            c.Phase = PilotPhase.Stranded;
-            return;
-        }
-        var burn = Aimed( c, course, aim, radius );
-        Schedule( c, burn );
-        c.Leg = new( LegState.Departing, c.Body, aim, burn.Time, course.Arrival, course.Excess, 0 );
-        c.Phase = aim == PilotLeg.Target ? PilotPhase.Closing : PilotPhase.Departing;
+        c.Phase = PilotPhase.Stranded;
     }
 
     // Whether the ship is in an orbit it can plan a departure from: bound, clear of the surface, well inside its sphere
@@ -374,8 +446,11 @@ internal static class Pilot {
         var orbit = c.Orbit;
         int body = c.Body;
         double safe = Safe( c.System, body ), sphere = c.System.SphereOfInfluence[body];
-        bool clear = orbit.Bound && orbit.Periapse >= safe;
-        settle = clear ? Math.Min( orbit.Periapse, body == 0 ? double.MaxValue : sphere * .3 ) : Parking( c.System, body );
+        // A ship arriving on a path that already clears the surface (a hyperbola aimed past the planet toward a moon's
+        // orbit, say) settles at that height, not all the way down at the parking orbit: the capture is cheaper and the
+        // long burn stays far from the ground.
+        bool high = orbit.Periapse >= safe, clear = orbit.Bound && high;
+        settle = high ? Math.Min( orbit.Periapse, body == 0 ? double.MaxValue : sphere * .3 ) : Parking( c.System, body );
         return clear && orbit.Eccentricity < .05 && (body == 0 || orbit.Apoapse < sphere * .5);
     }
 
@@ -395,12 +470,14 @@ internal static class Pilot {
         for ( int pass = 0; pass < 2; ++pass ) {
             var (r, v) = Kepler.Propagate( c.Position, c.Velocity, mu, node - c.Now );
             var solution = Solve( c, leg.Aim, radius, r, v, node, leg.Arrival, Vector3d.Cross( r, v ).Normalized );
-            if ( !solution.Valid ) return;
+            if ( !solution.Valid || (leg.Aim >= 0 && !ClearsHost( c, r, solution.Departure, node, leg.Arrival )) ) return;
             var dv = solution.Departure - v;
             if ( dv.Length < MinBurn ) return;
             double half = c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2;
-            if ( node - half >= c.Now + 30 ) {
-                Schedule( c, new( node, dv ) );
+            // The second pass's burn, worked out from the later node, can come out a little longer than the first's: it
+            // lights as soon as it can rather than not at all.
+            if ( node - half >= c.Now + 30 || pass == 1 ) {
+                Schedule( c, new( Math.Max( node, c.Now + 30 + half ), dv ) );
                 return;
             }
             node = c.Now + 30 + half;
@@ -528,40 +605,66 @@ internal static class Pilot {
     // burn takes the whole difference. A long one, following the ship's velocity, grows or shrinks by the part along the
     // path and moves earlier or later round the orbit for the part across it, which turns the departure the same way;
     // the course corrections take out what is left out of the plane.
-    private static Maneuver Aimed( in Context c, in Course course, int aim, double radius ) {
+    private static Maneuver? Aimed( in Context c, in Course course, int aim, double radius ) {
         double mu = c.Mu, rate = c.Velocity.Length / c.Position.Length;
         var (start, startVelocity) = Kepler.Propagate( c.Position, c.Velocity, mu, course.Departure - c.Now );
         var normal = Vector3d.Cross( c.Position, c.Velocity ).Normalized;
-        var burn = new Maneuver( course.Departure, course.Burn, SteerFor( c, course.Burn, start, startVelocity ) );
+        var steer = SteerFor( c, course.Burn, start, startVelocity );
         var trial = new FlightStore( 1 );
-        for ( int round = 0; round < 6; ++round ) {
-            trial.Clear( );
-            trial.AddCopy( c.Flight, c.Ship );
-            trial.Schedule( 0, burn );
-            double end = burn.Time + trial.BurnSeconds( 0, burn.DeltaV.Length ) / 2 + 60;
-            if ( end >= course.Arrival ) break;
-            FlightSystem.Advance( c.System, trial, 0, c.Now, end - c.Now );
-            if ( trial.Body[0] != c.Body || trial.Mode[0] != FlightMode.Coast ) break;
-            var solution = Solve( c, aim, radius, trial.Position[0], trial.Velocity[0], end, course.Arrival, normal );
-            if ( !solution.Valid ) break;
-            var velocity = trial.Velocity[0];
-            var miss = solution.Departure - velocity;
-            if ( miss.Length < 1e-5 ) break;
-            if ( burn.Steer == Steering.Inertial ) {
-                burn = burn with { DeltaV = burn.DeltaV + miss };
-                continue;
+        // Ship and moonlet rendezvous use a separate multi-revolution solver and a velocity match at arrival.
+        bool rendezvous = aim == PilotLeg.Target;
+        Maneuver? best = null;
+        // Keep a safe trial that needs at most 1 km/s of correction. A velocity-following burn can lose the radial
+        // push a lunar departure needs, so try an inertial burn if it cannot get onto the transfer.
+        double bestError = 1;
+        for ( int style = 0; style < (steer == Steering.Inertial ? 1 : 2); ++style ) {
+            var burn = new Maneuver( course.Departure, course.Burn, style == 0 ? steer : Steering.Inertial );
+            for ( int round = 0; round <= 6; ++round ) {
+                if ( rendezvous && round == 6 ) return burn;
+                if ( !rendezvous && burn.DeltaV.Length > c.Flight.DeltaVLeft( c.Ship ) ) break;
+                trial.Clear( );
+                trial.AddCopy( c.Flight, c.Ship );
+                trial.Schedule( 0, burn );
+                double end = burn.Time + trial.BurnSeconds( 0, burn.DeltaV.Length ) / 2 + 60;
+                if ( end >= course.Arrival ) break;
+                FlightSystem.Advance( c.System, trial, 0, c.Now, end - c.Now );
+                if ( trial.Mode[0] == FlightMode.Down ) break;
+                if ( aim >= 0 && trial.Body[0] == aim ) return burn;
+                if ( trial.Body[0] != c.Body || trial.Mode[0] != FlightMode.Coast ) break;
+                if ( !rendezvous && !ClearsHost( c, trial.Position[0], trial.Velocity[0], end, course.Arrival ) ) break;
+                var solution = Solve( c, aim, radius, trial.Position[0], trial.Velocity[0], end, course.Arrival, normal );
+                if ( !solution.Valid ) break;
+                var velocity = trial.Velocity[0];
+                var miss = solution.Departure - velocity;
+                double error = miss.Length;
+                if ( error < bestError ) (best, bestError) = (burn, error);
+                if ( error < 1e-5 ) return burn;
+                if ( burn.Steer == Steering.Inertial ) {
+                    burn = burn with { DeltaV = burn.DeltaV + miss };
+                    continue;
+                }
+                var heading = velocity.Normalized;
+                var up = Vector3d.Cross( trial.Position[0], velocity ).Normalized;
+                var ahead = Vector3d.Cross( up, heading );
+                double sign = burn.Steer == Steering.Prograde ? 1 : -1;
+                double size = burn.DeltaV.Length + Vector3d.Dot( miss, heading ) * sign;
+                double time = burn.Time + Vector3d.Dot( miss, ahead ) / velocity.Length / rate;
+                if ( size <= 0 ) break;
+                if ( time - trial.BurnSeconds( 0, size ) / 2 < c.Now + 30 ) time = burn.Time;
+                burn = burn with { Time = time, DeltaV = burn.DeltaV.Normalized * size };
             }
-            var heading = velocity.Normalized;
-            var up = Vector3d.Cross( trial.Position[0], velocity ).Normalized;
-            var ahead = Vector3d.Cross( up, heading );
-            double sign = burn.Steer == Steering.Prograde ? 1 : -1;
-            double size = burn.DeltaV.Length + Vector3d.Dot( miss, heading ) * sign;
-            double time = burn.Time + Vector3d.Dot( miss, ahead ) / velocity.Length / rate;
-            if ( size <= 0 ) break;
-            if ( time - trial.BurnSeconds( 0, size ) / 2 < c.Now + 30 ) time = burn.Time;
-            burn = burn with { Time = time, DeltaV = burn.DeltaV.Normalized * size };
+            if ( rendezvous ) return burn;
+            if ( best is not null ) break;
         }
-        return burn;
+        return best;
+    }
+
+    private static bool ClearsHost( in Context c, Vector3d position, Vector3d velocity, double time, double encounter ) {
+        var orbit = Kepler.Elements( position, velocity, c.Mu, time );
+        if ( orbit.Periapse >= Safe( c.System, c.Body ) ) return true;
+        if ( Vector3d.Dot( position, velocity ) < 0 ) return false;
+        // An outbound trajectory can have its previous periapsis below the surface and still clear the host on this leg.
+        return !orbit.Bound || NextMean( orbit, c.Mu, time, 0, time ) > encounter + 600;
     }
 
     // Tunes a burn out of a parking orbit for the ship that flies it, as TransferPlanner.Refine does, and also tilts it:
@@ -616,22 +719,29 @@ internal static class Pilot {
 
     // Closes on the target in the ship's own sphere: an intercept by Lambert's problem, corrections on a long one, a
     // burn that matches the target's velocity on arrival, and another, shorter intercept if that left the ship off the
-    // mark. The ship holds station once it is near enough and slow enough against the target.
+    // mark. The ship holds station once it is near enough and slow enough against the target: close to the standoff
+    // point, or anywhere within the standoff of the target itself. A few kilometres off the exact point are not worth
+    // another intercept, whose finite burns would miss by as much again and set the ship chasing the point for ever.
     private static void Close( in Context c ) {
         var (position, velocity) = c.TargetAt( c.Now );
         double distance = (c.Position - position).Length, drift = (c.Velocity - velocity).Length;
-        double near = Math.Max( c.Standoff * .5, 5 ), slow = .005;
-        if ( c.Phase == PilotPhase.Arrived ) (near, slow) = (near * 4, slow * 4);
-        if ( distance < near && drift < slow ) {
+        double beside = (c.Position - (position + velocity.Normalized * c.Standoff)).Length;
+        double near = Math.Max( c.Standoff * .5, 5 ), slow = .005, around = c.Standoff;
+        // A held station swings a little about its place, as two orbits a few kilometres apart do, so it holds with slack.
+        if ( c.Phase == PilotPhase.Arrived ) (near, slow, around) = (near * 4, slow * 4, around * 3);
+        if ( (distance < near || beside <= around) && drift < slow ) {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
+            Keep( c, position + velocity.Normalized * c.Standoff, velocity );
             return;
         }
         if ( c.Body != 0 ) {
             var orbit = c.Orbit;
             if ( !orbit.Bound || orbit.Periapse < Safe( c.System, c.Body ) ) {
                 c.Leg = default;
-                Settle( c, position.Length, false );
+                // Capture near the encounter orbit. Circularizing at the current, distant position adds a second
+                // descent that the interplanetary flight's propellant estimate never budgeted.
+                Settle( c, c.TargetRadius, false );
                 return;
             }
         }
@@ -647,6 +757,17 @@ internal static class Pilot {
         }
         c.Leg = default;
         Depart( c, PilotLeg.Target, position.Length );
+    }
+
+    // Holding station: the ship's orbit takes the target's energy, so the two go round in the same time and the ship only
+    // swings a little about its place beside the target. Without this, a ship a few kilometres above or below the target
+    // slowly falls behind or pulls ahead of it, and leaves the station within an orbit or two to plan another intercept.
+    private static void Keep( in Context c, Vector3d target, Vector3d targetVelocity ) {
+        double r = c.Position.Length, speed = targetVelocity.LengthSquared + 2 * c.Mu * (1 / r - 1 / target.Length);
+        if ( !(speed > 0) || targetVelocity.LengthSquared < 1e-18 ) return;
+        var dv = targetVelocity.Normalized * Math.Sqrt( speed ) - c.Velocity;
+        if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
+        c.Flight.Schedule( c.Ship, new( c.Now + 30 + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
     }
 
     // The burn at the leg's arrival that leaves the ship moving with the target, planned once arrival is close.

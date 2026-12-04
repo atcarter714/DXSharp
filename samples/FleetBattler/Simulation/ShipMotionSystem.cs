@@ -229,8 +229,8 @@ internal sealed class ShipMotionSystem( ShipStore ships, SpatialGrid grid, IMoti
         var position = ships.PreviousPositions[ship];
         var cell = grid.Cell( position );
         var steering = Vector2.Zero;
-        for ( int y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
-            for ( int x = cell.X - 1; x <= cell.X + 1; ++x ) {
+        for ( long y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
+            for ( long x = cell.X - 1; x <= cell.X + 1; ++x ) {
                 int other = grid.First( x, y );
                 // Bound work even when a stress scenario piles many units into one cell.
                 for ( int visited = 0; other >= 0 && visited < 6; ++visited, other = grid.Next( other ) ) {

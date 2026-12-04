@@ -171,6 +171,7 @@ internal sealed partial class FleetHud {
             var labelBox = new Vector4( x - 4, y - 3, textWidth + 8, 7 * _canvas.GlyphPitch( 1 ) / _canvas.Scale + 6 );
             bool crowded = !_canvas.PlaceLabel( labelBox );
             if ( !crowded ) {
+                if ( !frame.BodyLabels.IsEmpty ) frame.BodyLabels[i] = labelBox * _canvas.Scale;
                 _canvas.Rect( labelBox.X, labelBox.Y, labelBox.Z, labelBox.W, Panel, 1 );
                 _canvas.Text( name, x, y, 1, i == frame.Planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
             }
@@ -252,7 +253,11 @@ internal sealed partial class FleetHud {
 
         PanelAt( 14, layout.Bottom, layout.Width - 28, 50, SpaceDraw.Cyan );
         int routeTicks = frame.SelectionCount > 0 && fleet.Frontier && frame.SurveyUnit is not null ? fleet.RouteTicks( frame.Selected ) : 0;
-        string? flightStatus = routeTicks > 0 ? $"{PhaseName( fleet.RoutePhase( frame.Selected ) )} / ETA {TimeLeft( routeTicks, frame.Speed )}" : null;
+        var phase = routeTicks > 0 ? fleet.RoutePhase( frame.Selected ) : NavigationPhase.Parked;
+        int departure = phase == NavigationPhase.Window ? fleet.DepartureTicks( frame.Selected ) : 0;
+        string? flightStatus = phase == NavigationPhase.Stranded ? "STRANDED"
+            : departure > 0 ? $"DEPART IN {TimeLeft( departure, frame.Speed )} / ARRIVAL IN {TimeLeft( routeTicks, frame.Speed )}"
+            : routeTicks > 0 ? $"{PhaseName( phase )} / ETA {TimeLeft( routeTicks, frame.Speed )}" : null;
         string instruction = frame.Notice ?? (fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
             : flightStatus ?? (fleet.Frontier ? fleet.Objective
             : fleet.Lost ? "DEFEAT / CYAN FLEET LOST"
@@ -267,7 +272,7 @@ internal sealed partial class FleetHud {
         int instructionCapacity = (int)((instructionRight - 23) / _canvas.TextWidth( 1, instructionScale ));
         _canvas.Text( instruction.AsSpan( 0, Math.Min( instruction.Length, instructionCapacity ) ), 23, layout.Bottom + 9, instructionScale,
             fleet.Won ? SpaceDraw.Cyan : fleet.Lost ? SpaceDraw.Amber : White );
-        _canvas.FitText( navigating ? "F FOLLOW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
+        _canvas.FitText( navigating ? "F FOLLOW  /  SHIFT F SHIP VIEW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );

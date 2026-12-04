@@ -1,4 +1,5 @@
 using FleetBattler.Orbits;
+using FleetBattler;
 
 namespace InteropQualification;
 
@@ -12,6 +13,7 @@ internal static class PilotQualification {
     internal static void Run( ) {
         VerifyMoon( );
         VerifyMars( );
+        VerifyMarsDecember( );
         VerifyHome( );
         VerifyPhobos( );
         VerifySunOrbit( );
@@ -112,6 +114,20 @@ internal static class PilotQualification {
         double waited = (flight.Departed - Start) / Day, trip = (flight.Time - flight.Departed) / Day;
         Require( waited > 250 && waited < 400 && trip > 150 && trip < 400 && flight.Used( ) < 7.5,
             $"it waits most of a year for the window, then spends most of a year on the way ({waited:F0} days waiting, {trip:F0} days flying, {flight.Used( ):F2} km/s)" );
+    }
+
+    private static void VerifyMarsDecember( ) {
+        int earth = Sol.Find( "earth" ), mars = Sol.Find( "mars" ), deimos = Sol.Find( "deimos" );
+        foreach ( int destination in new[] { mars, deimos } ) {
+            var flight = new Flight { Time = CampaignCalendar.SecondsAt( new DateTime( 2075, 12, 4, 4, 5, 0, DateTimeKind.Utc ) ) };
+            double earthParking = Sol.Mu[earth] / (SolarCatalog.Scale.ParkingSpeedKms * SolarCatalog.Scale.ParkingSpeedKms);
+            var (r, v) = Circular( earth, earthParking );
+            flight.Add( "Scout", earth, r, v );
+            flight.Order( 0, PilotGoal.Orbit( destination, Pilot.Parking( Sol, destination ) ) );
+            bool arrived = flight.Fly( 2 * 365 * Day, 60 );
+            Require( arrived && flight.Ships.Body[0] == mars,
+                $"the December scout reaches {destination} in Mars space ({flight.Pilots.Phase[0]}, host {flight.Ships.Body[0]}, {flight.Used( ):F2} km/s)" );
+        }
     }
 
     // From a low lunar orbit back to a 400 km orbit about Earth: out of the Moon's sphere against its motion, down to the

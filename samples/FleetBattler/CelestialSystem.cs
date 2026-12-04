@@ -116,13 +116,23 @@ internal static class CelestialSystem {
     internal static Vector4 Project( BodyPose body, WorldPoint origin, float boardRadius, Matrix4x4 viewProjection, int width, int height, float halfHeight,
         float displayScale = 1, float minPixels = 0 ) {
         var local = body.Center - origin;
-        var clip = Vector4.Transform( new Vector4( local.X, 0, local.Y, 1 ), viewProjection );
+        var clip = Vector4.Transform( new Vector4( local.X, (float)(body.Center.Z - origin.Z), local.Y, 1 ), viewProjection );
         float pixels = body.Radius * displayScale * height / (2 * halfHeight);
         return new( (clip.X / clip.W + 1) * width * 0.5f, (1 - clip.Y / clip.W) * height * 0.5f,
             body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
     }
 
-    internal static float MinBodyPixels( bool solar ) => solar ? SolarCatalog.Scale.MinBodyPixels : 0;
+    internal static float MinBodyPixels( bool solar, int body ) {
+        if ( !solar ) return 0;
+        // Give the discs a readable hierarchy on the system map. Their physical radii take over as the camera closes in.
+        float pixels = SolarCatalog.Scale.MinBodyPixels;
+        return SolarCatalog.Get( body ).Class switch {
+            BodyClass.Star => pixels * 5,
+            BodyClass.GasGiant or BodyClass.IceGiant => pixels * 2.5f,
+            BodyClass.Terrestrial or BodyClass.SuperEarth => pixels * 1.6f,
+            _ => pixels
+        };
+    }
 }
 
 internal enum BodyClass { Star, Terrestrial, SuperEarth, IceGiant, GasGiant, Moon, SmallBody }

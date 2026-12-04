@@ -16,6 +16,11 @@ internal readonly struct GameSpan( int ticks, float speed, bool calendar ) : ISp
             return compact ? destination.TryWrite( culture, $"{seconds}S", out written ) : destination.TryWrite( culture, $"{seconds} SEC", out written );
         }
         double days = Pacing.DaysOf( Math.Max( 0, ticks ) );
+        if ( days < 1 ) {
+            int hours = Math.Max( 1, (int)Math.Ceiling( days * 24 ) );
+            return compact ? destination.TryWrite( culture, $"{hours}H", out written )
+                : destination.TryWrite( culture, $"{hours} {(hours == 1 ? "HOUR" : "HOURS")}", out written );
+        }
         if ( days < 60 ) {
             int whole = Math.Max( 1, (int)Math.Ceiling( days ) );
             return compact ? destination.TryWrite( culture, $"{whole}D", out written )
@@ -42,9 +47,10 @@ internal sealed partial class FleetHud {
     private bool _calendar;
     private GameSpan TimeLeft( int ticks, float speed ) => new( ticks, speed, _calendar );
 
-    // The star date from calendar minutes; see FleetSimulation.CalendarTick for campaign ticks.
+    // The date from calendar minutes since the campaign's start date in clock.json; see FleetSimulation.CalendarTick
+    // for campaign ticks.
     internal static DateOnly StarDate( int calendarMinutes ) =>
-        new DateOnly( 2184, 1, 1 ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
+        DateOnly.FromDateTime( Orbits.CampaignCalendar.Current.Start ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
 
     private void ClockPanel( Layout layout, int campaignTick, float speed, bool paused, string mapButton ) {
         float x = layout.ClockX;
@@ -53,7 +59,8 @@ internal sealed partial class FleetHud {
         var date = StarDate( tick );
         Span<char> text = stackalloc char[24];
         int hour = (tick / 60) % 24;
-        text.TryWrite( $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2} {hour:D2}:00", out int length );
+        int minute = tick % 60;
+        text.TryWrite( $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2} {hour:D2}:{minute:D2}", out int length );
         _canvas.FitText( text[..length], x + 39, 20, 140, 1.1f, White );
         _canvas.Rect( x + 3, 19, 29, 28, Active );
         Icon( paused ? HudIcon.Play : HudIcon.Pause, x + 10, 26, 14, paused ? EnergyTint : SpaceDraw.Cyan );

@@ -301,13 +301,11 @@ internal static unsafe class MeshQualification {
             if ( bodies[i] != new Vector4( (float)body.Center.X, (float)body.Center.Y, body.Radius, 0 ) )
                 throw new InvalidOperationException( $"Compute body {i} disagrees with the tactical body catalog." );
         }
-        int moving = 0;
         for ( int i = 0; i < b.Length; ++i ) {
             var agent = b[i];
             if ( !float.IsFinite( agent.Center.X + agent.Center.Y ) ||
                 MathF.Abs( agent.Heading.LengthSquared( ) - 1 ) > 0.0001f || agent.Motion.Z != 0.28f )
                 throw new InvalidOperationException( $"Invalid compute steering output for ship {i}." );
-            if ( Vector2.DistanceSquared( a[i].Center, agent.Center ) > 1e-7f ) ++moving;
         }
         var (inner, outer) = ComputeTraffic.Belt( solar: true );
         for ( int i = ComputeTraffic.PrimaryBodies; i < bodies.Length; ++i ) {
@@ -320,9 +318,41 @@ internal static unsafe class MeshQualification {
         priorRock.Read<Vector4>( earlier );
         if ( earlier[0] == bodies[ComputeTraffic.PrimaryBodies] )
             throw new InvalidOperationException( "Debris did not advance between renders on the same simulation tick." );
+        // Traffic is steered in the board systems, where the game runs it. Sol is at true scale in km and has no traffic:
+        // a freighter's fraction of a kilometre a frame would vanish in float positions about the Sun, a hundred and
+        // fifty million kilometres out.
+        var board = new FleetSimulation( FleetSimulation.DefaultShips, 37 );
+        using var steered = new ComputeTraffic( device, compiler, ships, debris );
+        using var steeringAllocator = device.CreateCommandAllocator( );
+        using var steering = device.CreateCommandList( steeringAllocator );
+        steered.RecordCompute( steering, board, 1f / 60 );
+        steered.Finish( steering );
+        CopyFrom( steering, steered.Instances, shipResults, strideBytes, 0 );
+        for ( int i = 0; i < 30; ++i ) board.Step( );
+        steered.RecordCompute( steering, board, 1f / 60, interpolation: 0.75f );
+        steered.Finish( steering );
+        CopyFrom( steering, steered.Instances, shipResults, strideBytes, strideBytes );
+        steering.Close( );
+        queue.Wait( queue.Submit( steering ) );
+        shipResults.Read<ShipInstance>( a );
+        shipResults.Read<ShipInstance>( b, strideBytes );
+        int moving = 0;
+        for ( int i = 0; i < b.Length; ++i ) {
+            var agent = b[i];
+            if ( !float.IsFinite( agent.Center.X + agent.Center.Y ) ||
+                MathF.Abs( agent.Heading.LengthSquared( ) - 1 ) > 0.0001f || agent.Motion.Z != 0.28f )
+                throw new InvalidOperationException( $"Invalid compute steering output for ship {i}." );
+            if ( Vector2.DistanceSquared( a[i].Center, agent.Center ) > 1e-7f ) ++moving;
+        }
         if ( moving < ships * 0.98 || a[^1].Center == b[^1].Center )
             throw new InvalidOperationException( $"Compute steering moved only {moving} ships." );
         Console.WriteLine( $"PASS: compute orbit field and steering moved {moving} of {ships} ships around {debris} debris bodies." );
+
+        static void CopyFrom( GraphicsCommandList list, GpuResource source, GpuResource destination, ulong size, ulong offset ) {
+            list.Transition( source, ResourceState.Common, ResourceState.CopySource );
+            list.CopyBuffer( source, destination, size, destinationOffset: offset );
+            list.Transition( source, ResourceState.CopySource, ResourceState.Common );
+        }
 
         void Copy( GpuResource source, GpuResource destination, ulong size, ulong offset = 0 ) {
             commands.Transition( source, ResourceState.Common, ResourceState.CopySource );

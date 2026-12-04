@@ -45,7 +45,10 @@ internal sealed partial class FleetHud {
         Icon( HudIcon.Retreat, x + 10, y + 81, 12, EnergyTint );
         _canvas.FitText( line[..length], x + 29, y + 84, 252, 1, Label );
         int ticks = fleet.RouteTicks( unit );
-        if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
+        int departure = fleet.DepartureTicks( unit );
+        if ( fleet.RoutePhase( unit ) == NavigationPhase.Stranded ) length = CopyStatus( "STRANDED", line );
+        else if ( departure > 0 ) line.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
         else line.TryWrite( $"{FleetSimulation.RoleName( role )} / {fleet.Service( unit )}", out length );
         Icon( HudIcon.Orders, x + 10, y + 99, 12, ScienceTint );
         _canvas.FitText( line[..length], x + 29, y + 102, 256, 1, Label );

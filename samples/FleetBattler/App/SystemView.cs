@@ -11,7 +11,9 @@ namespace FleetBattler;
 internal sealed class SystemView {
     internal const int StationSlots = 1 + FleetSimulation.FacilityCount * (CelestialSystem.BodyCount - 1);
     internal const int EffectSlots = FleetSimulation.EffectCapacity + BattleDraw.RouteCapacity +
-        BattleDraw.SolarTrackCapacity + BattleDraw.SiteEffectCapacity + FleetSimulation.FrontierRepairCapacity + 1;
+        BattleDraw.SiteEffectCapacity + FleetSimulation.FrontierRepairCapacity + 1;
+    // Stations use an exaggerated but fixed world size in Sol, measured in km per model unit.
+    private const float SolStationScale = 300;
 
     // Per-frame values every pass needs, computed once in Frame.
     private readonly record struct Scene( FleetSimulation Fleet, CommandSelection Selection, Size Viewport, float Interpolation,
@@ -30,6 +32,7 @@ internal sealed class SystemView {
     private readonly ShipInstance[] _instances;
     private readonly ShipInstance[] _habitatInstances = new ShipInstance[CelestialSystem.BodyCount * 2];
     private readonly BattleEffect[] _effects = new BattleEffect[EffectSlots];
+    private readonly SolarRoutePreview _solarRoute = new( );
     // Effects drawn as light, one scanner cone per surveyed body; they ride in _effects' slots after the solid ones.
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
 
@@ -58,6 +61,7 @@ internal sealed class SystemView {
         DrawShips( frame, scene, active, roleCounts, upload );
         DrawEffects( frame, scene, stations.Receiver );
         var hover = Hover( scene );
+        _view.BodyLabels.AsSpan( ).Clear( );
         if ( DrawHud( frame, scene, active, upload, stations.YardPixel, hover ) ) DrawDesignerPreview( frame, scene, upload );
     }
 
@@ -73,7 +77,7 @@ internal sealed class SystemView {
         float aspect = (float)viewport.Width / viewport.Height;
         float seconds = (float)Math.Clamp( frame.Elapsed.TotalSeconds, 0, .1 );
         _camera.Update( fleet, interpolation, seconds );
-        var cameraFrame = _camera.Frame( radius, aspect );
+        var cameraFrame = _camera.Frame( radius, aspect, fleet.Solar );
         float halfHeight = cameraFrame.HalfHeight;
         var viewProjection = _view.ViewProjection = cameraFrame.ViewProjection;
         _view.InverseViewProjection = cameraFrame.InverseViewProjection;
@@ -82,7 +86,7 @@ internal sealed class SystemView {
             ? SystemNavigator.Resolve( fleet, _camera.TrackedBody, _camera.ViewFocus, interpolation ) : null;
         for ( int i = 0; i < fleet.Bodies.Length; ++i )
             _view.ScreenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), cameraFrame.Origin, radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, i ) );
         return new( fleet, selection, viewport, interpolation, unit, selected, radius, cameraFrame,
             ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), fleet.VisualBody( 0, interpolation ).Center );
     }
@@ -122,6 +126,7 @@ internal sealed class SystemView {
         var interpolation = scene.Interpolation;
         var viewProjection = scene.Camera.ViewProjection;
         var stellarCenter = scene.StellarCenter;
+        float stationScale = fleet.Solar ? SolStationScale : 1;
         _view.SiteCount = 0;
         int nextStation = stationStart, habitatCount = 0;
         ShipInstance? receiverInstance = null;
@@ -134,9 +139,11 @@ internal sealed class SystemView {
         for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
             if ( !fleet.Frontier ) {
                 if ( fleet.YardAt( body ) < 0 ) continue;
-                var yard = scene.Camera.Local( fleet.SitePosition( body, PlanetFacility.Yard, interpolation ) );
-                yardPixel = CommandSelection.Project( yard, viewProjection, new( viewport.Width, viewport.Height ) );
-                AddStation( yard, 0.77f, fleet.YardAt( body ), FleetSimulation.YardDuration, new( 1.8f, 1.42f, 0.57f, 1 ) );
+                var yardPoint = fleet.SitePosition( body, PlanetFacility.Yard, interpolation );
+                var yard = scene.Camera.Local( yardPoint );
+                float yardHeight = scene.Camera.Height( yardPoint );
+                yardPixel = CommandSelection.Project( yard, viewProjection, new( viewport.Width, viewport.Height ), yardHeight );
+                AddStation( yard, 0.77f, fleet.YardAt( body ), FleetSimulation.YardDuration, new( 1.8f, 1.42f, 0.57f, 1 ), yardHeight );
                 continue;
             }
             foreach ( var facility in FleetSimulation.Facilities ) RecordSite( body, facility );
@@ -146,8 +153,10 @@ internal sealed class SystemView {
             int remaining = fleet.SiteRemaining( body, facility );
             bool yard = facility == PlanetFacility.Yard && fleet.CanOpenYard( body );
             if ( FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface || remaining < 0 && !yard ) return;
-            var position = scene.Camera.Local( fleet.SitePosition( body, facility, interpolation ) );
-            var pixel = CommandSelection.Project( position, viewProjection, new( viewport.Width, viewport.Height ) );
+            var point = fleet.SitePosition( body, facility, interpolation );
+            var position = scene.Camera.Local( point );
+            float height = scene.Camera.Height( point );
+            var pixel = CommandSelection.Project( position, viewProjection, new( viewport.Width, viewport.Height ), height );
             int duration = fleet.ConstructionDuration( facility );
             int shipRemaining = yard ? fleet.ShipRemaining( body ) : 0;
             bool producing = shipRemaining > 0;
@@ -163,12 +172,12 @@ internal sealed class SystemView {
             if ( !fleet.SiteEnRoute( body, facility ) || yard ) {
                 if ( _assets.Receiver is not null && fleet.SystemIndex == FleetSimulation.Proxima &&
                      body == FleetSimulation.Homeworld && facility == PlanetFacility.Lab )
-                    receiverInstance = Station( position, 1, remaining, duration, Vector4.One );
+                    receiverInstance = Station( position, 1, remaining, duration, Vector4.One, height );
                 else if ( facility == PlanetFacility.Soletta )
-                    _habitatInstances[habitatCount++] = Station( position, 2.72f, remaining, duration, new( 1.18f, .92f, .62f, 1 ) );
+                    _habitatInstances[habitatCount++] = Station( position, 2.72f, remaining, duration, new( 1.18f, .92f, .62f, 1 ), height );
                 else if ( facility == PlanetFacility.Habitat )
-                    _habitatInstances[habitatCount++] = Station( position, 1.18f, remaining, duration, new( 1.15f, 1.37f, 1.85f, 1 ) );
-                else AddStation( position, size, Math.Max( 0, remaining ), duration, tint );
+                    _habitatInstances[habitatCount++] = Station( position, 1.18f, remaining, duration, new( 1.15f, 1.37f, 1.85f, 1 ), height );
+                else AddStation( position, size, Math.Max( 0, remaining ), duration, tint, height );
             }
         }
         _habitatInstances.AsSpan( 0, habitatCount ).CopyTo( _instances.AsSpan( nextStation ) );
@@ -181,14 +190,22 @@ internal sealed class SystemView {
             FleetDraw.Record( frame.Commands, _assets.Ships, _assets.Receiver!, upload, 1, viewProjection, (uint)receiverStart, stellarCenter );
         return (yardPixel, receiverInstance);
 
-        void AddStation( Vector2 position, float size, int remaining, int duration, Vector4 tint ) =>
-            _instances[nextStation++] = Station( position, size, remaining, duration, tint );
+        void AddStation( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height ) =>
+            _instances[nextStation++] = Station( position, size, remaining, duration, tint, height );
 
-        static ShipInstance Station( Vector2 position, float size, int remaining, int duration, Vector4 tint ) {
+        ShipInstance Station( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height ) {
             float progress = 1 - Math.Clamp( (float)remaining / duration, 0, 1 );
             return new( position, Vector2.UnitY, remaining > 0 ? new( 0.91f, 0.68f, 0.32f, 1 ) : tint,
-                new( 0, 0, size * (0.38f + 0.62f * progress), remaining > 0 ? -1 : 0 ) );
+                new( 0, 0, size * stationScale * (0.38f + 0.62f * progress), remaining > 0 ? -1 : 0 ), new( height, 0, 0, 0 ) );
         }
+    }
+
+    // Keep distant hulls as small contacts so they do not cover the body or station they are orbiting.
+    private static float MinScale( Scene scene, float modelRadius ) {
+        if ( !scene.Fleet.Solar ) return 0;
+        float kmPerPixel = 2 * scene.Camera.HalfHeight / scene.Viewport.Height;
+        float detail = Math.Clamp( MathF.Sqrt( 40 / kmPerPixel ), .33f, 1 );
+        return SolarCatalog.Scale.MinShipPixels * detail * kmPerPixel / (2 * modelRadius);
     }
 
     // One instanced draw per hull role, with thrusters and exhaust particles for the same instances.
@@ -204,7 +221,8 @@ internal sealed class SystemView {
             for ( int role = 0; role < roleCounts.Length; ++role ) {
                 uint count = (uint)roleCounts[role];
                 if ( count == 0 ) continue;
-                FleetDraw.Record( frame.Commands, _assets.Ships, _assets.Hulls[role], upload, count, viewProjection, firstInstance, stellarCenter );
+                FleetDraw.Record( frame.Commands, _assets.Ships, _assets.Hulls[role], upload, count, viewProjection, firstInstance, stellarCenter,
+                    MinScale( scene, _assets.Hulls.Bounds( role ).Radius ) );
                 FleetDraw.RecordThrusters( frame.Commands, _assets.Thrusters, upload, count, viewProjection,
                     (float)(fleet.Tick * FleetSimulation.StepSeconds), firstInstance, _assets.Hulls.Emitters( role ) );
                 _assets.Particles.Exhaust( active.Slice( (int)firstInstance, (int)count ), _assets.Hulls.Emitters( role ), viewProjection,
@@ -231,39 +249,48 @@ internal sealed class SystemView {
             // The route starts a little outside the selection ring, which the backdrop draws at least SelectionRingPixels wide.
             float worldPerPixel = halfHeight * 2 / viewport.Height;
             float clearance = MathF.Max( SpaceDraw.SelectionRadius( fleet, scene.Selected ), worldPerPixel * SpaceDraw.SelectionRingPixels ) + worldPerPixel * 7;
-            pulseCount += BattleDraw.FillRoute( fleet, navigator, _effects.AsSpan( pulseCount ), origin, interpolation, clearance );
+            pulseCount += fleet.Solar
+                ? _solarRoute.Fill( fleet, navigator, scene.Camera, new( viewport.Width, viewport.Height ), interpolation, _effects.AsSpan( pulseCount ) )
+                : BattleDraw.FillRoute( fleet, navigator, _effects.AsSpan( pulseCount ), origin, interpolation, clearance );
         }
         if ( fleet.Frontier ) {
             float workTime = (fleet.Tick - 1 + interpolation) * (float)FleetSimulation.StepSeconds;
             for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
                 foreach ( var facility in FleetSimulation.Facilities )
                     if ( fleet.SiteWorker( body, facility ) is { } worker && !fleet.SiteEnRoute( body, facility ) )
-                        WorkBeam( fleet.VisualCenter( worker, interpolation ) - origin, fleet.SitePosition( body, facility, interpolation ) - origin );
+                        WorkBeam( fleet.VisualCenter( worker, interpolation ), fleet.SitePosition( body, facility, interpolation ) );
                 if ( fleet.ShipRemaining( body ) > 0 ) {
-                    var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation ) - origin;
+                    var yard = fleet.SitePosition( body, PlanetFacility.Yard, interpolation );
                     var (sine, cosine) = MathF.SinCos( workTime * 2 );
                     WorkBeam( yard, yard + new Vector2( cosine, sine ) * 3 );
                 }
                 if ( fleet.Planet( body ) is { SurveyUnit: { } scout } status && fleet.SurveyWorking( body ) ) {
                     // The scanner's cone of light falls on the swath under the ship, and the footprint paints what is mapped.
-                    var from = fleet.VisualCenter( scout, interpolation ) - origin;
+                    var scanner = fleet.VisualCenter( scout, interpolation );
+                    var from = scanner - origin;
                     var target = fleet.VisualBody( body, interpolation );
                     var center = target.Center - origin;
-                    var outward = from - center;
-                    outward = outward.LengthSquared( ) < 1e-6f ? Vector2.UnitX : Vector2.Normalize( outward );
-                    _glows[glowCount++] = BattleDraw.ScannerCone( from, center + outward * (target.Radius * 0.55f), target.Radius * 0.42f, workTime, 1 );
+                    float bodyHeight = scene.Camera.Height( target.Center );
+                    var radial = WorldPoint.Delta( scanner, target.Center );
+                    float distance = radial.Length( );
+                    var outward = distance > 1e-3f ? radial / distance : Vector3.UnitX;
+                    var swath = target.Center + outward * target.Radius;
+                    float width = Math.Clamp( (distance - target.Radius) * 0.45f, target.Radius * 0.025f, target.Radius * 0.18f );
+                    _glows[glowCount++] = BattleDraw.ScannerCone( from, swath - origin, width, workTime, 1,
+                        scene.Camera.Height( scanner ), scene.Camera.Height( swath ) );
                     _effects[pulseCount++] = BattleDraw.SurveyFootprint( center, target.Radius, MathF.Atan2( outward.Y, outward.X ),
-                        status.SurveyOrbits, status.SurveyProgress, workTime );
+                        status.SurveyOrbits, status.SurveyProgress, workTime, bodyHeight );
                 }
             }
 
-            void WorkBeam( Vector2 from, Vector2 to ) =>
-                _effects[pulseCount++] = new( new( from.X, from.Y, to.X, to.Y ), new( workTime, 0, 6, 0 ) );
+            void WorkBeam( WorldPoint from, WorldPoint to ) =>
+                _effects[pulseCount++] = BattleEffect.Between( from, to, origin, new( workTime, 0, 6, 0 ) );
         }
         if ( fleet.ReceiverOnline && receiverInstance is { } transmitter )
-            _effects[pulseCount++] = BattleDraw.ReceiverSignal( transmitter.Center, fleet.Tick, interpolation );
+            _effects[pulseCount++] = BattleDraw.ReceiverSignal( transmitter.Center, fleet.Tick, interpolation, transmitter.Place.X );
         if ( fleet.Frontier ) pulseCount += BattleDraw.FillRepairs( fleet, _effects.AsSpan( pulseCount ), origin, interpolation );
-        pulseCount += BattleDraw.FillSolarTracks( fleet, _effects.AsSpan( pulseCount ), origin, interpolation );
+        if ( fleet.Solar ) _assets.OrbitTracks.Draw( frame.Commands, _assets.Effects, fleet, scene.Camera, viewport.Width,
+            viewport.Height, interpolation, frame.FrameSlotIndex );
         if ( pulseCount + glowCount != 0 ) {
             // Solid effects first, then the glows after them in the same upload, drawn as light over everything solid.
             _glows.AsSpan( 0, glowCount ).CopyTo( _effects.AsSpan( pulseCount ) );
@@ -334,10 +361,10 @@ internal sealed class SystemView {
         var hudFrame = new FlightHudFrame {
             Fleet = fleet, Width = viewport.Width, Height = viewport.Height,
             Selected = selected, SelectionCount = selection.Count, SelectedShips = selection.Ships, SurveyUnit = unit, Planet = _player.Planet,
-            Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ),
+            Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ), BodyLabels = _view.BodyLabels,
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.Solar ? kuiperLabels : default, Drag = drag,
-            DepthPerPixel = 2 * halfHeight / viewport.Height / (2 * cameraFrame.EyeDistance + 3.17f * radius - 0.1f), Interpolation = interpolation,
+            DepthPerPixel = 2 * halfHeight / viewport.Height / (cameraFrame.Far - (fleet.Solar ? 0 : 0.1f)), Interpolation = interpolation,
             View = ViewAxes.Of( cameraFrame.View ),
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick,
             HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,
