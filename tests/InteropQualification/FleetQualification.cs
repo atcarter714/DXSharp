@@ -679,7 +679,9 @@ internal static class FleetQualification {
         // Corvettes fly out to Jupiter's mine and back to the yard, and at true scale each way can take four years with
         // the wait for its launch window.
         int trip = 4 * 365 * Pacing.TicksPerDay;
-        int combatLimit = fleet.Tick + 10000 + 2 * trip;
+        // On top of the two trips, about 167 days for the fights themselves (the 10,000 ticks this allowed when a tick was
+        // 24 calendar minutes).
+        int combatLimit = fleet.Tick + Pacing.Ticks( 167 ) + 2 * trip;
         while ( !fleet.Won && fleet.Tick < combatLimit ) {
             if ( fleet.ShipOrderBlock( home, HullBlueprint.Corvette ) is null )
                 Require( fleet.QueueShip( home, HullBlueprint.Corvette ), "the yard can reinforce the defense" );
@@ -954,11 +956,15 @@ internal static class FleetQualification {
             var log = new FlightLog( fleet, scout );
             Require( fleet.Orbit( scout, jupiter ), "the scout plots a transfer to Jupiter" );
             int ordered = fleet.Tick, burn = -1;
-            double alignment = double.NaN;
+            double alignment = double.NaN, middle = double.NaN;
             // The departure is the part under test: fly until the scout has left Earth's sphere and is cruising.
             for ( int i = 0; i < 2 * 365 * Pacing.TicksPerDay && fleet.SolPhase( 0 ) is not (PilotPhase.Cruising or PilotPhase.Capturing or PilotPhase.Arrived or PilotPhase.Stranded); ++i ) {
                 log.Fly( 1 );
-                if ( burn < 0 && !double.IsNaN( fleet.SolBurnAlignment( 0 ) ) ) {
+                // A burn is planned on the velocity's line at its midpoint, and a long one lights half its length earlier,
+                // while the ship is still a way back round its orbit, so its line is read at the midpoint. (With ticks of
+                // a minute, the first burning tick can come half an hour before it.)
+                if ( !double.IsNaN( fleet.SolPlannedBurn( 0 ) ) ) middle = fleet.SolPlannedBurn( 0 );
+                if ( burn < 0 && !double.IsNaN( fleet.SolBurnAlignment( 0 ) ) && !(fleet.SolNow < middle) ) {
                     burn = fleet.Tick - ordered;
                     alignment = fleet.SolBurnAlignment( 0 );
                 }
@@ -1100,7 +1106,7 @@ internal static class FleetQualification {
             fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "reassigning a constructor refunds unfinished orbital construction" );
         // The Moon sits sixty Earth radii out, so the constructor's trip sets how long to wait.
         AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site",
-            fleet.RouteTicks( miner ) + 120 );
+            fleet.RouteTicks( miner ) + Pacing.Ticks( 2 ) );
         var site = fleet.SitePosition( moon, PlanetFacility.Skimmer, 1 );
         // At true scale the site and its builder share an orbit about the Moon: the same height, a few thousand kilometres
         // apart on a body that orbits Earth 384,000 km out.
@@ -1444,12 +1450,14 @@ internal static class FleetQualification {
         var previous = new List<(WorldPoint At, float Along)>( );
         float sharpest = 0, slip = 0, longest = 0, wander = 0;
         int frames = 0, pairs = 0, ends = 0;
-        for ( int tick = 0; fleet.RouteTicks( unit ) > 1 && tick < 200_000; ++tick ) {
+        // Pairs of frames every three and a half days, for up to nine years.
+        int every = Pacing.Ticks( 3.5 );
+        for ( int tick = 0; fleet.RouteTicks( unit ) > 1 && tick < Pacing.Ticks( 9 * 365 ); ++tick ) {
             bool coasting = fleet.RoutePhase( unit ) == NavigationPhase.Coast && fleet.SolPhase( ship ) == PilotPhase.Cruising;
             double fuel = fleet.SolDeltaV( ship );
             int body = fleet.SolBody( ship );
             double planned = fleet.SolPlannedBurn( ship );
-            if ( tick % 211 < 2 ) {
+            if ( tick % every < 2 ) {
                 int count = fleet.SampleRoute( unit, points, out var destination, out float along, 1 );
                 if ( count >= 3 ) {
                     ++frames;
@@ -1462,7 +1470,7 @@ internal static class FleetQualification {
                     for ( int i = 1; i < count; ++i ) {
                         if ( i > 1 ) along += WorldPoint.Distance( points[i - 1], points[i] );
                         current.Add( (points[i], along) );
-                        if ( tick % 211 == 1 && previous.Count > 0 ) {
+                        if ( tick % every == 1 && previous.Count > 0 ) {
                             var match = previous.MinBy( p => WorldPoint.Distance( p.At, points[i] ) );
                             wander = MathF.Max( wander, WorldPoint.Distance( match.At, points[i] ) );
                             slip = MathF.Max( slip, MathF.Abs( match.Along - along ) / length );
@@ -1477,7 +1485,7 @@ internal static class FleetQualification {
                         }
                         bool Interplanetary( WorldPoint at ) => fleet.SolPlanetSpace( at ) == 0 && WorldPoint.Distance( at, destination ) > sphere;
                     }
-                    if ( tick % 211 == 1 && previous.Count > 0 ) ++pairs;
+                    if ( tick % every == 1 && previous.Count > 0 ) ++pairs;
                     previous = coasting ? current : [];
                 }
             }
@@ -1763,7 +1771,7 @@ internal static class FleetQualification {
         int flier = Enumerable.Range( 0, crossing.Count ).First( ship => crossing.Alive( ship ) && crossing.SquadronOf( ship ) == mover );
         var drawn = new WorldPoint[FleetSimulation.RouteResolution + 1];
         float closest = float.PositiveInfinity;
-        for ( int tick = 0; tick < 60_000 && crossing.SolPhase( flier ) != PilotPhase.Arrived; ++tick ) {
+        for ( int tick = 0; tick < Pacing.Ticks( 1000 ) && crossing.SolPhase( flier ) != PilotPhase.Arrived; ++tick ) {
             closest = MathF.Min( closest, WorldPoint.Distance( crossing.Center( mover ), default ) );
             if ( tick % 100 == 0 ) {
                 int count = crossing.SampleRoute( new FleetSelection( mover ), drawn, out _, out _ );
@@ -2285,7 +2293,10 @@ internal static class FleetQualification {
             Enumerable.Range( 0, fleet.SquadCount ).Where( i => !fleet.IsPlayerSquad( i ) && fleet.ShipCount( i ) > 0 );
     }
 
-    private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 900 ) {
+    // limit is in ticks. By default it is fifteen days of campaign time in Sol (the 900 ticks it was when a tick was 24
+    // calendar minutes) and 900 ticks on a board, whose tactical timings are not calendar time.
+    private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 0 ) {
+        if ( limit <= 0 ) limit = fleet.Solar ? Pacing.Ticks( 15 ) : 900;
         for ( int i = 0; i < limit && !condition( ); ++i ) fleet.Step( );
         Require( condition( ), name );
     }
