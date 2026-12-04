@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Campaign pacing. At 1x speed one game day passes each real second, so 'days' below are also real seconds at 1x. Skirmish and sandbox scenarios keep their tactical timings and ignore this table. A content pack can override any row by id.",
+  "about": "Campaign pacing. At 1x one game hour passes each real second, so a game day takes 24 real seconds. Skirmish and sandbox scenarios keep their tactical timings and ignore this table. A content pack can override any row by id.",
   "pacing": [
     { "id": "proxima-crossing", "days": 730, "note": "Sol to Proxima with the pulsed fusion drive, before propulsion research. The first crossing and every later trip scale from this reference." },
     { "id": "crossing-overhead", "days": 150, "note": "Fixed spin-up, departure and braking time of any interstellar trip; the rest scales with chart distance." },

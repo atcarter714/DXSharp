@@ -41,6 +41,7 @@ internal sealed class SystemCamera {
     // Body the camera follows, or -1.
     internal int TrackedBody { get; private set; } = -1;
     internal FleetSelection? TrackedUnit { get; private set; }
+    private bool _inspectUnit;
     internal bool Tracking => TrackedBody >= 0 || TrackedUnit is not null;
 
     // The body a followed unit's view is held on while its orbit fits on screen, or -1 while the view follows the unit.
@@ -69,12 +70,14 @@ internal sealed class SystemCamera {
         ViewYaw = Yaw;
         TrackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
         TrackedUnit = null;
+        _inspectUnit = false;
         ViewLift = 0;
     }
 
     internal void TrackBody( FleetSimulation fleet, int body, float interpolation ) {
         TrackedBody = body;
         TrackedUnit = null;
+        _inspectUnit = false;
         Focus = fleet.VisualBody( body, interpolation ).Center;
     }
 
@@ -86,16 +89,22 @@ internal sealed class SystemCamera {
 
     // Follow a ship or a fleet, closing in if the view is wide. A unit parked in orbit is framed with the body it
     // circles, wide enough that its whole orbit is in view, so the camera can hold the body steady.
-    internal void TrackUnit( FleetSimulation fleet, FleetSelection unit, float interpolation ) {
+    internal void TrackUnit( FleetSimulation fleet, FleetSelection unit, float interpolation, bool inspect = false ) {
         TrackedBody = -1;
         TrackedUnit = unit;
+        _inspectUnit = inspect && fleet.Solar;
         FollowAnchor = -1;
         Focus = UnitPosition( fleet, unit, interpolation );
-        int parked = ParkedBody( fleet, unit );
-        float framed = parked >= 0
+        int parked = FollowBody( fleet, unit );
+        float framed = _inspectUnit ? 25 / fleet.BoardRadius : parked >= 0
             ? WorldPoint.Distance( Focus, fleet.VisualBody( parked, interpolation ).Center ) * 1.7f / fleet.BoardRadius
             : MathF.Min( Zoom, .15f );
         Zoom = Math.Clamp( framed, ClosestZoom( fleet ), OverviewZoom( fleet ) );
+        if ( _inspectUnit ) {
+            ViewFocus = Focus;
+            ViewZoom = Zoom;
+            ViewLift = 0;
+        }
     }
 
     // Stop following and look at a point, kept inside the navigable area.
@@ -135,18 +144,11 @@ internal sealed class SystemCamera {
         if ( TrackedUnit is { } followed ) {
             bool present = followed.IsShip ? fleet.Alive( followed.Ship ) : followed.Squad < fleet.SquadCount && fleet.ShipCount( followed.Squad ) > 0;
             if ( present ) {
-                // A unit parked in orbit can lap a small moon many times a second at high game speed, so while its
-                // whole orbit fits in the view the camera holds the body it circles and lets the unit move around it.
-                // Zoomed in past that, or in flight, it follows the unit. The margin keeps it from flickering between.
-                var position = UnitPosition( fleet, followed, interpolation );
-                int parked = ParkedBody( fleet, followed );
-                float orbit = parked >= 0 ? WorldPoint.Distance( position, fleet.VisualBody( parked, interpolation ).Center ) : 0;
-                // Zoom * radius is the half extent of the view's shorter side.
-                float fits = radius * Zoom * (FollowAnchor == parked ? .92f : .72f);
-                int anchor = parked >= 0 && orbit < fits ? parked : -1;
-                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : position;
+                // Hold on the host through local orbits at any zoom. Follow the ship during the transfer itself.
+                int anchor = _inspectUnit ? -1 : FollowBody( fleet, followed );
+                var center = anchor >= 0 ? fleet.VisualBody( anchor, interpolation ).Center : UnitPosition( fleet, followed, interpolation );
                 // Carry the view with the target, but glide when the anchor switches between the unit and its body.
-                if ( anchor == FollowAnchor ) ViewFocus += center - Focus;
+                if ( anchor == FollowAnchor ) CarryFocus( center );
                 FollowAnchor = anchor;
                 Focus = center;
             }
@@ -154,7 +156,7 @@ internal sealed class SystemCamera {
         }
         if ( TrackedBody >= 0 ) {
             var center = fleet.VisualBody( TrackedBody, interpolation ).Center;
-            ViewFocus += center - Focus;
+            CarryFocus( center );
             Focus = center;
         }
         // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
@@ -166,6 +168,9 @@ internal sealed class SystemCamera {
         ViewTilt = float.Lerp( ViewTilt, Tilt, blend );
         ViewYaw += MathF.IEEERemainder( Yaw - ViewYaw, MathF.Tau ) * blend;
     }
+
+    private void CarryFocus( WorldPoint center ) =>
+        ViewFocus = ViewFocus.Offset( center.X - Focus.X, center.Y - Focus.Y, center.Z - Focus.Z );
 
     // The orthographic view of the board plane for a viewport aspect ratio (width over height). A board keeps its whole
     // plane inside the depth range. Sol at true scale (trueScale) is too deep for that: a depth range a few AU deep
@@ -198,6 +203,9 @@ internal sealed class SystemCamera {
 
     internal static WorldPoint UnitPosition( FleetSimulation fleet, FleetSelection unit, float interpolation ) =>
         unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
+
+    private static int FollowBody( FleetSimulation fleet, FleetSelection unit ) =>
+        fleet.Solar ? fleet.SolFollowBody( unit ) : ParkedBody( fleet, unit );
 
     // The body a unit sits parked around, or -1 while it flies or outside the campaign.
     internal static int ParkedBody( FleetSimulation fleet, FleetSelection unit ) {

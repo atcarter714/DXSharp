@@ -359,18 +359,18 @@ internal static class SpaceDraw {
             sky = lerp(sky, SiteTint.rgb, saturate(ring*(segment*0.45 + progress*0.60) + crossMark*pulse)*SiteTint.w*planeVisible);
             sky += SiteTint.rgb * (1 - saturate(distanceToSite/max(Site.z,0.001))) * (0.085*SiteTint.w*planeVisible);
 
-            float2 selectionDelta = world - Selected.xy;
-            float selectionRadius = max(Selected.z, Viewport.w*11);
-            float selectionRing = Line(length(selectionDelta)-selectionRadius, Viewport.w*0.65);
+            float2 selectionDelta = pixel - Selected.xy;
+            float selectionRadius = max(Selected.z, 11);
+            float selectionRing = 1 - smoothstep(0.55,1.65,abs(length(selectionDelta)-selectionRadius));
             float bracket = step(0.7, max(abs(normalize(selectionDelta + 0.0001).x),abs(normalize(selectionDelta + 0.0001).y)));
-            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w*planeVisible);
+            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w);
             float2 orderVector = Order.xy - Selected.xy;
             float orderT = dot(selectionDelta,orderVector) / max(dot(orderVector,orderVector),0.0001);
-            float commandDash = step(0.35,frac(orderT*length(orderVector)/(Viewport.w*12)));
-            float route = Line(length(selectionDelta - orderVector*saturate(orderT)), Viewport.w*0.68) *
+            float commandDash = step(0.35,frac(orderT*length(orderVector)/12));
+            float route = (1 - smoothstep(0.6,1.6,length(selectionDelta - orderVector*saturate(orderT)))) *
                          step(0,orderT)*step(orderT,1)*commandDash;
-            float2 destinationOffset = abs(world-Order.xy);
-            float destination = Line(destinationOffset.x+destinationOffset.y-Viewport.w*9, Viewport.w*0.95);
+            float2 destinationOffset = abs(pixel-Order.xy);
+            float destination = 1 - smoothstep(0.8,1.8,abs(destinationOffset.x+destinationOffset.y-9));
             float3 orderTint = Order.w == 4 ? float3(1,0.48,0.21) : Order.w == 3 ? float3(0.62,1,0.63) : float3(0.30,0.87,0.96);
             sky = lerp(sky,orderTint,saturate((route*0.73*step(Order.z,1.0)+destination)*min(1,Order.z))*planeVisible);
             return float4(saturate(sky),1);
@@ -411,9 +411,11 @@ internal static class SpaceDraw {
         float seconds = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
         var bodies = fleet.Bodies;
         float worldPerPixel = halfHeight * 2 / height;
-        var center = fleet.VisualCenter( selected, interpolation ) - origin;
+        var dimensions = new Vector2( width, height );
+        var center = CommandSelection.Project( fleet.VisualCenter( selected, interpolation ), origin, viewProjection, dimensions );
         var plan = fleet.Plan( selected );
-        var target = (plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination) - origin;
+        var target = CommandSelection.Project( plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination,
+            origin, viewProjection, dimensions );
         int side = fleet.Capturing >= 0 ? fleet.Capturing : fleet.Owner;
         var tint = side switch { 0 => Cyan, 1 => Amber, _ => Neutral };
         float progress = fleet.CaptureTicks > 0 ? (float)fleet.CaptureTicks / FleetSimulation.CaptureDuration : fleet.Owner >= 0 ? 1 : 0;
@@ -427,7 +429,7 @@ internal static class SpaceDraw {
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, i ) );
             // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
             var direction = WorldPoint.Delta( star, pose.Center );
             projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z + direction.Z * towardEye.Y) / worldPerPixel;
@@ -442,7 +444,7 @@ internal static class SpaceDraw {
         var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
         values[10] = new( earth.X, earth.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
         if ( fleet.Solar ) {
-            // Sol draws every orbit as a track, tilted as it really is (BattleDraw.FillSolarTracks), so the backdrop's flat
+            // Sol draws tilted orbit tracks in ComputeOrbitTracks, so the backdrop's flat
             // rings stand down: a ring of negative size is never within a line's width of any point.
             float none = -100 * worldPerPixel;
             values[9].Z = values[9].W = values[10].Z = none;
@@ -451,7 +453,7 @@ internal static class SpaceDraw {
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
             var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, CelestialSystem.OuterBelt ) );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
         }
@@ -459,7 +461,7 @@ internal static class SpaceDraw {
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
         // under 2^24, so the float carries it exactly.
         if ( fleet.Frontier && !fleet.Solar ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
-        values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ), showSelection ? 1 : 0 );
+        values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ) / worldPerPixel, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
         values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );

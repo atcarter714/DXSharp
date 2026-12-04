@@ -169,9 +169,9 @@ internal sealed partial class FleetSimulation {
     // space too; it is how far along the leg the first segment would have to start for the second to start where it
     // always does. Returns the number of points, the ship's own position first, or 0 when there is no route.
     internal int SampleRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, out float along,
-        float interpolation = 1 ) {
+        float interpolation = 1, Span<double> times = default ) {
         along = 0;
-        if ( Solar ) return SolDrawnRoute( unit, points[..Math.Min( points.Length, SolRoutePoints )], out destination, out along, interpolation );
+        if ( Solar ) return SolDrawnRoute( unit, points[..Math.Min( points.Length, SolRoutePoints )], times, out destination, out along, interpolation );
         var order = EffectiveOrder( unit );
         var leg = order.Transfer;
         destination = leg.To;
@@ -274,7 +274,10 @@ internal sealed partial class FleetSimulation {
 
     private Order PlotTransfer( FleetSelection unit, int host, bool survey, WorldPoint? waypoint = null, Vector2? fixedBerth = null,
         int? departureTick = null, WorldPoint? departurePosition = null, Vector2? departureVelocity = null ) {
-        if ( Solar ) return SolOrder( unit, host, survey, waypoint );
+        if ( Solar ) {
+            float parking = fixedBerth?.X ?? (survey && host == 3 ? (float)SolSystem.Radius[host] + 350 : 0);
+            return SolOrder( unit, host, survey, waypoint, parking );
+        }
         int start = departureTick ?? Tick;
         var from = departurePosition ?? Center( unit );
         var previous = EffectiveOrder( unit );

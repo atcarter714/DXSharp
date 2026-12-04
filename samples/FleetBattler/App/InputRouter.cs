@@ -115,6 +115,11 @@ internal sealed class InputRouter {
                 break;
             case Keys.F2 when e.Control && e.Shift: _names.RenameFaction( _window ); break;
             case Keys.F2 when !_player.Galaxy && _player.Fleet.Frontier && !_player.Fleet.ChartOnly: _names.Rename( _window, e.Control ); break;
+            case Keys.F when !_player.Galaxy && e.Shift && _player.Fleet.Solar:
+                int inspectShip = _player.Selection.Primary;
+                if ( inspectShip >= 0 && _player.Fleet.Alive( inspectShip ) )
+                    _camera.TrackUnit( _player.Fleet, new( _player.Fleet.SquadronOf( inspectShip ), inspectShip ), _view.Interpolation, inspect: true );
+                break;
             case Keys.F when !_player.Galaxy:
                 if ( _player.Planet >= 0 ) _camera.FocusBody( _player.Fleet, _player.Planet, _view.Interpolation );
                 else if ( _player.Selection.SurveyUnit( _player.Fleet ) is { } focusUnit ) _camera.TrackUnit( _player.Fleet, focusUnit, _view.Interpolation );

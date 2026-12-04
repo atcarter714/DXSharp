@@ -16,6 +16,11 @@ internal readonly struct GameSpan( int ticks, float speed, bool calendar ) : ISp
             return compact ? destination.TryWrite( culture, $"{seconds}S", out written ) : destination.TryWrite( culture, $"{seconds} SEC", out written );
         }
         double days = Pacing.DaysOf( Math.Max( 0, ticks ) );
+        if ( days < 1 ) {
+            int hours = Math.Max( 1, (int)Math.Ceiling( days * 24 ) );
+            return compact ? destination.TryWrite( culture, $"{hours}H", out written )
+                : destination.TryWrite( culture, $"{hours} {(hours == 1 ? "HOUR" : "HOURS")}", out written );
+        }
         if ( days < 60 ) {
             int whole = Math.Max( 1, (int)Math.Ceiling( days ) );
             return compact ? destination.TryWrite( culture, $"{whole}D", out written )
@@ -54,7 +59,8 @@ internal sealed partial class FleetHud {
         var date = StarDate( tick );
         Span<char> text = stackalloc char[24];
         int hour = (tick / 60) % 24;
-        text.TryWrite( $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2} {hour:D2}:00", out int length );
+        int minute = tick % 60;
+        text.TryWrite( $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2} {hour:D2}:{minute:D2}", out int length );
         _canvas.FitText( text[..length], x + 39, 20, 140, 1.1f, White );
         _canvas.Rect( x + 3, 19, 29, 28, Active );
         Icon( paused ? HudIcon.Play : HudIcon.Pause, x + 10, 26, 14, paused ? EnergyTint : SpaceDraw.Cyan );

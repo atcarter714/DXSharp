@@ -187,7 +187,34 @@ internal sealed class WindowQualification {
                 _player.Planet = 0;
                 _camera.LookAt( _player.Fleet, _player.Fleet.Bodies[0].Center );
                 _camera.Zoom = .28f;
+                _camera.Update( _player.Fleet, _view.Interpolation, 4 );
                 _player.Paused = true;
+            }
+            if ( result.Frames == 15 ) {
+                var sunLabel = _view.BodyLabels[0];
+                var labelCenter = new Point( (int)(sunLabel.X + sunLabel.Z / 2), (int)(sunLabel.Y + sunLabel.W / 2) );
+                if ( sunLabel.Z <= 0 || _view.PickBody( _player.Fleet, labelCenter ) != 0 )
+                    throw new InvalidOperationException( "The Sun's visible map label must be pickable." );
+                var pick = new FrameView( 0 );
+                int mars = SolarCatalog.Find( "mars" ), deimos = SolarCatalog.Find( "deimos" );
+                pick.ScreenBodies[mars] = new( 400, 400, 3, .5f );
+                pick.ScreenBodies[deimos] = new( 403, 400, 2, .5f );
+                if ( pick.PickBody( _player.Fleet, new Point( 403, 400 ) ) != mars )
+                    throw new InvalidOperationException( "A hidden moon overlapping Mars must not intercept a Mars order." );
+                var scout = new FleetSelection( _player.Fleet.FirstPlayerSquad( ) );
+                _player.Selection.Squadron( _player.Fleet, scout.Squad, SelectionMode.Replace );
+                _player.Planet = -1;
+                int destination = _player.Fleet.SolHost( _player.Fleet.Center( scout ) ) == FleetSimulation.Homeworld
+                    ? 3 : FleetSimulation.Homeworld;
+                if ( !_player.Fleet.Orbit( scout, destination ) || _player.Fleet.RouteTicks( scout ) == 0 )
+                    throw new InvalidOperationException( "The ship inspection frame needs an active flight preview." );
+                _camera.TrackUnit( _player.Fleet, scout, _view.Interpolation, inspect: true );
+            }
+            if ( result.Frames == 16 ) {
+                var scout = new FleetSelection( _player.Fleet.FirstPlayerSquad( ) );
+                var center = SystemCamera.UnitPosition( _player.Fleet, scout, _view.Interpolation );
+                if ( WorldPoint.Distance( _view.Origin, center ) > .05f )
+                    throw new InvalidOperationException( "The ship inspection frame must center on the hull in three dimensions." );
             }
         }
     }

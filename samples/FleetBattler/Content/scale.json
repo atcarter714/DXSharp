@@ -9,10 +9,10 @@
     { "id": "travel-sqrt-beyond", "au": 1, "note": "Trips longer than this grow with the square root of distance, like a drive that burns longer on longer trips. Neptune is about three times as far as Jupiter in travel time, not six." },
     { "id": "unpowered-reach", "au": 8, "note": "How far from the Sun player hulls reach before the drive upgrade, multiplied by each hull's range. Jupiter is in reach; Saturn and beyond need the drive." },
     { "id": "system-edge", "au": 52, "note": "Radius of the navigable solar chart, just past Pluto's aphelion and the outer Kuiper belt." },
-    { "id": "closest-zoom", "boardRadii": 2e-05, "note": "Closest camera zoom as half the view height in board radii (AU): 0.00002 is about 3,000 km, close enough to see a ship parked in low orbit beside its planet." },
+    { "id": "closest-zoom", "boardRadii": 5e-08, "note": "Closest camera zoom as half the view height in AU, about 7.5 km." },
     { "id": "ship-size", "factor": 1, "note": "Drawn size of every hull in Sol, against hulls.json scale. Hulls are tiny at true scale, so min-ship-pixels keeps them visible; this only matters when zoomed right in." },
     { "id": "parking-speed", "kms": 6, "note": "Ships park where a circular orbit is no faster than this, or just above the surface when that is slower. Earth, Mars and the Moon keep low orbits, while Jupiter's well is so deep that a low orbit costs more to capture into than a scout carries, so ships stand off in high orbit there, as real orbiters do. Lower values park higher and make giant planets cheaper to reach." },
-    { "id": "min-body-pixels", "pixels": 2.5, "note": "Smallest on-screen radius of a body, so planets stay visible as points when the whole system is in view." },
-    { "id": "min-ship-pixels", "pixels": 8, "note": "Smallest on-screen size of a ship or station in Sol, across its hull, so fleets stay visible when the view takes in a planet's whole moon system or more." }
+    { "id": "min-body-pixels", "pixels": 2.5, "note": "Base minimum on-screen radius. Stars, giant planets and terrestrial planets use progressively larger map discs than small bodies." },
+    { "id": "min-ship-pixels", "pixels": 8, "note": "Minimum ship size at local zoom in Sol. System-wide contacts are smaller. Station meshes have a fixed world size and project with camera zoom." }
   ]
 }

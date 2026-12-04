@@ -31,7 +31,7 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
         }
         var scale = new SolarScale( Value( "earth-orbit", "boardRadii", .5f, 400 ), Value( "distance-exponent", "factor", .2f, 1 ),
             Value( "body-size", "factor", .1f, 10 ), Value( "moon-distance", "factor", .1f, 10 ), Value( "travel-sqrt-beyond", "au", .05f, 100 ),
-            Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", 1e-6f, 1 ),
+            Value( "unpowered-reach", "au", .1f, 100 ), Value( "system-edge", "au", 5, 200 ), Value( "closest-zoom", "boardRadii", 1e-8f, 1 ),
             Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ), Value( "parking-speed", "kms", 1, 20 ),
             Value( "min-ship-pixels", "pixels", 0, 32 ) );
         if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );

@@ -31,8 +31,12 @@ internal sealed record PacingTable(
         int crossing = Ticks( "proxima-crossing" ), overhead = Ticks( "crossing-overhead" );
         if ( raidMax < raidMin ) throw new InvalidDataException( "pacing.json raid-delay-max must not be below raid-delay-min." );
         if ( overhead >= crossing ) throw new InvalidDataException( "pacing.json crossing-overhead must be shorter than proxima-crossing." );
+        // These three factors were authored against base durations at 60 campaign ticks per day.
+        const int catalogTicksPerDay = 60;
+        const int durationMultiplier = Pacing.TicksPerDay / catalogTicksPerDay;
         return new( crossing, overhead, Scale( "pre-fusion", 10 ), transit.ToArray( ), Scale( "in-system-transfer", 100 ),
-            Ticks( "survey" ), Scale( "structure-scale", 1000 ), structures, Scale( "hull-scale", 1000 ), Scale( "research-scale", 1000 ),
+            Ticks( "survey" ), Scale( "structure-scale", 1000 ) * durationMultiplier, structures,
+            Scale( "hull-scale", 1000 ) * durationMultiplier, Scale( "research-scale", 1000 ) * durationMultiplier,
             Ticks( "economy-cycle" ), Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
             Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ),
             Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ) );
@@ -55,9 +59,9 @@ internal sealed record PacingTable(
 }
 
 internal static class Pacing {
-    // A campaign tick spans 24 calendar minutes, so one game day passes each real second at 1x.
-    internal const int TicksPerDay = 60;
-    internal const int CalendarMinutesPerTick = SolarCatalog.TicksPerDay / TicksPerDay;
+    // At 60 simulation ticks per real second, one calendar minute per tick gives one game hour per second at 1x.
+    internal const int CalendarMinutesPerTick = 1;
+    internal const int TicksPerDay = SolarCatalog.TicksPerDay / CalendarMinutesPerTick;
 
     private static PacingTable? _table;
     internal static PacingTable Table => _table ??= Load( );

@@ -24,10 +24,6 @@ internal static class BattleDraw {
     internal static BattleEffect ScannerCone( Vector2 ship, Vector2 swath, float halfWidth, float time, float strength,
         float shipHeight = 0, float swathHeight = 0 ) =>
         new( new( ship.X, ship.Y, swath.X, swath.Y ), new( time, halfWidth, 12, strength ), new( shipHeight, swathHeight, 0, 0 ) );
-    private const int OrbitSegments = 72;
-    // One track for every body that orbits something, and the main belt's and the Kuiper belt's edges.
-    internal const int SolarTrackCapacity = (CelestialSystem.BodyCount - 1 + 4) * OrbitSegments;
-
     internal static BattleEffect ReceiverSignal( Vector2 position, int tick, float interpolation, float height = 0 ) {
         const int period = 150;
         float phase = (tick % period + interpolation) / period;
@@ -49,8 +45,9 @@ internal static class BattleDraw {
             float2 uv = corners[id];
             float2 screenScale = float2(Viewport.x,Viewport.y)*0.5;
             // lift carries each end's height above the frame's origin, which is zero on a board that plays in the plane.
-            float4 start = mul(float4(input.segment.x,0.36+input.lift.x,input.segment.y,1),ViewProjection);
-            float4 end = mul(float4(input.segment.z,0.36+input.lift.y,input.segment.w,1),ViewProjection);
+            float overlayLift = input.style.z == 2 || input.style.z == 4 || input.style.z == 5 || input.style.z == 8 ? 0 : 0.36;
+            float4 start = mul(float4(input.segment.x,overlayLift+input.lift.x,input.segment.y,1),ViewProjection);
+            float4 end = mul(float4(input.segment.z,overlayLift+input.lift.y,input.segment.w,1),ViewProjection);
             float2 delta = (end.xy/end.w-start.xy/start.w)*screenScale;
             float2 right = float2(-delta.y,delta.x) / max(0.01,length(delta));
             float2 pos = lerp(start.xy/start.w,end.xy/end.w,uv.x) + right*uv.y*Viewport.z*2.4/screenScale;
@@ -159,13 +156,8 @@ internal static class BattleDraw {
                 return float4(0.11,0.16,0.23,1);
             }
             if (input.style.z == 2) {
-                // Route: gold dashes, so it stands apart from the cyan ships and selection ring. style.x is how far
-                // along the route the segment starts and style.y its length, both in world units; Viewport.w turns
-                // them into pixels, so the dashes keep the same size on screen at every zoom.
-                float pixels = (input.style.x + input.uv.x*input.style.y) * Viewport.w / Viewport.z;
-                clip(0.46-abs(input.uv.y));
-                clip(0.55-frac(pixels/11));
-                return float4(1,0.80,0.30,1);
+                clip(0.38-abs(input.uv.y));
+                return float4(0.79,0.63,0.32,1);
             }
             if (input.style.z == 4) {
                 clip(0.14-abs(abs(input.uv.x)+abs(input.uv.y)-0.86));
@@ -263,61 +255,6 @@ internal static class BattleDraw {
             new( "TEXCOORD", VertexFormat.Float4, 48, 5, 1, 1 )
         ], depthEnabled: true );
 
-    // Sol's orbits as the ephemeris has them: each body's true ellipse about its parent, at its real size and tilted as it
-    // really is, in km from the parent. Then the main belt's and the Kuiper belt's edges, as rings in the ecliptic about
-    // the Sun.
-    private static readonly Vector3[] SolarTracks = BuildSolarTracks( );
-    private static Vector3[] BuildSolarTracks( ) {
-        var system = Orbits.Ephemeris.Sol;
-        var tracks = new Vector3[(SolarTrackCapacity / OrbitSegments) * (OrbitSegments + 1)];
-        int next = 0;
-        for ( int body = 1; body < CelestialSystem.BodyCount; ++body ) {
-            for ( int i = 0; i <= OrbitSegments; ++i ) tracks[next++] = TrackPoint( system, body, (double)i / OrbitSegments );
-        }
-        var belt = ComputeTraffic.Belt( solar: true );
-        Ring( belt.Inner );
-        Ring( belt.Outer );
-        Ring( SolarCatalog.Axis( SolarCatalog.KuiperInnerAu ) );
-        Ring( SolarCatalog.Axis( SolarCatalog.KuiperOuterAu ) );
-        return tracks;
-
-        void Ring( float radius ) {
-            for ( int i = 0; i <= OrbitSegments; ++i ) {
-                var (sin, cos) = MathF.SinCos( i * MathF.Tau / OrbitSegments );
-                tracks[next++] = new Vector3( cos, sin, 0 ) * (radius * FleetSimulation.AuKm);
-            }
-        }
-    }
-
-    // A point on a body's orbit about its parent, with fraction running once around it. A track sampled by time
-    // crosses a comet's whole perihelion passage in one segment and draws it as a long straight V. This walks the
-    // eccentric anomaly instead, packed toward both apsides on very eccentric orbits, so the sharp ends stay curved.
-    private static Vector3 TrackPoint( Orbits.Ephemeris system, int body, double fraction ) {
-        var orbit = system.Orbits[body];
-        double e = orbit.Eccentricity, a = orbit.SemiMajorAxis, around = fraction * Math.Tau;
-        double anomaly = e > 0.5 ? around - 0.425 * Math.Sin( 2 * around ) : around;
-        var (p, q) = Orbits.Kepler.Axes( orbit );
-        var point = system.Frames[body].Apply( p * (a * (Math.Cos( anomaly ) - e)) + q * (a * Math.Sqrt( 1 - e * e ) * Math.Sin( anomaly )) );
-        return new( (float)point.X, (float)point.Y, (float)point.Z );
-    }
-
-    // The Fill methods write effects relative to origin, the render origin of the frame drawing them (see CameraFrame).
-    internal static int FillSolarTracks( FleetSimulation fleet, Span<BattleEffect> output, WorldPoint origin, float interpolation = 1 ) {
-        if ( !fleet.Solar ) return 0;
-        int next = 0;
-        for ( int i = 0; i < SolarTracks.Length; i += OrbitSegments + 1 ) {
-            int body = 1 + i / (OrbitSegments + 1);
-            var parent = body < CelestialSystem.BodyCount ? fleet.VisualBody( SolarCatalog.Get( body ).Parent, interpolation ).Center : default;
-            var offset = WorldPoint.Delta( parent, origin );
-            for ( int j = 0; j < OrbitSegments; ++j ) {
-                var from = offset + SolarTracks[i + j];
-                var to = offset + SolarTracks[i + j + 1];
-                output[next++] = new( new( from.X, from.Y, to.X, to.Y ), new( 0, 0, 5, 0 ), new( from.Z, to.Z, 0, 0 ) );
-            }
-        }
-        return next;
-    }
-
     internal static int FillRepairs( FleetSimulation fleet, Span<BattleEffect> output, WorldPoint origin, float interpolation ) {
         int count = 0;
         for ( int ship = 0; ship < fleet.Count; ++ship ) {
@@ -328,14 +265,11 @@ internal static class BattleDraw {
         return count;
     }
 
-    // The predicted route as a dashed line. It starts where it leaves a circle of clearance around the ship (just outside
-    // the selection ring, see SystemView), so it never runs through, over or under the ship when the camera is close.
-    // Each segment carries how far along the leg it starts and how long it is, so the shader spaces the dashes evenly
-    // along the whole route and keeps them fixed in space while the ship flies along it.
+    // The tactical route starts outside a circle of clearance around the ship (see SystemView).
     internal static int FillRoute( FleetSimulation fleet, FleetSelection unit, Span<BattleEffect> output, WorldPoint origin, float interpolation,
         float clearance = 0 ) {
         Span<WorldPoint> points = stackalloc WorldPoint[RouteSegments + 1];
-        int pointCount = fleet.SampleRoute( unit, points, out var routeEnd, out float along, interpolation );
+        int pointCount = fleet.SampleRoute( unit, points, out var routeEnd, out _, interpolation );
         if ( pointCount < 2 ) return 0;
         var destination = routeEnd - origin;
         var ship = points[0] - origin;
@@ -348,18 +282,16 @@ internal static class BattleDraw {
             float rise = (float)(points[i].Z - origin.Z), fall = (float)(points[i + 1].Z - origin.Z);
             float full = Vector2.Distance( start, end );
             if ( !clear ) {
-                if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) { along += full; continue; }
+                if ( Vector2.DistanceSquared( end, ship ) <= clearance * clearance ) continue;
                 var exit = ExitPoint( start, end, ship, clearance );
                 float skipped = Vector2.Distance( start, exit );
-                along += skipped;
                 rise = float.Lerp( rise, fall, full > 0 ? skipped / full : 0 );
                 start = exit;
                 clear = true;
             }
             float length = Vector2.Distance( start, end );
-            if ( length <= 1e-3f ) { along += length; continue; }
-            output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( along, length, 2, 0 ), new( rise, fall, 0, 0 ) );
-            along += length;
+            if ( length <= 1e-3f ) continue;
+            output[count++] = new( new( start.X, start.Y, end.X, end.Y ), new( 0, 0, 2, 0 ), new( rise, fall, 0, 0 ) );
         }
         if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } tracked ) {
             var target = tracked - origin;

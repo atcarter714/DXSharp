@@ -122,7 +122,17 @@ internal static class CelestialSystem {
             body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
     }
 
-    internal static float MinBodyPixels( bool solar ) => solar ? SolarCatalog.Scale.MinBodyPixels : 0;
+    internal static float MinBodyPixels( bool solar, int body ) {
+        if ( !solar ) return 0;
+        // Give the discs a readable hierarchy on the system map. Their physical radii take over as the camera closes in.
+        float pixels = SolarCatalog.Scale.MinBodyPixels;
+        return SolarCatalog.Get( body ).Class switch {
+            BodyClass.Star => pixels * 5,
+            BodyClass.GasGiant or BodyClass.IceGiant => pixels * 2.5f,
+            BodyClass.Terrestrial or BodyClass.SuperEarth => pixels * 1.6f,
+            _ => pixels
+        };
+    }
 }
 
 internal enum BodyClass { Star, Terrestrial, SuperEarth, IceGiant, GasGiant, Moon, SmallBody }

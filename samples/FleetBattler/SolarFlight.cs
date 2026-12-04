@@ -148,7 +148,7 @@ internal sealed partial class FleetSimulation {
 
     // An order to take up orbit about host, or, with a waypoint, to fly to that point: an orbit about whichever body's
     // sphere holds it, at its distance from that body. The ships are in transit from now until their pilots settle them.
-    private Order SolOrder( FleetSelection unit, int host, bool survey, WorldPoint? waypoint ) {
+    private Order SolOrder( FleetSelection unit, int host, bool survey, WorldPoint? waypoint, float orbitRadius = 0 ) {
         var previous = EffectiveOrder( unit );
         if ( waypoint is { } point ) {
             int around = SolHost( point );
@@ -158,13 +158,15 @@ internal sealed partial class FleetSimulation {
                 Transfer = InTransit( Center( unit ), point )
             };
         }
-        if ( previous.Body == host + 1 && !previous.Waypoint && previous.Enemy == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
+        if ( previous.Body == host + 1 && !previous.Waypoint && previous.Radius == orbitRadius &&
+             previous.Enemy == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
             previous.Survey = survey;
             previous.Detached = unit.IsShip;
             return previous;
         }
         var to = _bodyStore.Poses[host].Center;
-        return new Order { Body = (byte)(host + 1), Survey = survey, Detached = unit.IsShip, Target = to, Transfer = InTransit( Center( unit ), to ) };
+        return new Order { Body = (byte)(host + 1), Radius = orbitRadius, Survey = survey, Detached = unit.IsShip,
+            Target = to, Transfer = InTransit( Center( unit ), to ) };
     }
 
     private Transfer InTransit( WorldPoint from, WorldPoint to, int start = -1, int end = -1 ) =>
@@ -176,7 +178,7 @@ internal sealed partial class FleetSimulation {
         if ( Alive( contact ) ) return PilotGoal.Meet( contact, StandOff( ship ) );
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
-            return PilotGoal.Orbit( body, order.Waypoint ? order.Radius + slot * Pitch : SolParking( body, slot ) );
+            return PilotGoal.Orbit( body, order.Radius > 0 ? order.Radius + slot * Pitch : SolParking( body, slot ) );
         }
         int host = SolHost( order.Target );
         float radius = MathF.Max( WorldPoint.Distance( order.Target, _bodyStore.Poses[host].Center ), SolParking( host, slot ) );
@@ -286,7 +288,11 @@ internal sealed partial class FleetSimulation {
         _ships.Positions[ship] = body.Offset( position.X, position.Y, position.Z );
         _ships.Velocities[ship] = new( (float)velocity.X, (float)velocity.Y );
         Vector3d? aim = null;
-        if ( flight.Mode[ship] == FlightMode.Burn ) aim = flight.BurnAxis[ship];
+        if ( flight.Mode[ship] == FlightMode.Burn ) aim = flight.BurnSteer[ship] switch {
+            Orbits.Steering.Prograde => velocity,
+            Orbits.Steering.Retrograde => -velocity,
+            _ => flight.BurnAxis[ship]
+        };
         else if ( flight.Planned[ship] ) {
             var burn = flight.Plan[ship];
             aim = burn.Steer switch {
@@ -340,7 +346,7 @@ internal sealed partial class FleetSimulation {
         for ( int ship = only >= 0 ? only : unit.First; ship < (only >= 0 ? only + 1 : unit.First + unit.Count); ++ship ) {
             if ( !Alive( ship ) || only < 0 && _ships.Orders[ship].Detached ) continue;
             var phase = pilots.Phase[ship];
-            if ( phase is PilotPhase.Arrived or PilotPhase.Trimming or PilotPhase.Lost ) continue;
+            if ( phase is PilotPhase.Arrived or PilotPhase.Lost || phase == PilotPhase.Trimming && _flight!.Body[ship] == goal ) continue;
             if ( contact >= 0 && _flight!.Body[ship] == goal ) continue;
             moving = true;
             var leg = pilots.Leg[ship];
@@ -348,7 +354,7 @@ internal sealed partial class FleetSimulation {
             // A pilot learns its arrival only once the leg to the goal is planned: climbing out of a moon's sphere first,
             // or braking into orbit at the end. Until then the order reads a Hohmann transfer's time from where the ship
             // is, so the forecast is never a tick away while a voyage of months lies ahead.
-            else arrival = Math.Max( arrival, SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal ) );
+            else arrival = Math.Max( arrival, SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius ) );
         }
         if ( !moving ) return default;
         double seconds = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
@@ -370,13 +376,13 @@ internal sealed partial class FleetSimulation {
 
     // The time a Hohmann transfer takes from a ship at radius about body to a parking orbit at target: half the transfer
     // ellipse about the two's nearest common ancestor, between their orbits about it.
-    private double HohmannSeconds( int body, double radius, int target ) {
+    private double HohmannSeconds( int body, double radius, int target, float targetRadius ) {
         var system = SolSystem;
         int common = body;
         while ( !Descends( target, common ) ) common = system.Parent[common];
         int leaving = body == common ? -1 : ChildToward( body, common ), reaching = target == common ? -1 : ChildToward( target, common );
         double from = leaving < 0 ? radius : system.Orbits[leaving].SemiMajorAxis;
-        double to = reaching < 0 ? SolParking( target, 0 ) : system.Orbits[reaching].SemiMajorAxis;
+        double to = reaching >= 0 ? system.Orbits[reaching].SemiMajorAxis : targetRadius > 0 ? targetRadius : SolParking( target, 0 );
         double half = (from + to) / 2;
         double flight = Math.PI * Math.Sqrt( half * half * half / system.Mu[common] );
         if ( leaving < 0 || reaching < 0 ) return flight;
@@ -443,6 +449,26 @@ internal sealed partial class FleetSimulation {
     internal double SolPlannedBurn( int ship ) => _flight is { } flight && (uint)ship < (uint)flight.Count && flight.Planned[ship] ? flight.Plan[ship].Time : double.NaN;
     internal int SolBody( int ship ) => _flight is { } flight && (uint)ship < (uint)flight.Count ? flight.Body[ship] : 0;
 
+    // Use the ship's physical orbit. A ship can still be circling its origin while its order already names the destination.
+    internal int SolFollowBody( FleetSelection unit ) {
+        int ship = RouteShip( unit );
+        if ( ship < 0 && !unit.IsShip && ShipCount( unit.Squad ) == 1 ) {
+            ref readonly var squad = ref _squads[unit.Squad];
+            for ( int candidate = squad.First; candidate < squad.First + squad.Count; ++candidate )
+                if ( Alive( candidate ) ) { ship = candidate; break; }
+        }
+        if ( ship < 0 ) return -1;
+        var flight = _flight!;
+        int body = flight.Body[ship];
+        if ( body <= 0 ) return -1;
+        double localLimit = SolSystem.SphereOfInfluence[body] * .35;
+        var position = flight.Position[ship];
+        if ( position.Length > localLimit ) return -1;
+        if ( _pilots!.Phase[ship] is PilotPhase.Departing or PilotPhase.Capturing ) return body;
+        var orbit = Kepler.Elements( position, flight.Velocity[ship], SolSystem.Mu[body], SolNow );
+        return orbit.Bound && orbit.Apoapse <= localLimit ? body : -1;
+    }
+
     // ----- Routes as the HUD draws them -----
 
     // How many points a drawn route in Sol takes. A route here is a sampled conic, smooth at this count at any zoom.
@@ -469,11 +495,42 @@ internal sealed partial class FleetSimulation {
         bool burning = _flight!.Mode[ship] == FlightMode.Burn;
         return phase switch {
             PilotPhase.Idle or PilotPhase.Waiting => NavigationPhase.Window,
-            PilotPhase.Departing => burning ? NavigationPhase.Burn : NavigationPhase.Coast,
+            PilotPhase.Departing => burning ? NavigationPhase.Burn
+                : SolDeparture( ship ) is not null ? NavigationPhase.Window : NavigationPhase.Coast,
             PilotPhase.Cruising or PilotPhase.Closing => burning ? NavigationPhase.Correction : NavigationPhase.Coast,
             PilotPhase.Capturing or PilotPhase.Trimming => NavigationPhase.Brake,
             _ => NavigationPhase.Parked
         };
+    }
+
+    private double? SolDeparture( int ship ) {
+        var leg = _pilots!.Leg[ship];
+        return leg.State is LegState.Window or LegState.Departing && leg.Departure > SolNow ? leg.Departure : null;
+    }
+
+    internal int DepartureTicks( FleetSelection unit ) {
+        if ( !Solar || RouteShip( unit ) is not (>= 0 and var ship) || SolDeparture( ship ) is not { } departure ) return 0;
+        return (int)Math.Ceiling( (departure - SolNow) / (60 * Pacing.CalendarMinutesPerTick) );
+    }
+
+    internal bool SolRouteBurning( FleetSelection unit ) =>
+        RouteShip( unit ) is >= 0 and var ship && _flight!.Mode[ship] == FlightMode.Burn;
+
+    // A short, live tangent to the cached forecast. At hull scale the first cached point can be many screens away.
+    internal double SolRouteLead( FleetSelection unit, WorldPoint visual, float halfHeight, Span<WorldPoint> points ) {
+        int ship = RouteShip( unit );
+        if ( ship < 0 ) return 0;
+        var state = _flight!.State( ship, SolNow );
+        var heliocentric = PatchedConics.Heliocentric( SolSystem, state );
+        double duration = Math.Min( 3600, 5 * halfHeight / Math.Max( 0.001, heliocentric.Velocity.Length ) );
+        for ( int i = 0; i < points.Length; ++i ) {
+            double elapsed = duration * (i + 1) / points.Length;
+            var local = Kepler.Propagate( state.Position, state.Velocity, SolSystem.Mu[state.Body], elapsed ).Position;
+            var center = SolSystem.PositionOf( state.Body, state.Time + elapsed );
+            var delta = center + local - heliocentric.Position;
+            points[i] = visual.Offset( delta.X, delta.Y, delta.Z );
+        }
+        return duration;
     }
 
     // The route ahead as points in world space: the ship's present conic, followed through every sphere it crosses, until
@@ -488,16 +545,15 @@ internal sealed partial class FleetSimulation {
     // passes through: one point for every turn of RouteTurnStep in the direction it travels (wider when the route turns
     // further than the points allow), counted back from where it leaves that sphere or arrives. While the ship coasts the
     // conics stay put, so the points stay put and the ship flies past them. Before a planned departure the drawn path
-    // rides the parking orbit to the burn on points a fixed time apart, counted back from the burn. The route ends at
-    // the rendezvous. along is how far the ship is along the route, measured back from its end, so dashes laid from it
-    // stay fixed in space as well.
+    // rides the parking orbit to the burn on points a fixed time apart, counted back from the burn. Render callers
+    // also receive sample times and can distinguish the predicted coast from the separate rendezvous marker.
     private const int SolParkingPoints = 24;
     private const double RouteTurnStep = 1.5 * Math.PI / 180;
     // How far the chart's direction may turn across a stretch before it is cut. It sits clear of RouteTurnStep, so a
     // stretch about the Sun, which turns by exactly a step, is never cut on one frame and left whole on the next.
     private const double RouteCutTurn = 1.8 * Math.PI / 180;
 
-    private int SolDrawnRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, out float along, float interpolation ) {
+    private int SolDrawnRoute( FleetSelection unit, Span<WorldPoint> points, Span<double> times, out WorldPoint destination, out float along, float interpolation ) {
         along = 0;
         var order = EffectiveOrder( unit );
         destination = order.Transfer.To;
@@ -523,8 +579,17 @@ internal sealed partial class FleetSimulation {
         Span<SphereChange> changes = stackalloc SphereChange[FlightStore.EventSlots];
         bool burning = flight.Planned[ship] && burn.Time > start && burn.Time < until;
         var main = state;
+        int beforeBurnCrossings = 0;
         if ( burning ) {
-            main = PatchedConics.Coast( system, state, burn.Time - start, changes, out _ );
+            main = PatchedConics.Coast( system, state, burn.Time - start, changes, out beforeBurnCrossings );
+            // A prediction can hit a surface or exhaust its work budget before the burn.
+            if ( main.Time < burn.Time ) {
+                until = main.Time;
+                main = state;
+                burning = false;
+            }
+        }
+        if ( burning ) {
             double dv = Math.Min( burn.DeltaV.Length, flight.DeltaVLeft( ship ) );
             var push = burn.Steer switch {
                 Orbits.Steering.Prograde => main.Velocity.Normalized * dv,
@@ -534,22 +599,24 @@ internal sealed partial class FleetSimulation {
             main = main with { Velocity = main.Velocity + push };
         }
         int count = 0;
-        points[count++] = VisualCenter( unit, interpolation );
+        WriteRoutePoint( points, times, ref count, VisualCenter( unit, interpolation ), start );
         // The parking orbit up to the burn, on points a fixed time apart counted back from the burn.
-        if ( burning ) {
+        if ( burning && beforeBurnCrossings == 0 ) {
             var parking = Kepler.Elements( state.Position, state.Velocity, system.Mu[state.Body], start );
             double gap = (parking.Bound ? parking.Period( system.Mu[state.Body] ) : burn.Time - start) / SolParkingPoints;
             int first = (int)Math.Min( SolParkingPoints - 1, Math.Ceiling( (burn.Time - start) / gap ) - 1 );
             for ( int j = first; j >= 0; --j ) {
                 double time = burn.Time - j * gap;
                 if ( time <= start ) continue;
-                points[count++] = Place( PatchedConics.Coast( system, state, time - start, changes, out _ ) );
+                WriteRoutePoint( points, times, ref count, Place( OnConic( state, time ) ), time );
             }
         }
         // The coast after it, one conic for each sphere it passes through: at fixed directions of flight along each,
         // counted back from where it leaves that sphere (or arrives), and the crossing itself.
         double from = burning ? burn.Time : start;
-        PatchedConics.Coast( system, main, until - from, changes, out int crossings );
+        var forecast = PatchedConics.Coast( system, main, until - from, changes, out int crossings );
+        until = crossings > changes.Length ? changes[^1].Time : forecast.Time;
+        crossings = Math.Min( crossings, changes.Length );
         Span<CoastState> starts = stackalloc CoastState[crossings + 1];
         Span<double> ends = stackalloc double[crossings + 1];
         starts[0] = main;
@@ -578,40 +645,39 @@ internal sealed partial class FleetSimulation {
             // put too. The stretch the ship is on starts at the fixed point behind it, and only the cuts ahead are drawn.
             double behind = conic.TimeAtTurn( turnEnd - (Math.Max( 0, steps ) + 1) * step );
             // Before a hyperbola's far end there is no fixed point to find, so the stretch then starts at the departure.
-            var last = Coasted( starts[c], Math.Max( behind, c == 0 ? (legged ? Math.Min( leg.Departure, first ) : first) : starts[c].Time ) );
+            var last = OnConic( starts[c], Math.Max( behind, c == 0 ? (legged ? Math.Min( leg.Departure, first ) : first) : starts[c].Time ) );
+            var lastDirection = Chart( last ).Normalized;
             for ( int k = Math.Max( 0, steps ); k >= 0 && count < points.Length - 1; --k ) {
                 double time = k == 0 ? ends[c] : conic.TimeAtTurn( turnEnd - k * step );
                 if ( !(time > last.Time) || time > ends[c] ) continue;
-                var next = Coasted( starts[c], time );
-                double turned = Math.Acos( Math.Clamp( Vector3d.Dot( Chart( last ).Normalized, Chart( next ).Normalized ), -1, 1 ) );
+                var next = OnConic( starts[c], time );
+                var nextDirection = Chart( next ).Normalized;
+                double turned = Math.Acos( Math.Clamp( Vector3d.Dot( lastDirection, nextDirection ), -1, 1 ) );
                 int cuts = (int)Math.Min( points.Length - 2 - count, Math.Ceiling( turned / RouteCutTurn ) - 1 );
                 for ( int j = 1; j <= cuts; ++j ) {
                     double cut = last.Time + (next.Time - last.Time) * j / (cuts + 1);
-                    if ( cut > first ) points[count++] = Place( Coasted( starts[c], cut ) );
+                    if ( cut > first ) WriteRoutePoint( points, times, ref count, Place( OnConic( starts[c], cut ) ), cut );
                 }
-                if ( time > first && (k > 0 || c < crossings) && count < points.Length - 1 ) points[count++] = Place( next );
+                if ( time > first && (k > 0 || c < crossings || !times.IsEmpty) && count < points.Length - 1 )
+                    WriteRoutePoint( points, times, ref count, Place( next ), time );
                 last = next;
+                lastDirection = nextDirection;
             }
         }
         // An orbit about the Sun has no rendezvous to draw a line to: the route ends where the coast it draws does, and
         // the ship settles somewhere on that circle.
         if ( order.Enemy == 0 && order.Body == 1 && count > 1 ) destination = points[count - 1];
-        else points[count++] = destination;
+        else WriteRoutePoint( points, times, ref count, destination, double.PositiveInfinity );
         // How far the ship is along the route, measured back from its end.
         double remaining = 0;
         for ( int i = count - 1; i > 1; --i ) remaining += WorldPoint.Distance( points[i - 1], points[i] );
-        along = (float)(-remaining - WorldPoint.Distance( points[0], points[1] ));
+        if ( count > 1 ) along = (float)(-remaining - WorldPoint.Distance( points[0], points[1] ));
         return count;
 
-        // Where the ship is at a time on the coast from a state; back before it, on the same conic (only the fixed point
-        // behind the ship is ever looked for there, and it is not drawn).
-        CoastState Coasted( in CoastState from, double time ) {
-            if ( time < from.Time ) {
-                var back = Kepler.Propagate( from.Position, from.Velocity, system.Mu[from.Body], time - from.Time );
-                return new CoastState( from.Body, back.Position, back.Velocity, time );
-            }
-            Span<SphereChange> crossed = stackalloc SphereChange[FlightStore.EventSlots];
-            return PatchedConics.Coast( system, from, time - from.Time, crossed, out _ );
+        // The forecast already found the boundaries. All samples of this segment use its single two-body conic.
+        CoastState OnConic( in CoastState segment, double time ) {
+            var (position, velocity) = Kepler.Propagate( segment.Position, segment.Velocity, system.Mu[segment.Body], time - segment.Time );
+            return new CoastState( segment.Body, position, velocity, time );
         }
 
         // The direction of flight on the chart: the velocity about the Sun.
@@ -621,6 +687,11 @@ internal sealed partial class FleetSimulation {
             var body = system.PositionOf( at.Body, at.Time );
             return new WorldPoint( body.X + at.Position.X, body.Y + at.Position.Y, body.Z + at.Position.Z );
         }
+    }
+
+    private static void WriteRoutePoint( Span<WorldPoint> points, Span<double> times, ref int count, WorldPoint point, double time ) {
+        if ( count < times.Length ) times[count] = time;
+        points[count++] = point;
     }
 
     // A coasting conic about one body, read by the direction the ship travels along it rather than by time: Turn is the
@@ -672,21 +743,13 @@ internal sealed partial class FleetSimulation {
             return anomaly - Path( anomaly );
         }
 
-        // The flight-path angle stays within a right angle either way, so the anomaly lies within one of the turn; the
-        // turn grows with the anomaly, so halving finds it.
+        // The perifocal velocity points along (-sin(v), e + cos(v)). Its direction gives sin(v - turn) = e sin(turn).
         internal double TimeAtTurn( double turn ) {
-            double low = turn - Math.PI / 2, high = turn + Math.PI / 2;
             if ( !_bound ) {
-                double limit = Math.Acos( -1 / _e ) - 1e-9;
-                low = Math.Max( low, -limit );
-                high = Math.Min( high, limit );
+                double limit = Math.Asin( 1 / _e );
+                turn = Math.Clamp( turn, -limit, limit );
             }
-            for ( int i = 0; i < 60; ++i ) {
-                double middle = (low + high) / 2;
-                if ( middle - Path( middle ) < turn ) low = middle;
-                else high = middle;
-            }
-            return TimeAtAnomaly( (low + high) / 2 );
+            return TimeAtAnomaly( turn + Math.Asin( Math.Clamp( _e * Math.Sin( turn ), -1, 1 ) ) );
         }
     }
 

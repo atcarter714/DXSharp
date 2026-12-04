@@ -11,6 +11,7 @@ internal sealed class FrameView( int siteSlots ) {
     internal WorldPoint Origin;
     internal float Interpolation = 1;
     internal readonly Vector4[] ScreenBodies = new Vector4[CelestialSystem.BodyCount];
+    internal readonly Vector4[] BodyLabels = new Vector4[CelestialSystem.BodyCount];
     internal readonly MapSite[] ScreenSites = new MapSite[siteSlots];
     internal int SiteCount;
     internal NavigatorView? Navigator;
@@ -38,8 +39,16 @@ internal sealed class FrameView( int siteSlots ) {
         int body = -1;
         float closest = 1;
         for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
+            var label = BodyLabels[i];
+            if ( label.Z > 0 && pixel.X >= label.X && pixel.X < label.X + label.Z &&
+                 pixel.Y >= label.Y && pixel.Y < label.Y + label.W ) return i;
             var screen = ScreenBodies[i];
             float radius = MathF.Max( 8, screen.Z );
+            if ( fleet.Solar && SolarCatalog.Get( i ).Parent > 0 && label.Z <= 0 ) {
+                var parent = ScreenBodies[SolarCatalog.Get( i ).Parent];
+                var separation = new Vector2( screen.X - parent.X, screen.Y - parent.Y );
+                if ( separation.LengthSquared( ) < MathF.Pow( MathF.Max( 8, parent.Z ) + radius, 2 ) ) continue;
+            }
             float distance = Vector2.DistanceSquared( new( pixel.X, pixel.Y ), new( screen.X, screen.Y ) ) / (radius * radius);
             if ( distance >= closest ) continue;
             closest = distance;

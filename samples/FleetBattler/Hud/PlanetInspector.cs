@@ -43,7 +43,8 @@ internal sealed partial class FleetHud {
     private static string PhaseName( NavigationPhase phase ) => phase switch {
         NavigationPhase.GravityAssist => "GRAVITY ASSIST", NavigationPhase.Burn => "DEPARTURE BURN", NavigationPhase.Coast => "COAST",
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
-        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "DEPARTURE WINDOW", _ => "PARKED"
+        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "AWAITING DEPARTURE",
+        NavigationPhase.Stranded => "STRANDED", _ => "PARKED"
     };
 
     private void FlightCard( Layout layout, FleetSimulation fleet, FleetSelection unit, float speed ) {
@@ -63,12 +64,15 @@ internal sealed partial class FleetHud {
         };
         _canvas.Text( status, 23, top + 41, 1, SpaceDraw.Cyan );
         int remaining = fleet.RouteTicks( unit );
-        if ( remaining == 0 ) return;
+        if ( remaining == 0 || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
             phase == NavigationPhase.Brake ? EnergyTint : SpaceDraw.Cyan );
         Span<char> text = stackalloc char[24];
-        text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out int length );
-        _canvas.Text( text[..length], 23, top + 56, 1, Label );
+        int departure = fleet.DepartureTicks( unit );
+        int length;
+        if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
+        _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
     }
 
     private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog, SiteLayer catalogLayer ) {

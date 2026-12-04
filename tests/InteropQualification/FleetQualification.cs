@@ -29,6 +29,8 @@ internal static class FleetQualification {
         VerifyTrafficSense( );
         VerifyAttitude( );
         VerifyClock( );
+        VerifyScoutToMars( );
+        VerifyLunarRoute( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -502,6 +504,88 @@ internal static class FleetQualification {
         Require( fleet.Tick - before is 3839 or 3840 && SolarCatalog.CalendarDays( 60 ) == 1d / 24 &&
             FleetClock.Change( FleetClock.DefaultSpeed, faster: false ) == .75f && FleetClock.Change( 16, faster: true ) == 32,
             "one real second advances one campaign hour with fractional and high-speed controls" );
+    }
+
+    private static void VerifyScoutToMars( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        double start = fleet.SolNow;
+        var clock = new FleetClock( );
+        for ( int frame = 0; frame < 60; ++frame ) clock.Advance( fleet, FleetSimulation.StepSeconds, 1, paused: false );
+        Require( fleet.SolNow - start == 3600 && fleet.CalendarTick( fleet.WorldTick ) == 60,
+            "Sol and the campaign date advance one hour in one real second at 1x" );
+
+        int mars = SolarCatalog.Find( "mars" );
+        FleetSelection scout = new( 0 );
+        var selection = new CommandSelection( fleet.Capacity );
+        selection.Squadron( fleet, scout.Squad, SelectionMode.Replace );
+        Require( selection.Issue( fleet, default, orbit: mars ) &&
+            fleet.RoutePhase( scout ) == NavigationPhase.Window && fleet.DepartureTicks( scout ) > 0,
+            "a Mars order immediately shows a pending departure" );
+        int departure = fleet.DepartureTicks( scout );
+        AdvanceUntil( fleet, () => fleet.SolHost( fleet.Center( scout ) ) == 0,
+            "the starting scout leaves Earth's sphere after the launch window", departure + Pacing.Ticks( 20 ) );
+        AdvanceUntil( fleet, () => fleet.RouteTicks( scout ) == 0 || fleet.RoutePhase( scout ) == NavigationPhase.Stranded,
+            "the starting scout finishes its Mars transfer", Pacing.Ticks( 730 ) );
+        Require( fleet.RoutePhase( scout ) == NavigationPhase.Parked && fleet.SolHost( fleet.Center( scout ) ) == mars,
+            "the starting scout settles into Mars orbit" );
+    }
+
+    private static void VerifyLunarRoute( ) {
+        VerifyLunarRoute( 0 );
+        VerifyLunarRoute( 1 );
+        VerifyLunarRoute( Pacing.Ticks( 14 ) );
+    }
+
+    private static void VerifyLunarRoute( int orderTick ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        for ( int tick = 0; tick < orderTick; ++tick ) fleet.Step( );
+        int moon = SolarCatalog.Find( "moon" );
+        FleetSelection scout = new( 0 );
+        const int earth = FleetSimulation.Homeworld;
+        var camera = new SystemCamera( fleet );
+        camera.TrackUnit( fleet, scout, 1 );
+        camera.Zoom = SystemCamera.ClosestZoom( fleet );
+        var earthCenter = fleet.Bodies[earth].Center;
+        var dock = fleet.SitePosition( earth, PlanetFacility.Yard, 1 ) - earthCenter;
+        double dockRadius = dock.Length( );
+        Require( dockRadius > fleet.OrbitRadius( earth, 1 ) && dockRadius < Ephemeris.Sol.SphereOfInfluence[earth] * .25,
+            "the civilian dock has its own orbit above ship parking inside Earth's sphere" );
+        Require( fleet.BeginSurvey( scout, moon ), "the scout accepts a survey at Luna" );
+        camera.Update( fleet, 1, .016f );
+        Require( camera.FollowAnchor == earth && camera.Focus == fleet.Bodies[earth].Center,
+            "the camera holds on Earth at close zoom while the departing scout still circles Earth" );
+        var points = new WorldPoint[FleetSimulation.RouteResolution + 1];
+        double worstMilliseconds = 0, totalMilliseconds = 0;
+        int forecasts = 0;
+        for ( int tick = 0; tick < Pacing.Ticks( 20 ) && !fleet.SurveyWorking( moon ); ++tick ) {
+            if ( tick % 12 == 0 ) {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp( );
+                int count = fleet.SampleRoute( scout, points, out var destination, out float along, 1 );
+                double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
+                worstMilliseconds = Math.Max( worstMilliseconds, elapsed );
+                totalMilliseconds += elapsed;
+                ++forecasts;
+                if ( count < 2 || count > points.Length || points[count - 1] != destination || !float.IsFinite( along ) )
+                    throw new InvalidOperationException( $"Invalid Luna route at tick {fleet.Tick}: {count} points, distance {along}, {fleet.SolPhase( 0 )}, target {destination}." );
+            }
+            fleet.Step( );
+            if ( tick == 0 ) {
+                var dockNext = fleet.SitePosition( earth, PlanetFacility.Yard, 1 ) - fleet.Bodies[earth].Center;
+                double dockSpeed = Vector2.Distance( dock, dockNext ) / 60;
+                Require( Math.Abs( dockSpeed / Math.Sqrt( Ephemeris.Sol.Mu[earth] / dockRadius ) - 1 ) < .01,
+                    "the dock follows the circular speed at its orbital radius" );
+            }
+        }
+        Require( fleet.SurveyWorking( moon ), "the scout begins surveying Luna after its transfer" );
+        camera.Update( fleet, 1, .016f );
+        Require( camera.FollowAnchor == moon && camera.Focus == fleet.Bodies[moon].Center,
+            "the camera holds on Luna as the scout surveys from a local orbit" );
+        double lunaRadius = WorldPoint.Distance( fleet.Center( scout ), fleet.Bodies[moon].Center );
+        Require( lunaRadius >= Ephemeris.Sol.Radius[moon] + 300 && lunaRadius < Ephemeris.Sol.Radius[moon] + 500,
+            $"the scout surveys Luna from the higher survey orbit ({lunaRadius - Ephemeris.Sol.Radius[moon]:F0} km altitude)" );
+        Console.WriteLine( $"Luna order at tick {orderTick}: {forecasts} forecasts, {totalMilliseconds / forecasts:F3} ms mean, {worstMilliseconds:F2} ms worst." );
     }
 
     private static void VerifyPlanetEconomy( ) {
@@ -1446,7 +1530,7 @@ internal static class FleetQualification {
         int squad = fleet.SquadronOf( ship );
         Require( fleet.Orbit( new( squad ), mars ), "the colony ship accepts a transfer to Mars" );
         AdvanceUntil( fleet, () => fleet.RouteTicks( new( squad ) ) == 0 && fleet.LocalHost( fleet.Center( squad ) ) == mars,
-            "the colony ship reaches Mars orbit", 60000 );
+            "the colony ship reaches Mars orbit", Pacing.Ticks( 1000 ) );
         for ( int i = 0; i < 300; ++i ) fleet.Step( );
         float parked = WorldPoint.Distance( fleet.VisualPosition( ship, 1 ), fleet.Bodies[mars].Center );
         Require( fleet.Orbit( new( squad, ship ), mars ) && fleet.RouteTicks( new( squad, ship ) ) == 0,
@@ -1537,7 +1621,7 @@ internal static class FleetQualification {
         Require( table.CrossingTicks == Pacing.Ticks( 730 ) && Pacing.TicksPerDay * Pacing.CalendarMinutesPerTick == SolarCatalog.TicksPerDay &&
             Pacing.CalendarMinutes( Pacing.TicksPerDay, campaign: true ) == SolarCatalog.TicksPerDay &&
             Pacing.CalendarMinutes( Pacing.TicksPerDay, campaign: false ) == Pacing.TicksPerDay,
-            "the campaign calendar passes one game day per real second at 1x and the first crossing defaults to two years" );
+            "the campaign calendar counts minutes and the first crossing defaults to two years" );
 
         var sandbox = new FleetSimulation( 3, 37, frontier: true );
         var sol = new FleetSimulation( 3, 37, frontier: true );
@@ -2600,7 +2684,7 @@ internal static class FleetQualification {
             edge.EyeDistance <= MathF.Max( 1.83f * fleet.BoardRadius, 1.2f * edge.HalfHeight * 16f / 9 / .04f ) * 1.001f,
             "a tilt through edge-on keeps a sliver of tilt, so the view still meets the plane and the eye stays in range" );
 
-        // A parked unit is framed with the body it circles and held there until zoomed in past its orbit, with a margin.
+        // Frame the orbit on follow, then verify what happens when the camera zooms in past the orbit.
         var scout = new FleetSelection( 0 );
         if ( SystemCamera.ParkedBody( fleet, scout ) < 0 ) AdvanceUntil( fleet, () => SystemCamera.ParkedBody( fleet, scout ) >= 0, "the scout parks in orbit", 3000 );
         int parked = SystemCamera.ParkedBody( fleet, scout );
@@ -2618,9 +2702,9 @@ internal static class FleetQualification {
         fresh.TrackUnit( fleet, scout, 1 );
         fresh.Zoom = margin;
         fresh.Update( fleet, 1, .016f );
+        bool closeFollow = fresh.FollowAnchor == parked && fresh.Focus == body;
         Require( MathF.Abs( framed - Math.Clamp( orbit * 1.7f / fleet.BoardRadius, SystemCamera.ClosestZoom( fleet ), SystemCamera.OverviewZoom( fleet ) ) ) < 1e-5f &&
-            heldBody && keptBody && fresh.FollowAnchor == -1 && fresh.Focus == SystemCamera.UnitPosition( fleet, scout, 1 ),
-            "a parked unit is framed with its body, held on it inside the margin, and followed when zoomed in" );
+            heldBody && keptBody && closeFollow, "follow frames the parking orbit and keeps the body at close zoom" );
 
         // Near Neptune a float steps about 0.016 units, several pixels at the closest zoom. The frame draws around its own
         // origin, so a ship there moves smoothly on screen however small its step, and a click lands where it should.
@@ -2631,7 +2715,7 @@ internal static class FleetQualification {
         steady.LookAt( fleet, far );
         steady.ZoomBy( fleet, 1000, null );
         for ( int i = 0; i < 200; ++i ) steady.Update( fleet, 1, .05f );
-        var near = steady.Frame( fleet.BoardRadius, 16f / 9 );
+        var near = steady.Frame( fleet.BoardRadius, 16f / 9, fleet.Solar );
         var screen = new Vector2( 1_600, 900 );
         var ship = far + new Vector2( .37f, -.21f );
         var shown = CommandSelection.Project( ship, near.Origin, near.ViewProjection, screen );
@@ -2650,6 +2734,12 @@ internal static class FleetQualification {
         Require( neptune > 0 && (float)far.X != far.X + .004 && MathF.Abs( (moved - shown).Length( ) / (.004f * pixelsPerUnit) - 1 ) < .02f &&
             WorldPoint.Distance( hit, ship ) < .05f / pixelsPerUnit,
             "near Neptune a 0.004-unit step moves a ship on screen by the right amount, and a click there lands on it" );
+        steady.TrackUnit( fleet, scout, 1, inspect: true );
+        steady.Update( fleet, 1, 4 );
+        var detail = steady.Frame( fleet.BoardRadius, 16f / 9, trueScale: true );
+        Require( steady.FollowAnchor == -1 && detail.HalfHeight < 30 &&
+            WorldPoint.Distance( detail.Origin, SystemCamera.UnitPosition( fleet, scout, 1 ) ) < .01f,
+            "ship inspection centers on the actual hull at a close scale" );
     }
 
     private sealed class RecordedCues : IAudioCues {
