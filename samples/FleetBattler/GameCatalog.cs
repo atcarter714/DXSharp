@@ -140,7 +140,7 @@ internal static class GameCatalog {
                 CatalogJson.EnumId<SiteLayer>( row.GetProperty( "layer" ) ), CatalogJson.Int( row, "output", 0, 50, 0 ),
                 CatalogJson.Int( row, "upgradeBonus", 0, 30, 0 ), CatalogJson.Int( row, "upgradeTicks", 60, 36_000, 360 ),
                 new( CatalogJson.Int( row, "upgradeOre", 0, 1000, 40 ), CatalogJson.Int( row, "upgradeEnergy", 0, 1000, 16 ) ),
-                CatalogJson.Requirement( row ) );
+                CatalogJson.Requirement( row ), CatalogJson.Requirement( row, "buildRequires" ) );
         }
         if ( seen.Contains( false ) ) throw new InvalidDataException( "Every structure type requires an entry." );
         return table;

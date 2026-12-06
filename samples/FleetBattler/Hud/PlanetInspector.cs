@@ -137,18 +137,20 @@ internal sealed partial class FleetHud {
 
         int row = 0;
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
-        foreach ( var facility in sites[..SiteRows( fleet, body, catalog, catalogLayer, sites )] ) {
+        int rowCount = SiteRows( fleet, body, catalog, catalogLayer, sites );
+        float pitch = layout.SiteRow( rowCount, catalog );
+        foreach ( var facility in sites[..rowCount] ) {
             var plan = FleetSimulation.Facility( facility );
             int remaining = fleet.SiteRemaining( body, facility );
-            float top = y + SiteTop + 5 + row++ * layout.InspectorRow;
+            float top = y + SiteTop + 5 + row++ * pitch;
             string? block = catalog ? fleet.ConstructionBlock( body, facility, unit ) : null;
             bool available = catalog && block is null, online = remaining == 0, project = remaining > 0;
             var tile = facility switch {
-                PlanetFacility.Mine or PlanetFacility.Skimmer => Tile.Mine,
+                PlanetFacility.Mine or PlanetFacility.Skimmer or PlanetFacility.MassDriver => Tile.Mine,
                 PlanetFacility.Lab or PlanetFacility.Observatory => Tile.Lab, PlanetFacility.SurfaceStore => Tile.Mine, _ => Tile.Yard
             };
-            _canvas.Rect( x + 8, top, width - 16, layout.InspectorRow - 2, available || online ? Active : Well );
-            Art( tile, x + 9, top + 1, 32, layout.InspectorRow - 4, available || remaining >= 0 );
+            _canvas.Rect( x + 8, top, width - 16, pitch - 2, available || online ? Active : Well );
+            Art( tile, x + 9, top + 1, 32, pitch - 4, available || remaining >= 0 );
             _canvas.Text( plan.Name, x + 45, top + 3, 1, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );
@@ -156,10 +158,10 @@ internal sealed partial class FleetHud {
                 if ( plan.Layer == SiteLayer.Surface ) text.TryWrite( $"LOCAL CREW / {TimeLeft( remaining, speed )}", out length );
                 else if ( fleet.SiteEnRoute( body, facility ) ) text.TryWrite( $"EN ROUTE / UNIT {id:D2}", out length );
                 else text.TryWrite( $"UNIT {id:D2} / {TimeLeft( remaining, speed )}", out length );
-                _canvas.Rect( x + width - 28, top + 3, 18, layout.InspectorRow - 7, Well );
+                _canvas.Rect( x + width - 28, top + 3, 18, pitch - 7, Well );
                 _canvas.Text( "X", x + width - 23, top + 7, 1, SpaceDraw.Amber );
                 if ( !fleet.SiteEnRoute( body, facility ) )
-                    Progress( new( x + 45, top + layout.InspectorRow - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ), SpaceDraw.Amber );
+                    Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ), SpaceDraw.Amber );
             } else if ( online ) {
                 int upgrade = fleet.SiteUpgradeRemaining( body, facility );
                 var (amount, kindText) = facility switch {
@@ -168,6 +170,8 @@ internal sealed partial class FleetHud {
                     PlanetFacility.OrbitalStore => (180, "ORE CAP / 250 ENERGY"),
                     PlanetFacility.Lab or PlanetFacility.Observatory => (fleet.SiteOutput( body, facility ), "SCI / CYCLE"),
                     PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
+                    PlanetFacility.Platform => (fleet.SiteOutput( body, facility ), "GUARD RATING"),
+                    PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
@@ -244,9 +248,11 @@ internal sealed partial class FleetHud {
             return new( HudAction.OpenYard, body );
         int row = 0;
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
-        foreach ( var facility in sites[..SiteRows( fleet, body, catalog, catalogLayer, sites )] ) {
-            float top = InspectorTop + SiteTop + 5 + row++ * layout.InspectorRow;
-            if ( !Contains( point, x + 8, top, width - 16, layout.InspectorRow - 2 ) ) continue;
+        int rowCount = SiteRows( fleet, body, catalog, catalogLayer, sites );
+        float pitch = layout.SiteRow( rowCount, catalog );
+        foreach ( var facility in sites[..rowCount] ) {
+            float top = InspectorTop + SiteTop + 5 + row++ * pitch;
+            if ( !Contains( point, x + 8, top, width - 16, pitch - 2 ) ) continue;
             if ( catalog && fleet.SiteRemaining( body, facility ) < 0 ) return new( HudAction.BuildSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) > 0 && point.X >= x + width - 28 )
                 return new( HudAction.CancelSite, (int)facility );
@@ -266,6 +272,10 @@ internal sealed partial class FleetHud {
         internal float InspectorX => Width - InspectorWidth - 14;
         internal float InspectorHeight => MathF.Min( 302, Bottom - InspectorTop - 6 );
         internal float InspectorRow => MathF.Min( 30, (InspectorHeight - SiteTop - 22) / 8 );
+        // Eight rows fill the panel above the slot footer. A longer list shares the panel more tightly; the build list has no
+        // footer under it, so its rows take that space too. (A mass driver shares its rig's slot, so a full world can list nine.)
+        internal float SiteRow( int rows, bool catalog ) =>
+            rows <= 8 ? InspectorRow : MathF.Min( 30, (InspectorHeight - SiteTop - (catalog ? 8 : 22)) / rows );
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
     }
 }

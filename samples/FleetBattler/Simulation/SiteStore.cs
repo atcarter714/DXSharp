@@ -4,7 +4,7 @@ namespace FleetBattler;
 // A deadline is the tick a facility comes online (0 when none is built or ordered). The per-site columns hold one entry
 // per body and facility, at Slot( body, facility ). The store holds data only; the economy phases change it.
 internal sealed class SiteStore {
-    internal const int FacilityCount = (int)PlanetFacility.Soletta + 1;
+    internal const int FacilityCount = (int)PlanetFacility.MassDriver + 1;
 
     // One row of deadlines per facility, indexed by body.
     private readonly int[][] _deadlines;

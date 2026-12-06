@@ -46,7 +46,7 @@ internal sealed record PacingTable(
         Enum.TryParse<PlanetFacility>( name, true, out var facility ) && Enum.IsDefined( facility ) && !int.TryParse( name, out _ ) ? facility
             : throw new InvalidDataException( $"pacing.json names unknown structure '{name}'." );
 
-    private const int SiteConstructionCount = (int)PlanetFacility.Soletta + 1;
+    private const int SiteConstructionCount = (int)PlanetFacility.MassDriver + 1;
 
     private static float Days( JsonElement row, string id, float min = 1f / Pacing.TicksPerDay ) =>
         Required( CatalogJson.Number( row, "days", min, 36_500, float.NaN ), id, "days" );
