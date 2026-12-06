@@ -60,6 +60,58 @@
     {
       "id": "triton-nightside",
       "text": "The scout caught a narrow spray above Triton's night side. Repeat passes find a vent that remains active through local winter. The chemistry team can use the plume data to refine its models of buried volatiles."
+    },
+    {
+      "id": "mars-buried-ice",
+      "text": "Shallow radar returns a flat, bright echo a few metres under the mid-latitude dust: sheets of nearly pure water ice, buried by ancient climate swings. A colony could mine water here without drilling through bedrock."
+    },
+    {
+      "id": "phobos-grooves",
+      "text": "The parallel grooves across Phobos line up with the strain of Mars's pull. The moon is spiralling inward a couple of metres each century, and its surface is cracking as it goes. In tens of millions of years it will break into a ring."
+    },
+    {
+      "id": "io-flux-tube",
+      "text": "Io drags Jupiter's magnetic field as it orbits, driving a current of millions of amperes through a tube of plasma to Jupiter's poles. The plasma instruments read it plainly, and an orbital tether could draw power from it."
+    },
+    {
+      "id": "ganymede-aurora",
+      "text": "Ganymede's auroral ovals swing back and forth less than they should as Jupiter's field sweeps past. Something conductive is fighting the field: a salty ocean under the ice, holding more water than all of Earth's seas."
+    },
+    {
+      "id": "callisto-quiet-ground",
+      "text": "Callisto orbits outside Jupiter's worst radiation belts. A crew on the surface would take a fraction of the dose they would on Europa or Ganymede, which makes the old, cratered plain the best place in the system for a permanent base."
+    },
+    {
+      "id": "enceladus-plumes",
+      "text": "The sampler caught tiny grains of silica in the spray from the tiger stripes. They only form in water hotter than ninety degrees, so warm water is meeting rock on the seafloor below the ice."
+    },
+    {
+      "id": "vesta-mantle",
+      "text": "The Rheasilvia basin was blasted so deep that its central peak is twice as tall as Everest. Its floor shows olivine from Vesta's mantle, the inside of a world that melted and separated like a small planet."
+    },
+    {
+      "id": "psyche-metal",
+      "text": "Gamma rays and the body's own density agree: Psyche is mostly iron and nickel. It may be the bared core of a protoplanet whose rocky mantle was stripped away in collisions billions of years ago."
+    },
+    {
+      "id": "mercury-polar-ice",
+      "text": "The floors of Mercury's polar craters never see the Sun. Radar shows bright deposits there, and the neutron counts confirm water ice under a dark organic crust, a few hundred kilometres from rock hot enough to melt lead."
+    },
+    {
+      "id": "pluto-heart",
+      "text": "The nitrogen ice of Sputnik Planitia is turning over. Cells tens of kilometres wide rise and sink in slow convection, warmed from below, and glaciers flow into the basin from the surrounding highlands."
+    },
+    {
+      "id": "halley-dust",
+      "text": "The dust analyser counts grains rich in carbon, hydrogen, oxygen and nitrogen, the dark organic material that coats the nucleus. It is some of the oldest unaltered matter in the system."
+    },
+    {
+      "id": "iapetus-ridge",
+      "text": "A ridge up to twenty kilometres high runs along Iapetus's equator, so straight it looks built. It may be the remains of a ring that fell, or a bulge frozen in place when the young moon spun faster."
+    },
+    {
+      "id": "miranda-cliff",
+      "text": "The altimeter measures Verona Rupes at about twenty kilometres from rim to floor, the tallest cliff known. In Miranda's weak gravity a dropped tool would take about twelve minutes to reach the bottom."
     }
   ]
 }
