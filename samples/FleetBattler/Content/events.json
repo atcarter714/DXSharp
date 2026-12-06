@@ -135,6 +135,157 @@
       "id": "triton-nightside", "title": "Night-side plumes",
       "source": "Triton / long-baseline interferometer", "body": "triton", "fragment": "triton-nightside",
       "artwork": "Lab", "accept": "Archive the plume chemistry", "science": 48
+    },
+    {
+      "id": "mars-buried-ice",
+      "title": "Ice under the dust",
+      "source": "Mars / shallow radar team",
+      "body": "mars",
+      "fragment": "mars-buried-ice",
+      "artwork": "Scout",
+      "accept": "Map the ice sheets",
+      "science": 20,
+      "declineReward": {
+        "label": "Sell the drilling rights",
+        "ore": 45
+      }
+    },
+    {
+      "id": "phobos-grooves",
+      "title": "The grooves are stretch marks",
+      "source": "Phobos / geodesy team",
+      "body": "phobos",
+      "fragment": "phobos-grooves",
+      "artwork": "Flyby",
+      "accept": "Publish the tidal model",
+      "science": 14
+    },
+    {
+      "id": "io-flux-tube",
+      "title": "A current between worlds",
+      "source": "Io / plasma instruments",
+      "body": "io",
+      "fragment": "io-flux-tube",
+      "artwork": "Burn",
+      "accept": "Tap the flux tube",
+      "energy": 30,
+      "declineReward": {
+        "label": "Archive the field data",
+        "science": 24
+      }
+    },
+    {
+      "id": "ganymede-aurora",
+      "title": "The aurora that rocks",
+      "source": "Ganymede / magnetometer team",
+      "body": "ganymede",
+      "fragment": "ganymede-aurora",
+      "artwork": "Lab",
+      "accept": "Model the hidden ocean",
+      "science": 26
+    },
+    {
+      "id": "callisto-quiet-ground",
+      "title": "Quiet ground",
+      "source": "Callisto / radiation survey",
+      "body": "callisto",
+      "fragment": "callisto-quiet-ground",
+      "artwork": "Yard",
+      "accept": "Stake a base site",
+      "ore": 30,
+      "energy": 10
+    },
+    {
+      "id": "enceladus-plumes",
+      "title": "Sand in the spray",
+      "source": "Enceladus / plume sampler",
+      "body": "enceladus",
+      "fragment": "enceladus-plumes",
+      "artwork": "Lab",
+      "accept": "Publish the vent chemistry",
+      "science": 40,
+      "declineReward": {
+        "label": "Sell the samples to Helix",
+        "energy": 45
+      }
+    },
+    {
+      "id": "vesta-mantle",
+      "title": "The mantle in the crater",
+      "source": "Vesta / mineral mapping",
+      "body": "vesta",
+      "fragment": "vesta-mantle",
+      "artwork": "Mine",
+      "accept": "Open the basin to miners",
+      "ore": 50
+    },
+    {
+      "id": "psyche-metal",
+      "title": "A world of iron",
+      "source": "Psyche / gamma-ray spectrometer",
+      "body": "psyche",
+      "fragment": "psyche-metal",
+      "artwork": "Mine",
+      "accept": "Assay the metal",
+      "ore": 70,
+      "declineReward": {
+        "label": "Publish the core model",
+        "science": 30
+      }
+    },
+    {
+      "id": "mercury-polar-ice",
+      "title": "Ice in the hottest place",
+      "source": "Mercury / polar radar",
+      "body": "mercury",
+      "fragment": "mercury-polar-ice",
+      "artwork": "Scout",
+      "accept": "Chart the cold traps",
+      "science": 18,
+      "declineReward": {
+        "label": "Claim the crater floors",
+        "ore": 35
+      }
+    },
+    {
+      "id": "pluto-heart",
+      "title": "The heart is moving",
+      "source": "Pluto / imaging team",
+      "body": "pluto",
+      "fragment": "pluto-heart",
+      "artwork": "Flyby",
+      "accept": "Archive the glacier flow",
+      "science": 30
+    },
+    {
+      "id": "halley-dust",
+      "title": "Dark dust",
+      "source": "Halley / dust analyser",
+      "body": "halley",
+      "fragment": "halley-dust",
+      "artwork": "Burn",
+      "accept": "Return the organics",
+      "science": 24
+    },
+    {
+      "id": "iapetus-ridge",
+      "title": "The wall around the equator",
+      "source": "Iapetus / topography team",
+      "body": "iapetus",
+      "fragment": "iapetus-ridge",
+      "artwork": "Flyby",
+      "accept": "Survey the ridge",
+      "science": 20
+    },
+    {
+      "id": "miranda-cliff",
+      "title": "The tallest cliff",
+      "source": "Miranda / laser altimeter",
+      "body": "miranda",
+      "fragment": "miranda-cliff",
+      "artwork": "Scout",
+      "accept": "Publish the fault map",
+      "science": 22
     }
   ]
 }

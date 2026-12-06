@@ -39,7 +39,20 @@
         "europa-tidal-clock",
         "charon-baseline",
         "titan-return",
-        "triton-nightside"
+        "triton-nightside",
+        "mars-buried-ice",
+        "phobos-grooves",
+        "io-flux-tube",
+        "ganymede-aurora",
+        "callisto-quiet-ground",
+        "enceladus-plumes",
+        "vesta-mantle",
+        "psyche-metal",
+        "mercury-polar-ice",
+        "pluto-heart",
+        "halley-dust",
+        "iapetus-ridge",
+        "miranda-cliff"
       ],
       "description": "Survey new worlds from Earth orbit. Build extraction sites, defend convoys and send your first expedition to Proxima.",
       "frontierProgression": true
@@ -61,7 +74,20 @@
         "europa-tidal-clock",
         "charon-baseline",
         "titan-return",
-        "triton-nightside"
+        "triton-nightside",
+        "mars-buried-ice",
+        "phobos-grooves",
+        "io-flux-tube",
+        "ganymede-aurora",
+        "callisto-quiet-ground",
+        "enceladus-plumes",
+        "vesta-mantle",
+        "psyche-metal",
+        "mercury-polar-ice",
+        "pluto-heart",
+        "halley-dust",
+        "iapetus-ridge",
+        "miranda-cliff"
       ],
       "description": "A peaceful survey commission with a stocked laboratory. Chart the outer worlds and investigate the signals in their shadows.",
       "startingSites": [

@@ -632,6 +632,168 @@
       "work": 1500,
       "extractionBonus": 1,
       "surveyBonus": 4
+    },
+    {
+      "id": "frontier.regolith-electrolysis",
+      "branch": "Industry",
+      "name": "Molten regolith electrolysis",
+      "requires": [
+        "ColdTraps"
+      ],
+      "artwork": "Mine",
+      "description": "Passing current through molten regolith strips oxygen from the oxides and leaves iron and silicon behind. Every working site now returns its slag as usable metal and its oxygen as propellant.",
+      "benefit": "+1 ORE PER PRODUCING BODY",
+      "ore": 30,
+      "energy": 34,
+      "science": 62,
+      "work": 1900,
+      "extractionBonus": 1
+    },
+    {
+      "id": "frontier.asteroid-bagging",
+      "branch": "Industry",
+      "name": "Asteroid capture bags",
+      "requires": [
+        "frontier.refinery-slag",
+        "Radiators"
+      ],
+      "artwork": "Miner",
+      "description": "Rubble-pile asteroids crumble when drilled. A woven bag closed around a small body holds the loose material while the refinery works it, so nothing drifts away under the cutters.",
+      "benefit": "+1 ORE PER PRODUCING BODY",
+      "ore": 36,
+      "energy": 30,
+      "science": 70,
+      "work": 2100,
+      "extractionBonus": 1
+    },
+    {
+      "id": "frontier.neutron-spectrometry",
+      "branch": "Sensors",
+      "name": "Neutron spectrometry",
+      "requires": [
+        "PrecisionSensors"
+      ],
+      "artwork": "Scout",
+      "description": "Cosmic rays knock neutrons out of a surface, and hydrogen slows them down. Counting the slow neutrons from orbit maps buried ice and hydrated minerals a metre deep, so every survey finds more worth digging.",
+      "benefit": "+5 ORE PER COMPLETED SURVEY",
+      "ore": 20,
+      "energy": 28,
+      "science": 58,
+      "work": 1800,
+      "surveyBonus": 5
+    },
+    {
+      "id": "frontier.seismic-penetrators",
+      "branch": "Sensors",
+      "name": "Seismic penetrators",
+      "requires": [
+        "frontier.thermal-drill"
+      ],
+      "artwork": "Burn",
+      "description": "Darts dropped from orbit bury themselves in the crust and listen. Their ringing after each impact traces layers of ice, rock and metal far below the reach of any orbital sensor.",
+      "benefit": "+6 ORE PER COMPLETED SURVEY",
+      "ore": 34,
+      "energy": 30,
+      "science": 72,
+      "work": 2200,
+      "surveyBonus": 6
+    },
+    {
+      "id": "frontier.gravity-gradiometry",
+      "branch": "Sensors",
+      "name": "Gravity gradiometry",
+      "requires": [
+        "frontier.survey-baseline"
+      ],
+      "artwork": "Flyby",
+      "description": "Paired accelerometers feel the pull of dense rock change from one side of the hull to the other. A scout now maps a body's interior on every pass instead of waiting for a full rotation of imagery.",
+      "benefit": "SURVEY AT 7 WORK PER TICK",
+      "ore": 24,
+      "energy": 36,
+      "science": 80,
+      "work": 2400,
+      "scanRate": 7
+    },
+    {
+      "id": "frontier.power-beaming",
+      "branch": "Infrastructure",
+      "name": "Laser power beaming",
+      "requires": [
+        "ThermalStores"
+      ],
+      "artwork": "Receiver",
+      "description": "Arrays near the homeworld beam power to ships and outposts in shadow, so a vessel no longer burns stored energy to keep its systems warm through a long coast.",
+      "benefit": "REDUCE UPKEEP BY 1 ENERGY PER CYCLE",
+      "ore": 38,
+      "energy": 44,
+      "science": 76,
+      "work": 2300,
+      "upkeepReduction": 1
+    },
+    {
+      "id": "frontier.station-keeping",
+      "branch": "Doctrine",
+      "name": "Autonomous station keeping",
+      "requires": [
+        "AttitudeJets"
+      ],
+      "artwork": "Corvette",
+      "description": "Ships parked in orbit used to wake a crew to trim every drift. Onboard navigators now hold position on their own, burning less propellant and keeping fewer watches.",
+      "benefit": "REDUCE UPKEEP BY 1 ENERGY PER CYCLE",
+      "ore": 26,
+      "energy": 32,
+      "science": 64,
+      "work": 2000,
+      "upkeepReduction": 1
+    },
+    {
+      "id": "frontier.capacitor-banks",
+      "branch": "Warfare",
+      "name": "Pulse capacitor banks",
+      "requires": [
+        "HeavyFrames"
+      ],
+      "artwork": "Corvette",
+      "description": "Ceramic capacitor banks discharge in microseconds, letting each mount fire a harder shot without waiting on the reactor to recharge.",
+      "benefit": "INCREASE WARSHIP DAMAGE",
+      "ore": 44,
+      "energy": 40,
+      "science": 78,
+      "work": 2400,
+      "damageBonus": 3
+    },
+    {
+      "id": "frontier.phased-optics",
+      "branch": "Doctrine",
+      "name": "Optical phased arrays",
+      "requires": [
+        "frontier.aperture"
+      ],
+      "artwork": "Lab",
+      "description": "Thousands of small emitters steer one beam by timing alone. With no mirrors to slew, fire control holds a lock on a target farther out and switches between targets faster.",
+      "benefit": "LONGER-RANGE FIRE CONTROL",
+      "ore": 30,
+      "energy": 56,
+      "science": 104,
+      "work": 2700,
+      "rangeBonus": 2
+    },
+    {
+      "id": "frontier.magnetoplasma",
+      "branch": "Propulsion",
+      "name": "Magnetoplasma drive",
+      "requires": [
+        "Drive",
+        "Radiators"
+      ],
+      "artwork": "Burn",
+      "description": "Radio waves heat argon into plasma and a magnetic nozzle throws it out far faster than any chemical exhaust. The drive bridges the long-burn engines and pulsed fusion.",
+      "benefit": "FASTER TRANSFERS ON THE SAME PROPELLANT",
+      "ore": 40,
+      "energy": 42,
+      "science": 70,
+      "work": 2200,
+      "exhaustPercent": 200
     }
   ]
 }

@@ -107,7 +107,8 @@ internal sealed partial class FleetSimulation {
         var drive = DriveOf( role );
         if ( faction != 0 ) return drive;
         int percent = 100;
-        for ( var topic = (ResearchTopic)0; topic < ResearchTopic.Count; ++topic )
+        // Every project counts, the data-only ones research.json adds after the built-in topics included.
+        for ( var topic = (ResearchTopic)0; (int)topic < ResearchCatalog.Current.Count; ++topic )
             if ( Researched( topic ) ) percent = Math.Max( percent, Tech( topic ).ExhaustPercent );
         return drive with { ExhaustKmS = drive.ExhaustKmS * percent / 100 };
     }

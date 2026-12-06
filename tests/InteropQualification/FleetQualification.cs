@@ -1674,11 +1674,31 @@ internal static class FleetQualification {
     }
 
     private static void VerifyExplorationCampaign( ) {
+        // Research added in data alone takes effect like the built-in projects: a magnetoplasma drive refits ships in
+        // port with exhaust two-thirds again as fast as the long-burn drive's, and spectrometry adds to every survey.
+        var refit = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        int hull = refit.FirstShip( 0 );
+        double DeltaVAfter( ResearchTopic? topic ) {
+            if ( topic is { } unlocked ) refit.PlayerFaction.Unlock( unlocked );
+            for ( int i = 0; i < 10; ++i ) refit.Step( );
+            return refit.SolDeltaV( hull );
+        }
+        double stock = DeltaVAfter( null ), longBurn = DeltaVAfter( ResearchTopic.Drive ),
+            plasma = DeltaVAfter( ResearchCatalog.Current.Resolve( "frontier.magnetoplasma" ) );
+        int survey = refit.PlayerFaction.Survey;
+        refit.PlayerFaction.Unlock( ResearchCatalog.Current.Resolve( "frontier.neutron-spectrometry" ) );
+        Require( stock > 0 && Math.Abs( plasma / longBurn - 200.0 / 150 ) < .02 && refit.PlayerFaction.Survey == survey + 5,
+            $"data-only research refits the drive ({stock:F2}, {longBurn:F2}, {plasma:F2} km/s) and adds to surveys" );
         var scenario = ScenarioCatalog.Load( "frontier" );
         var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
         fleet.StartScenario( scenario with { StartingSites = [PlanetFacility.Skimmer], Stores = new( 120, 90 ) } );
         var concession = scenario.Events.Single( story => story.Id == "combine-concession" );
         var baseline = scenario.Events.Single( story => story.Id == "charon-baseline" );
+        var marsIce = scenario.Events.Single( story => story.Id == "mars-buried-ice" );
+        var vesta = scenario.Events.Single( story => story.Id == "vesta-mantle" );
+        Require( !fleet.MeetsTrigger( marsIce ) && !fleet.MeetsTrigger( vesta ) && marsIce.Body == 7 && vesta.Body == SolarCatalog.Vesta &&
+            marsIce.Briefing.Accept.Length > 0 && marsIce.Decline.Stores.Ore > 0,
+            "survey discoveries wait for their own world's survey and offer a choice" );
         Require( !fleet.MeetsTrigger( concession ) && !fleet.MeetsTrigger( baseline ) &&
             baseline.Body == SolarCatalog.Charon && SolarCatalog.Get( baseline.Body ).Parent == SolarCatalog.Pluto &&
             fleet.RequiresDrive( SolarCatalog.Charon ) && !fleet.RequiresDrive( SolarCatalog.Europa ),
@@ -1698,6 +1718,7 @@ internal static class FleetQualification {
         }
         Require( fleet.MeetsTrigger( concession ) && !fleet.MeetsTrigger( baseline ) && fleet.RaidWarningTicks == 0 && fleet.ActiveRaids == 0,
             "only the matching survey triggers its concession, and home-system development alone is safe" );
+        Require( fleet.MeetsTrigger( marsIce ) && !fleet.MeetsTrigger( vesta ), "the Mars survey turns up its buried ice and not Vesta's discovery" );
         Require( fleet.BuildFacility( SolarCatalog.Ceres, PlanetFacility.Skimmer, new( 1 ) ), "open an outer extraction site" );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( SolarCatalog.Ceres, PlanetFacility.Skimmer ) == 0, "outer site commissions",
             Voyage( fleet, new( 1 ) ) + fleet.ConstructionDuration( PlanetFacility.Skimmer ) );
