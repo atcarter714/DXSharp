@@ -1432,17 +1432,62 @@ internal static class FleetQualification {
         Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "piracy fixture opens a trade route" );
         int commissioning = Voyage( fleet, new( 1 ) ) + FleetSimulation.Facility( PlanetFacility.Skimmer ).Duration;
         AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining triggers advance warning", commissioning + 120 );
+        // The map shows what each world yields per cycle and which worlds supply the homeworld: the working skimmer's
+        // ore at Jupiter, and a link from Jupiter but never from the homeworld to itself.
+        Require( fleet.OutputAt( body ).Ore == fleet.ExtractionIncome( body, fleet.Tick ) && fleet.OutputAt( body ).Ore > 0 &&
+            fleet.SuppliesHome( body ) && !fleet.SuppliesHome( FleetSimulation.Homeworld ) && !fleet.OutputAt( 0 ).Any,
+            $"the map reads Jupiter's output ({fleet.OutputAt( body )}) and its supply link home" );
         int warning = fleet.RaidWarningTicks, energy = fleet.Energy;
         Require( fleet.FundPatrol( ) && !fleet.FundPatrol( ) && fleet.RaidWarningTicks == warning + 900 &&
             fleet.Energy == energy - 15, "paid patrol spends energy once and buys time" );
         AdvanceUntil( fleet, () => fleet.PiracyCycles > 0, "raiders intercept ore and energy from an unescorted operation", 6000 );
         Require( fleet.PirateControlledBody == body && fleet.PirateOreLost > 0 && fleet.PirateEnergyLost > 0 &&
             fleet.CyanCount == 3 && fleet.Colony( 1 ).Population >= 8 && fleet.FactionCount( FactionId.Raiders ) == 1, "pirates leave civilians and settlements intact" );
+        VerifyHostileContacts( fleet );
         for ( int ship = 0; ship < fleet.Count; ++ship )
             if ( fleet.FactionOf( ship ) == FactionId.Raiders ) fleet.ApplyHullDamage( ship, FleetSimulation.HullCapacity );
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // At true scale a raider is far smaller than a pixel and the ship markers hide healthy ships, so the map marks every
+    // hostile squad: a reticle where it is on screen, and a pointer at the screen's edge toward one out of view or behind
+    // the camera. The strip under the clock switches the map's overlays, named in overlays.json, one toggle each.
+    private static void VerifyHostileContacts( FleetSimulation fleet ) {
+        var contacts = new MapContact[16];
+        int raiders = Enumerable.Range( 0, fleet.SquadCount ).First( squad => fleet.ShipCount( squad ) > 0 && !fleet.IsPlayerSquad( squad ) &&
+            fleet.FactionOf( fleet.FirstShip( squad ) ) == FactionId.Raiders );
+        var at = fleet.VisualCenter( new FleetSelection( raiders ), 1 );
+        var screen = new Vector2( 660, 500 );
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView( 1, screen.X / screen.Y, 1e3f, 1e9f );
+        var above = Matrix4x4.CreateLookAt( new Vector3( 0, 1e6f, 0 ), Vector3.Zero, Vector3.UnitZ ) * lens;
+        var away = Matrix4x4.CreateLookAt( new Vector3( 0, 1e6f, 0 ), new Vector3( 0, 2e6f, 0 ), Vector3.UnitZ ) * lens;
+        int seen = MapContacts.Gather( fleet, above, at, screen, 1, contacts );
+        var marked = contacts.AsSpan( 0, seen ).ToArray( );
+        var centred = marked.FirstOrDefault( c => c.Squad == raiders );
+        Require( seen > 0 && marked.All( c => !fleet.IsPlayerSquad( c.Squad ) && fleet.IsHostile( (int)FactionId.Sol, (int)c.Faction ) ) &&
+            centred.Ships == fleet.ShipCount( raiders ) && centred.OnScreen && Vector2.Distance( centred.Pixel, screen / 2 ) < 1,
+            $"the map marks the raiders where they are ({centred.Pixel}) and only squads hostile to Sol" );
+        seen = MapContacts.Gather( fleet, away, at, screen, 1, contacts );
+        var behind = contacts.AsSpan( 0, seen ).ToArray( ).First( c => c.Squad == raiders );
+        Require( !behind.OnScreen && (behind.Pixel.X < 0 || behind.Pixel.Y < 0 || behind.Pixel.X > screen.X || behind.Pixel.Y > screen.Y),
+            $"raiders behind the camera are placed past the screen's edge for the pointer ({behind.Pixel})" );
+        var toggles = new List<int>( );
+        for ( int x = 0; x < 660; ++x )
+            if ( FleetHud.Hit( new( x, 69 ), 660, 500, fleet, -1 ) is { Action: HudAction.ToggleLayer } hit && !toggles.Contains( hit.Index ) )
+                toggles.Add( hit.Index );
+        Require( toggles.SequenceEqual( MapOverlays.All.Select( o => (int)o.Layer ) ) && toggles.Aggregate( 0, ( all, layer ) => all | layer ) == (int)HudLayers.All,
+            $"the strip under the clock offers one toggle for each map overlay, in order ({string.Join( ",", toggles )})" );
+        using var overlays = FleetContent.Read( "overlays", "overlays" );
+        string text = overlays.RootElement.GetRawText( );
+        bool Rejects( string json ) {
+            try { using var doc = JsonDocument.Parse( json ); MapOverlays.Parse( doc.RootElement ); return false; }
+            catch ( InvalidDataException ) { return true; }
+        }
+        Require( MapOverlays.Parse( overlays.RootElement ).Length == 5 && Rejects( text.Replace( "\"Routes\"", "\"Names\"" ) ) &&
+            Rejects( text.Replace( "\"Routes\"", "\"All\"" ) ) && Rejects( "{\"overlays\":[]}" ),
+            "overlays.json lists every overlay once" );
     }
 
     // Ore, energy and science belong to the faction, not to a star system: Proxima's chart draws on the same account as

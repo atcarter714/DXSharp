@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -56,6 +56,7 @@ internal sealed partial class FleetHud {
             return;
         }
 
+        if ( HasOverlays( fleet ) ) DrawOverlayStrip( layout, panels.Layers );
         PanelAt( 14, 63, 157, layout.OutlinerHeight( fleet ), SpaceDraw.Cyan );
         _canvas.Text( "FLEET OUTLINER", 23, 72, 1.35f, White );
         if ( fleet.Frontier ) text.TryWrite( $"{fleet.CyanCount} {fleet.PlayerFaction.Name} / {fleet.AmberCount} HOSTILE", out length );
@@ -152,6 +153,8 @@ internal sealed partial class FleetHud {
         }
         // Label the most important frame.Bodies first and drop any label that would overlap one already placed,
         // so the crowded inner system at full zoom shows the planets instead of a pile of names.
+        bool names = !HasOverlays( fleet ) || (panels.Layers & HudLayers.Names) != 0;
+        bool production = HasOverlays( fleet ) && (panels.Layers & HudLayers.Output) != 0;
         Span<int> order = stackalloc int[frame.Bodies.Length];
         int ordered = 0;
         for ( int rank = 0; rank <= (fleet.Solar ? 4 : 0); ++rank )
@@ -190,6 +193,13 @@ internal sealed partial class FleetHud {
             if ( x < 0 || x + textWidth > layout.Width || y < 3 || y > layout.Bottom - 12 ||
                 layout.BlocksMapLabel( labelBox, fleet, frame.Planet, frame.SelectionCount != 0, panels.ShipDetails,
                     frame.SurveyUnit is not null ) ) continue;
+            if ( !names ) {
+                // With names hidden the readout takes the name's place under the world.
+                if ( production && i > 0 )
+                    ProductionReadout( x + textWidth / 2, y - 3, fleet.OutputAt( i ), layout, fleet, frame.Planet,
+                        frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
+                continue;
+            }
             bool crowded = !_canvas.PlaceLabel( labelBox );
             if ( !crowded ) {
                 if ( !frame.BodyLabels.IsEmpty ) frame.BodyLabels[i] = labelBox * _canvas.Scale;
@@ -197,13 +207,19 @@ internal sealed partial class FleetHud {
                 _canvas.Text( name, x, y, 1, i == frame.Planet ? SpaceDraw.Cyan : i == 0 ? SpaceDraw.Amber : Label );
             }
             if ( i > 0 ) {
-                if ( !crowded && fleet.IsPirateControlled( i ) ) _canvas.FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
+                bool blockade = !crowded && fleet.IsPirateControlled( i );
+                if ( blockade ) _canvas.FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
+                if ( !crowded && production )
+                    ProductionReadout( x + textWidth / 2, labelBox.Y + labelBox.W + (blockade ? 12 : 1), fleet.OutputAt( i ), layout, fleet,
+                        frame.Planet, frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
                 if ( pinned ) continue;
                 var status = fleet.Planet( i );
                 if ( status.MineRemaining >= 0 ) FacilityMarker( body.X - body.Z - 6, body.Y - 4, status.MineRemaining, SpaceDraw.Amber );
                 if ( status.LabRemaining >= 0 ) FacilityMarker( body.X + body.Z + 1, body.Y - 4, status.LabRemaining, SpaceDraw.Cyan );
             }
         }
+
+        if ( HasOverlays( fleet ) && (panels.Layers & HudLayers.Contacts) != 0 ) DrawContacts( layout, frame, panels );
 
         if ( frame.WaitingDestination is { W: >= 0 and <= 1 } destination ) {
             destination /= _canvas.Scale;
@@ -331,6 +347,7 @@ internal sealed partial class FleetHud {
         if ( panels.Menu is { } popup ) ContextPanel( layout, fleet, popup, frame.SurveyUnit, frame.SelectionCount != 0 );
         DrawMinorNotices( layout, frame.Notices, frame.NoticeNow );
         if ( panels.CommandTab == CommandTab.Fleet && frame.Designer is not null ) DrawDesigner( layout, fleet, frame.Designer, frame.Pointer );
+        if ( HasOverlays( fleet ) && frame.Briefing is null ) DrawOverlayHint( layout, panels.Layers, frame.Pointer );
         if ( frame.Briefing is { } prompt ) DrawBriefing( layout, prompt );
         Submit( commands, pipeline, upload, frame.Width, frame.Height );
     }
@@ -544,6 +561,7 @@ internal sealed partial class FleetHud {
             return new( HudAction.ScrollFleet, Math.Clamp( (int)MathF.Round( limit * (p.Y - track.Y) / track.W ), 0, limit ) );
         var clock = HitClock( layout, p );
         if ( clock.Action != HudAction.None ) return clock;
+        if ( HasOverlays( fleet ) && HitOverlays( layout, p ) is { Action: HudAction.ToggleLayer } overlay ) return overlay;
         if ( navigator && Navigator( layout ) is { } bar ) {
             if ( Contains( p, bar.X, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, -1 );
             if ( Contains( p, bar.X + bar.Z - 26, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, 1 );
@@ -601,6 +619,7 @@ internal sealed partial class FleetHud {
 
         internal bool BlocksMapLabel( Vector4 label, FleetSimulation fleet, int planet, bool selected, bool details, bool flightPlan ) =>
             Overlaps( label, 14, 12, Width - 28, 41 ) ||
+            HasOverlays( fleet ) && OverlayStrip( this ) is { Z: > 0 } strip && Overlaps( label, strip.X - 4, strip.Y - 4, strip.Z + 8, strip.W + 8 ) ||
             Overlaps( label, 14, 63, 157, OutlinerHeight( fleet ) ) ||
             Overlaps( label, Right, 63, 171, 76 ) ||
             PlanetVisible && (fleet.Frontier && planet >= 0

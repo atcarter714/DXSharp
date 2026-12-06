@@ -3,6 +3,11 @@ using System.Numerics;
 namespace FleetBattler;
 
 internal readonly record struct ResourceCost( int Ore, int Energy, int Science = 0 );
+// One world's yield per economy cycle.
+internal readonly record struct BodyOutput( int Ore, int Energy, int Science ) {
+    internal bool Any => Ore > 0 || Energy > 0 || Science > 0;
+}
+
 internal enum ResearchTopic { Industry, Weapons, Drive, Habitation, Astrometry, Escorts, Fusion, FleetLogistics, HeavyIndustry,
     PrecisionSensors, WideSearch, HeavyFrames, CapitalFrames, GunneryDoctrine, ShieldDoctrine, SurfaceEngineering, OrbitalEngineering,
     ColdTraps, Radiators, AttitudeJets, Occultation, ParallelSlips, ThermalStores, ConvoyWindows, ClosedEcology, ClimateEngineering, Count }
@@ -116,6 +121,27 @@ internal sealed partial class FleetSimulation {
         if ( sum > 0 && Researched( ResearchTopic.HeavyIndustry ) ) sum += Tech( ResearchTopic.HeavyIndustry ).ExtractionBonus;
         if ( sum > 0 && Researched( ResearchTopic.ColdTraps ) ) sum += Tech( ResearchTopic.ColdTraps ).ExtractionBonus;
         return sum > 0 ? sum + PlayerFaction.Extraction : 0;
+    }
+
+    // What one world adds to the faction's stores each economy cycle, for the map's production readout: its extraction
+    // (before any levy, which is taken from the total), the energy of its arrays, and the science of its labs and
+    // observatories. Only a frontier campaign has an economy; elsewhere every world reads zero.
+    internal BodyOutput OutputAt( int body ) {
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
+        int energy = (Established && body == Homeworld ? EarthOutput : 0) + Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta );
+        return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
+
+        int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
+    }
+
+    // Whether a world is tied into the faction's supply chain: a settlement, or any structure of the faction's standing
+    // there. The homeworld is the hub every link runs to, so it is never linked to itself.
+    internal bool SuppliesHome( int body ) {
+        if ( !Frontier || body <= 0 || body == Homeworld || body >= _bodyStore.Poses.Length ) return false;
+        if ( Colony( body ).Population > 0 ) return true;
+        foreach ( var facility in Facilities )
+            if ( SiteRemaining( body, facility ) == 0 ) return true;
+        return false;
     }
 
     internal int OrbitalExtractionYield( int body ) => Colonizable( body ) ? DepositYield( body ) / 2 : DepositYield( body );

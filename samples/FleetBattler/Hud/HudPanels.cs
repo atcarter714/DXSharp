@@ -9,6 +9,8 @@ internal sealed class HudPanels {
     internal bool ShipDetails, BuildCatalog;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;
+    // The map overlays on show. A preference, so entering another system keeps it.
+    internal HudLayers Layers = HudLayers.All;
 
     // Closes everything on entering a system; dispatch is the newest report to show when the events tab opens.
     internal void Reset( int dispatch ) {

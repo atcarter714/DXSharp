@@ -45,7 +45,7 @@ internal static class BattleDraw {
             float2 uv = corners[id];
             float2 screenScale = float2(Viewport.x,Viewport.y)*0.5;
             // lift carries each end's height above the frame's origin, which is zero on a board that plays in the plane.
-            float overlayLift = input.style.z == 2 || input.style.z == 4 || input.style.z == 5 || input.style.z == 8 ? 0 : 0.36;
+            float overlayLift = input.style.z == 2 || input.style.z == 4 || input.style.z == 5 || input.style.z == 8 || input.style.z == 13 ? 0 : 0.36;
             float4 start = mul(float4(input.segment.x,overlayLift+input.lift.x,input.segment.y,1),ViewProjection);
             float4 end = mul(float4(input.segment.z,overlayLift+input.lift.y,input.segment.w,1),ViewProjection);
             float2 delta = (end.xy/end.w-start.xy/start.w)*screenScale;
@@ -154,6 +154,14 @@ internal static class BattleDraw {
             if (input.style.z == 5) {
                 clip(0.26-abs(input.uv.y));
                 return float4(0.11,0.16,0.23,1);
+            }
+            if (input.style.z == 13) {
+                // A supply link: a faint dashed hairline whose dashes run toward the homeworld at the segment's end
+                // (style.x is seconds of wall time), turning amber and standing still when a blockade cuts it (style.y).
+                clip(0.22-abs(input.uv.y));
+                float cut = input.style.y;
+                clip(frac(input.uv.x*60 - input.style.x*1.5*(1-cut))-0.55);
+                return float4(lerp(float3(0.16,0.42,0.50),float3(0.66,0.38,0.17),cut),1);
             }
             if (input.style.z == 2) {
                 // The route: a hairline about a pixel and a quarter wide, in a muted amber that reads against the dark
