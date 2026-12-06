@@ -42,6 +42,7 @@ internal sealed class SystemCamera {
     internal int TrackedBody { get; private set; } = -1;
     internal FleetSelection? TrackedUnit { get; private set; }
     private bool _inspectUnit;
+    private bool _zoomingAtCursor;
     internal bool Tracking => TrackedBody >= 0 || TrackedUnit is not null;
 
     // The body a followed unit's view is held on while its orbit fits on screen, or -1 while the view follows the unit.
@@ -71,6 +72,7 @@ internal sealed class SystemCamera {
         TrackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
         TrackedUnit = null;
         _inspectUnit = false;
+        _zoomingAtCursor = false;
         ViewLift = 0;
     }
 
@@ -78,6 +80,7 @@ internal sealed class SystemCamera {
         TrackedBody = body;
         TrackedUnit = null;
         _inspectUnit = false;
+        _zoomingAtCursor = false;
         Focus = fleet.VisualBody( body, interpolation ).Center;
     }
 
@@ -92,6 +95,7 @@ internal sealed class SystemCamera {
     internal void TrackUnit( FleetSimulation fleet, FleetSelection unit, float interpolation, bool inspect = false ) {
         TrackedBody = -1;
         TrackedUnit = unit;
+        _zoomingAtCursor = false;
         _inspectUnit = inspect && fleet.Solar;
         FollowAnchor = -1;
         Focus = UnitPosition( fleet, unit, interpolation );
@@ -111,7 +115,8 @@ internal sealed class SystemCamera {
     internal void LookAt( FleetSimulation fleet, WorldPoint position ) {
         TrackedBody = -1;
         TrackedUnit = null;
-        Focus = double.IsFinite( position.X ) && double.IsFinite( position.Y )
+        _zoomingAtCursor = false;
+        Focus = double.IsFinite( position.X ) && double.IsFinite( position.Y ) && double.IsFinite( position.Z )
             ? position.Clamp( fleet.NavigationRadius )
             : fleet.Bodies[FleetSimulation.Homeworld].Center;
     }
@@ -125,6 +130,7 @@ internal sealed class SystemCamera {
 
     // Turn and tilt the view by a mouse drag, within the limits in Content/camera.json.
     internal void Orbit( float dx, float dy ) {
+        _zoomingAtCursor = false;
         Yaw = MathF.IEEERemainder( Yaw - dx * 0.006f, MathF.Tau );
         var limits = CameraLimits.Current;
         Tilt = Math.Clamp( Tilt + dy * limits.TiltPerPixel, limits.TiltMin, limits.TiltMax );
@@ -133,7 +139,15 @@ internal sealed class SystemCamera {
     // Zoom by wheel notches. When nothing is followed, the point under the cursor (anchor) stays put on screen.
     internal void ZoomBy( FleetSimulation fleet, float notches, WorldPoint? anchor ) {
         float next = Math.Clamp( Zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, notches ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
-        if ( !Tracking && anchor is { } point ) LookAt( fleet, Focus + (point - Focus) * (1 - next / Zoom) );
+        if ( !Tracking && anchor is { } point ) {
+            if ( next == Zoom ) return;
+            if ( fleet.Solar ) {
+                Focus = (ViewFocus + WorldPoint.Delta( point, ViewFocus ) * (1 - next / MathF.Max( ViewZoom, ViewLift ))).Clamp( fleet.NavigationRadius );
+                ViewZoom = MathF.Max( ViewZoom, ViewLift );
+                ViewLift = 0;
+                _zoomingAtCursor = true;
+            } else LookAt( fleet, Focus + (point - Focus) * (1 - next / Zoom) );
+        }
         Zoom = next;
     }
 
@@ -161,10 +175,21 @@ internal sealed class SystemCamera {
         }
         // Glide toward a new focus a little slower than zoom and tilt, and rise while crossing open space so the
         // start and the destination stay in view, then settle back down as the camera arrives.
-        ViewFocus = WorldPoint.Mix( ViewFocus, Focus, 1 - MathF.Exp( -6 * seconds ) );
-        ViewLift = float.Lerp( ViewLift, WorldPoint.Distance( ViewFocus, Focus ) / radius * .7f, blend );
         // Blend zoom in log space so a glide from one moon out to the whole solar system moves at an even pace.
-        ViewZoom = MathF.Exp( float.Lerp( MathF.Log( ViewZoom ), MathF.Log( Zoom ), blend ) );
+        float nextZoom = MathF.Exp( float.Lerp( MathF.Log( ViewZoom ), MathF.Log( Zoom ), blend ) );
+        if ( _zoomingAtCursor ) {
+            float remaining = Zoom - ViewZoom;
+            float amount = MathF.Abs( remaining ) <= Zoom * 1e-5f ? 1 : Math.Clamp( (nextZoom - ViewZoom) / remaining, 0, 1 );
+            ViewFocus = WorldPoint.Mix( ViewFocus, Focus, amount );
+            if ( amount == 1 ) {
+                nextZoom = Zoom;
+                _zoomingAtCursor = false;
+            }
+        } else {
+            ViewFocus = WorldPoint.Mix( ViewFocus, Focus, 1 - MathF.Exp( -6 * seconds ) );
+            ViewLift = float.Lerp( ViewLift, WorldPoint.Distance( ViewFocus, Focus ) / radius * .7f, blend );
+        }
+        ViewZoom = nextZoom;
         ViewTilt = float.Lerp( ViewTilt, Tilt, blend );
         ViewYaw += MathF.IEEERemainder( Yaw - ViewYaw, MathF.Tau ) * blend;
     }
@@ -175,7 +200,23 @@ internal sealed class SystemCamera {
     // The orthographic view of the board plane for a viewport aspect ratio (width over height). A board keeps its whole
     // plane inside the depth range. Sol at true scale (trueScale) is too deep for that: a depth range a few AU deep
     // steps tens of kilometres at a time, coarser than a ship, so its depth range follows the view's size instead.
-    internal CameraFrame Frame( float boardRadius, float aspect, bool trueScale = false ) {
+    internal CameraFrame Frame( FleetSimulation fleet, float aspect, float interpolation ) {
+        float minimumEyeDistance = 0;
+        if ( fleet.Solar ) {
+            float width = fleet.BoardRadius * MathF.Max( ViewZoom, ViewLift ) * MathF.Max( aspect, 1 / aspect );
+            for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
+                var body = fleet.VisualBody( i, interpolation );
+                float distance = WorldPoint.Distance( body.Center, ViewFocus );
+                // Keep close-up views of a planet and its rings inside both depth planes even when only a limb fits.
+                float extent = body.Radius * 2.2f;
+                if ( distance <= extent + 2 * width )
+                    minimumEyeDistance = MathF.Max( minimumEyeDistance, (distance + extent) * 1.05f );
+            }
+        }
+        return Frame( fleet.BoardRadius, aspect, fleet.Solar, minimumEyeDistance );
+    }
+
+    internal CameraFrame Frame( float boardRadius, float aspect, bool trueScale = false, float minimumEyeDistance = 0 ) {
         float radius = boardRadius;
         float halfHeight = radius * MathF.Max( ViewZoom, ViewLift ) / MathF.Min( aspect, 1 );
         // The view focus is the render origin, so the matrices look at (0, 0) and every drawn offset stays small.
@@ -188,7 +229,8 @@ internal sealed class SystemCamera {
         // Back the eye off as the view widens or flattens, so the plane's near edge stays in front of the eye and a
         // nearly edge-on view of the whole solar system stays inside the depth range.
         float span = 1.2f * halfHeight * MathF.Max( aspect, 1 ) / MathF.Max( MathF.Abs( elevation ), .04f );
-        float eyeDistance = trueScale ? MathF.Max( span, 4 * halfHeight * MathF.Max( aspect, 1 ) ) : MathF.Max( 1.83f * radius, span );
+        float eyeDistance = trueScale ? MathF.Max( minimumEyeDistance, MathF.Max( span, 4 * halfHeight * MathF.Max( aspect, 1 ) ) )
+            : MathF.Max( 1.83f * radius, span );
         float far = trueScale ? 2 * eyeDistance : 2 * eyeDistance + 3.17f * radius;
         var view = Matrix4x4.CreateLookAt( cameraTarget + eyeDistance * new Vector3( side * horizontal, elevation, forward * horizontal ),
             cameraTarget, Vector3.UnitY );

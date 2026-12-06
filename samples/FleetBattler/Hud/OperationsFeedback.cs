@@ -2,22 +2,44 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal readonly record struct MapSite( Vector2 Pixel, int Body, PlanetFacility Facility, int Remaining, int Duration, bool Producing = false );
+internal readonly record struct MapSite( Vector2 Pixel, int Body, PlanetFacility Facility, int Remaining, int Duration,
+    bool Producing = false, float OrbitRadius = 0 );
 internal enum HoverKind { None, Ship, Site, Body }
 internal readonly record struct MapHover( HoverKind Kind, int Index, Vector2 Target, Vector2 Pointer );
 
 internal sealed partial class FleetHud {
     internal static string SiteName( PlanetFacility facility ) => FleetSimulation.Facility( facility ).Name;
 
-    private void OperationsFeedback( Layout layout, FleetSimulation fleet, ReadOnlySpan<Vector4> bodies,
-        ReadOnlySpan<MapSite> sites, MapHover hover, float speed, int planet ) {
+    // Above this screen speed, keep orbital annotations next to the host rather than crossing its silhouette each pass.
+    internal static bool OrbitLabelStationary( double radius, double period, float worldPerPixel, float speed ) =>
+        radius > 0 && period > 0 && worldPerPixel > 0 &&
+        radius * Math.Tau / period * (3600 * speed) > 120 * worldPerPixel;
+
+    private void OperationsFeedback( Layout layout, in FlightHudFrame frame ) {
+        var fleet = frame.Fleet;
+        var bodies = frame.Bodies;
+        var sites = frame.Sites;
+        var hover = frame.Hover;
+        float speed = frame.Speed;
+        int planet = frame.Planet;
+        Span<int> pinnedSites = stackalloc int[bodies.Length];
+        pinnedSites.Clear( );
         foreach ( var site in sites ) {
+            if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) continue;
+            var point = site.Pixel / _canvas.Scale;
+            if ( fleet.Solar && site.OrbitRadius > 0 ) {
+                double radius = site.OrbitRadius;
+                double period = Math.Tau * Math.Sqrt( radius * radius * radius / Orbits.Ephemeris.Sol.Mu[site.Body] );
+                if ( OrbitLabelStationary( radius, period, frame.WorldPerPixel * _canvas.Scale, speed ) ) {
+                    var host = bodies[site.Body] / _canvas.Scale;
+                    point = new( host.X - MathF.Max( host.Z + 62, 82 ), host.Y - 6 + 23 * pinnedSites[site.Body]++ );
+                }
+            }
             if ( site.Remaining <= 0 ) {
                 if ( site.Facility == PlanetFacility.Yard )
-                    MapLabel( site.Pixel, fleet.YardAt( site.Body ) == 0 ? "SHIPYARD" : "CIVILIAN DOCK", layout, fleet, planet );
+                    MapLabel( point * _canvas.Scale, fleet.YardAt( site.Body ) == 0 ? "SHIPYARD" : "CIVILIAN DOCK", layout, fleet, planet );
                 continue;
             }
-            var point = site.Pixel / _canvas.Scale;
             if ( point.X < 28 || point.X >= layout.Width - 28 || point.Y < 70 || point.Y >= layout.Bottom - 17 ||
                  layout.Blocks( point, fleet, planet ) ) continue;
             bool enRoute = !site.Producing && fleet.SiteEnRoute( site.Body, site.Facility );
@@ -30,6 +52,11 @@ internal sealed partial class FleetHud {
             var status = fleet.Planet( body );
             if ( status.SurveyUnit is null ) continue;
             var p = new Vector2( bodies[body].X, bodies[body].Y + bodies[body].Z ) / _canvas.Scale + new Vector2( 0, 22 );
+            if ( fleet.Solar && !frame.BodyLabels.IsEmpty ) {
+                var label = frame.BodyLabels[body] / _canvas.Scale;
+                if ( label.Z <= 0 ) continue;
+                p = new( label.X + label.Z / 2, label.Y + label.W + 2 );
+            }
             if ( p.X >= 20 && p.X < layout.Width - 20 && p.Y >= 55 && p.Y < layout.Bottom - 12 &&
                  !layout.Blocks( p, fleet, planet ) )
                 Progress( p + new Vector2( -16, 0 ), 32, status.SurveyProgress, SpaceDraw.Cyan );

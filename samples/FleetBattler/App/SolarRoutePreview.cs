@@ -20,7 +20,7 @@ internal sealed class SolarRoutePreview {
         Span<BattleEffect> effects ) {
         var plan = fleet.Plan( unit );
         var phase = fleet.RoutePhase( unit );
-        if ( phase is NavigationPhase.Stranded or NavigationPhase.Parked ) {
+        if ( phase is NavigationPhase.Window or NavigationPhase.Stranded or NavigationPhase.Parked ) {
             _count = 0;
             return 0;
         }

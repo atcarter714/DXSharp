@@ -77,7 +77,7 @@ internal sealed class SystemView {
         float aspect = (float)viewport.Width / viewport.Height;
         float seconds = (float)Math.Clamp( frame.Elapsed.TotalSeconds, 0, .1 );
         _camera.Update( fleet, interpolation, seconds );
-        var cameraFrame = _camera.Frame( radius, aspect, fleet.Solar );
+        var cameraFrame = _camera.Frame( fleet, aspect, interpolation );
         float halfHeight = cameraFrame.HalfHeight;
         var viewProjection = _view.ViewProjection = cameraFrame.ViewProjection;
         _view.InverseViewProjection = cameraFrame.InverseViewProjection;
@@ -160,8 +160,9 @@ internal sealed class SystemView {
             int duration = fleet.ConstructionDuration( facility );
             int shipRemaining = yard ? fleet.ShipRemaining( body ) : 0;
             bool producing = shipRemaining > 0;
+            float orbitRadius = fleet.Solar ? WorldPoint.Distance( point, fleet.VisualBody( body, interpolation ).Center ) : 0;
             _view.ScreenSites[_view.SiteCount++] = new( pixel, body, facility, producing ? shipRemaining : remaining,
-                producing ? fleet.YardQueue( body )[0].Duration : duration, producing );
+                producing ? fleet.YardQueue( body )[0].Duration : duration, producing, orbitRadius );
             var (size, tint) = facility switch {
                 PlanetFacility.Yard => (0.77f, new Vector4( 1.8f, 1.42f, 0.57f, 1 )),
                 PlanetFacility.Mine or PlanetFacility.Skimmer => (0.50f, new Vector4( 1.8f, 1.12f, 0.47f, 1 )),
@@ -251,6 +252,7 @@ internal sealed class SystemView {
             float clearance = MathF.Max( SpaceDraw.SelectionRadius( fleet, scene.Selected ), worldPerPixel * SpaceDraw.SelectionRingPixels ) + worldPerPixel * 7;
             pulseCount += fleet.Solar
                 ? _solarRoute.Fill( fleet, navigator, scene.Camera, new( viewport.Width, viewport.Height ), interpolation, _effects.AsSpan( pulseCount ) )
+                : fleet.RoutePhase( navigator ) == NavigationPhase.Window ? 0
                 : BattleDraw.FillRoute( fleet, navigator, _effects.AsSpan( pulseCount ), origin, interpolation, clearance );
         }
         if ( fleet.Frontier ) {
@@ -362,6 +364,9 @@ internal sealed class SystemView {
             Fleet = fleet, Width = viewport.Width, Height = viewport.Height,
             Selected = selected, SelectionCount = selection.Count, SelectedShips = selection.Ships, SurveyUnit = unit, Planet = _player.Planet,
             Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ), BodyLabels = _view.BodyLabels,
+            WaitingDestination = fleet.Frontier && selection.Primary >= 0
+                ? _view.WaitingDestination( fleet, unit ?? new( fleet.SquadronOf( selection.Primary ), selection.Primary ) ) : null,
+            WorldPerPixel = 2 * halfHeight / viewport.Height, TrackedBody = _camera.TrackedBody,
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.Solar ? kuiperLabels : default, Drag = drag,
             DepthPerPixel = 2 * halfHeight / viewport.Height / (cameraFrame.Far - (fleet.Solar ? 0 : 0.1f)), Interpolation = interpolation,

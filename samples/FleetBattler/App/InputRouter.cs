@@ -359,6 +359,9 @@ internal sealed class InputRouter {
         if ( e.Button != MouseButtons.Middle ) { _panStart = null; return; }
         if ( _tilting ) {
             _camera.Orbit( e.X - previous.X, e.Y - previous.Y );
+        } else if ( _player.Fleet.Solar ) {
+            if ( _view.TryViewPoint( previous, out var fromView ) && _view.TryViewPoint( e.Location, out var toView ) )
+                _camera.LookAt( _player.Fleet, _camera.Focus + WorldPoint.Delta( fromView, toView ) );
         } else if ( _view.TryPick( previous, out var from ) &&
              _view.TryPick( e.Location, out var to ) )
             _camera.LookAt( _player.Fleet, _camera.Focus + (from - to) );
@@ -444,8 +447,10 @@ internal sealed class InputRouter {
         if ( !_player.Galaxy && _player.Briefings.Count == 0 && _player.Panels.Menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), _view.Viewport.Width,
             _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll ) ) return;
         if ( _player.Galaxy || _player.Panels.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ) ).Action != HudAction.None ) return;
-        _camera.ZoomBy( _player.Fleet, e.Delta / 120f,
-            !_camera.Tracking && _view.TryPick( e.Location, out var anchor ) ? anchor : null );
+        WorldPoint? anchor = null;
+        if ( !_camera.Tracking && (_player.Fleet.Solar ? _view.TryViewPoint( e.Location, out var point ) : _view.TryPick( e.Location, out point )) )
+            anchor = point;
+        _camera.ZoomBy( _player.Fleet, e.Delta / 120f, anchor );
     }
 
     private static bool IsDrag( Point from, Point to ) => Math.Abs( from.X - to.X ) > 5 || Math.Abs( from.Y - to.Y ) > 5;

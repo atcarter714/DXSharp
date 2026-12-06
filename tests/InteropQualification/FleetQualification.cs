@@ -517,11 +517,22 @@ internal static class FleetQualification {
 
         int mars = SolarCatalog.Find( "mars" );
         FleetSelection scout = new( 0 );
-        var selection = new CommandSelection( fleet.Capacity );
-        selection.Squadron( fleet, scout.Squad, SelectionMode.Replace );
-        Require( selection.Issue( fleet, default, orbit: mars ) &&
+        int moonAtEarth = SolarCatalog.Find( "moon" );
+        var startingFuel = fleet.Propellant( scout );
+        Require( fleet.RefuelsAt( FleetSimulation.Homeworld ) && fleet.RefuelsAt( moonAtEarth ) &&
+            !fleet.RefuelsAt( mars ) && startingFuel is { Fraction: > .95f, DeltaV: > 0 },
+            $"the scout starts fueled and Earth and Luna are supplied ({startingFuel}, Luna {fleet.RefuelsAt( moonAtEarth )}, Mars {fleet.RefuelsAt( mars )})" );
+        Require( fleet.BeginSurvey( scout, mars ) &&
             fleet.RoutePhase( scout ) == NavigationPhase.Window && fleet.DepartureTicks( scout ) > 0,
             "a Mars order immediately shows a pending departure" );
+        var sol = Ephemeris.Sol;
+        int phobos = SolarCatalog.Find( "phobos" );
+        double phobosRadius = sol.Orbits[phobos].SemiMajorAxis;
+        double phobosPeriod = sol.Period( phobos );
+        Require( !FleetHud.OrbitLabelStationary( phobosRadius, phobosPeriod, 100, 1 ) &&
+            FleetHud.OrbitLabelStationary( phobosRadius, phobosPeriod, 100, 2 ) &&
+            !FleetHud.OrbitLabelStationary( phobosRadius, phobosPeriod, 10_000, 32 ),
+            "Phobos keeps a host-relative label only when its orbit sweeps across the map quickly" );
         int departure = fleet.DepartureTicks( scout );
         AdvanceUntil( fleet, () => fleet.SolHost( fleet.Center( scout ) ) == 0,
             "the starting scout leaves Earth's sphere after the launch window", departure + Pacing.Ticks( 20 ) );
@@ -529,6 +540,17 @@ internal static class FleetQualification {
             "the starting scout finishes its Mars transfer", Pacing.Ticks( 730 ) );
         Require( fleet.RoutePhase( scout ) == NavigationPhase.Parked && fleet.SolHost( fleet.Center( scout ) ) == mars,
             "the starting scout settles into Mars orbit" );
+        AdvanceUntil( fleet, () => fleet.Planet( mars ).Surveyed, "the starting scout completes its Mars survey", Pacing.Ticks( 5 ) );
+        foreach ( int moon in new[] { phobos, SolarCatalog.Find( "deimos" ) } ) {
+            Require( fleet.BeginSurvey( scout, moon ), $"the scout takes a {fleet.BodyName( moon )} survey order from Mars space" );
+            int limit = fleet.Tick + Pacing.Ticks( 20 );
+            while ( fleet.Tick < limit && !fleet.Planet( moon ).Surveyed && fleet.RoutePhase( scout ) != NavigationPhase.Stranded ) fleet.Step( );
+            Require( fleet.Planet( moon ).Surveyed && fleet.SolBody( 0 ) == mars,
+                $"the scout completes the {fleet.BodyName( moon )} survey ({fleet.StrandedStatus( scout )}, {fleet.SolDeltaV( 0 ):F2} km/s left)" );
+        }
+        Require( fleet.Propellant( scout ) is { Fraction: > 0 and < 1, DeltaV: >= .5 },
+            $"the scout has a maneuvering reserve after surveying both moons ({fleet.SolDeltaV( 0 ):F2} km/s)" );
+        Console.WriteLine( $"Mars, Phobos and Deimos surveyed with {fleet.SolDeltaV( 0 ):F2} km/s of delta-v remaining." );
     }
 
     private static void VerifyLunarRoute( ) {
@@ -579,6 +601,8 @@ internal static class FleetQualification {
             }
         }
         Require( fleet.SurveyWorking( moon ), "the scout begins surveying Luna after its transfer" );
+        Require( fleet.Propellant( scout ) is { Fraction: > .99f, Body: var at } && at == moon,
+            "the arriving scout automatically tops up at Luna" );
         camera.Update( fleet, 1, .016f );
         Require( camera.FollowAnchor == moon && camera.Focus == fleet.Bodies[moon].Center,
             "the camera holds on Luna as the scout surveys from a local orbit" );
@@ -2660,7 +2684,8 @@ internal static class FleetQualification {
         camera.ZoomBy( fleet, -1000, null );
         Require( closest == SystemCamera.ClosestZoom( fleet ) && camera.Zoom == SystemCamera.OverviewZoom( fleet ),
             "wheel zoom stays between the closest view and the whole chart" );
-        float before = camera.Zoom;
+        camera.Update( fleet, 1, 10 );
+        float before = MathF.Max( camera.ViewZoom, camera.ViewLift );
         var cursor = home + new Vector2( 50, 0 );
         camera.ZoomBy( fleet, 1, cursor );
         float kept = 1 - camera.Zoom / before;

@@ -10,6 +10,7 @@ internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -
 
 // What a pilot is doing, for the player to read.
 internal enum PilotPhase : byte { Idle, Waiting, Departing, Cruising, Capturing, Trimming, Closing, Arrived, Stranded, Lost }
+internal enum PilotFailure : byte { None, NoTransfer, Propellant, TargetLost }
 
 internal enum LegState : byte { None, Window, Departing, Cruise, Matching }
 
@@ -25,12 +26,14 @@ internal sealed class PilotStore {
     internal readonly PilotGoal[] Goal;
     internal readonly bool[] Active;
     internal readonly PilotPhase[] Phase;
+    internal readonly PilotFailure[] Failure;
     internal readonly PilotLeg[] Leg;
 
     internal PilotStore( int capacity ) {
         Goal = new PilotGoal[capacity];
         Active = new bool[capacity];
         Phase = new PilotPhase[capacity];
+        Failure = new PilotFailure[capacity];
         Leg = new PilotLeg[capacity];
     }
 
@@ -39,6 +42,7 @@ internal sealed class PilotStore {
         Goal[ship] = goal;
         Active[ship] = true;
         Phase[ship] = PilotPhase.Idle;
+        Failure[ship] = PilotFailure.None;
         Leg[ship] = default;
         flight.Planned[ship] = false;
     }
@@ -46,6 +50,7 @@ internal sealed class PilotStore {
     internal void Release( int ship ) {
         Active[ship] = false;
         Phase[ship] = PilotPhase.Idle;
+        Failure[ship] = PilotFailure.None;
         Leg[ship] = default;
     }
 }
@@ -99,6 +104,7 @@ internal static class Pilot {
         var goal = pilots.Goal[ship];
         if ( goal.Ship >= 0 && flight.Mode[goal.Ship] == FlightMode.Down ) {
             pilots.Phase[ship] = PilotPhase.Stranded;
+            pilots.Failure[ship] = PilotFailure.TargetLost;
             return;
         }
         var context = new Context( system, flight, pilots, ship, now );
@@ -420,24 +426,35 @@ internal static class Pilot {
 
     // A fresh intercept from the ship's own orbit toward aim.
     private static void Depart( in Context c, int aim, double radius ) {
+        double available = c.Flight.DeltaVLeft( c.Ship );
+        if ( available < MinBurn ) {
+            Strand( c, PilotFailure.Propellant );
+            return;
+        }
         double earliest = c.Now + 120;
+        double period = c.Orbit.Period( c.Mu );
+        bool insufficient = false;
         for ( int attempt = 0; attempt < 3; ++attempt ) {
             var course = Intercept( c, aim, radius, earliest );
             if ( course.Valid ) {
                 double half = c.Flight.BurnSeconds( c.Ship, course.Burn.Length ) / 2;
                 if ( course.Departure - half < c.Now + 30 ) course = Intercept( c, aim, radius, c.Now + 60 + half );
             }
-            if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) break;
-            if ( Aimed( c, course, aim, radius ) is { } burn ) {
-                Schedule( c, burn );
-                c.Leg = new( LegState.Departing, c.Body, aim, burn.Time, course.Arrival, course.Excess, 0 );
-                c.Phase = aim == PilotLeg.Target ? PilotPhase.Closing : PilotPhase.Departing;
-                return;
+            if ( course.Valid ) {
+                if ( course.Cost > available ) insufficient = true;
+                else if ( Aimed( c, course, aim, radius ) is { } burn ) {
+                    if ( burn.DeltaV.Length <= available ) {
+                        Schedule( c, burn );
+                        c.Leg = new( LegState.Departing, c.Body, aim, burn.Time, course.Arrival, course.Excess, 0 );
+                        c.Phase = aim == PilotLeg.Target ? PilotPhase.Closing : PilotPhase.Departing;
+                        return;
+                    }
+                    insufficient = true;
+                }
             }
-            double period = c.Orbit.Period( c.Mu );
-            earliest = course.Departure + (double.IsFinite( period ) ? period / 4 : 3600);
+            earliest = Math.Max( earliest, course.Departure ) + (double.IsFinite( period ) ? period / 4 : 3600);
         }
-        c.Phase = PilotPhase.Stranded;
+        Strand( c, insufficient ? PilotFailure.Propellant : PilotFailure.NoTransfer );
     }
 
     // Whether the ship is in an orbit it can plan a departure from: bound, clear of the surface, well inside its sphere
@@ -477,6 +494,10 @@ internal static class Pilot {
             // The second pass's burn, worked out from the later node, can come out a little longer than the first's: it
             // lights as soon as it can rather than not at all.
             if ( node - half >= c.Now + 30 || pass == 1 ) {
+                if ( dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) {
+                    Strand( c, PilotFailure.Propellant );
+                    return;
+                }
                 Schedule( c, new( Math.Max( node, c.Now + 30 + half ), dv ) );
                 return;
             }
@@ -817,7 +838,7 @@ internal static class Pilot {
             var course = Launch( c, aim, radius, c.Now + parking + 3600 );
             if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) {
                 c.Leg = default;
-                c.Phase = PilotPhase.Stranded;
+                Strand( c, course.Valid ? PilotFailure.Propellant : PilotFailure.NoTransfer );
                 return;
             }
             leg = new( LegState.Window, parent, aim, course.Departure, course.Arrival, course.Excess, course.Broken ? 1 : 0 );
@@ -950,10 +971,15 @@ internal static class Pilot {
     // Plans the burn, or strands the ship when its tanks are dry.
     private static void Schedule( in Context c, Maneuver burn ) {
         if ( c.Flight.DeltaVLeft( c.Ship ) < MinBurn ) {
-            c.Phase = PilotPhase.Stranded;
+            Strand( c, PilotFailure.Propellant );
             return;
         }
         c.Flight.Schedule( c.Ship, burn );
+    }
+
+    private static void Strand( in Context c, PilotFailure reason ) {
+        c.Phase = PilotPhase.Stranded;
+        c.Pilots.Failure[c.Ship] = reason;
     }
 
     // The part of an excess velocity within the ship's orbit plane: a burn out of the parking orbit can only leave along

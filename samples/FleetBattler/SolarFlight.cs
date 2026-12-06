@@ -256,7 +256,7 @@ internal sealed partial class FleetSimulation {
             if ( !unit.IsShip && solo.Detached ) continue;
             Refuel( ship );
             var goal = SolGoal( solo.Detached ? solo : squad.Order, ship, slot );
-            if ( !pilots.Active[ship] || _assigned![ship] != goal ) {
+            if ( !pilots.Active[ship] || _assigned![ship] != goal || pilots.Phase[ship] == PilotPhase.Stranded ) {
                 pilots.Assign( flight, ship, goal );
                 _assigned![ship] = goal;
             }
@@ -317,18 +317,34 @@ internal sealed partial class FleetSimulation {
     // every other faction, wherever it stops, since their logistics are off the chart.
     private void Refuel( int ship ) {
         var pilots = _pilots!;
-        if ( pilots.Phase[ship] != PilotPhase.Arrived && pilots.Phase[ship] != PilotPhase.Stranded ) return;
+        if ( pilots.Phase[ship] is not (PilotPhase.Arrived or PilotPhase.Trimming or PilotPhase.Stranded) ) return;
         var flight = _flight!;
+        if ( flight.Mode[ship] != FlightMode.Coast ) return;
         int body = flight.Body[ship];
-        bool supplied = SideOf( ship ) != 0 || body is 1 or 3 || (uint)body < (uint)_population.Length && _population[body] > 0 ||
-                        body > 0 && (_sites.Online( PlanetFacility.Depot, body, Tick ) || _sites.Online( PlanetFacility.Skimmer, body, Tick ));
+        bool supplied = SideOf( ship ) != 0 || RefuelsAt( body );
+        if ( !supplied ) return;
+        if ( pilots.Phase[ship] == PilotPhase.Stranded ) {
+            var orbit = Kepler.Elements( flight.Position[ship], flight.Velocity[ship], SolSystem.Mu[body], SolNow );
+            if ( !orbit.Bound || orbit.Periapse <= SolSystem.Radius[body] || orbit.Apoapse >= SolSystem.SphereOfInfluence[body] ) return;
+        }
         var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
         bool refit = flight.ExhaustKmS[ship] < drive.ExhaustKmS;
-        if ( !supplied || !refit && flight.Tons[ship] >= drive.FullTons ) return;
+        if ( !refit && flight.Tons[ship] >= drive.FullTons ) return;
         // A port also refits a ship with the newest drive its faction has researched.
         flight.ExhaustKmS[ship] = drive.ExhaustKmS;
         flight.Tons[ship] = drive.FullTons;
         if ( pilots.Phase[ship] == PilotPhase.Stranded ) pilots.Assign( flight, ship, pilots.Goal[ship] );
+    }
+
+    internal bool RefuelsAt( int body ) => Solar && body > 0 && body < _population.Length &&
+        (body == Homeworld || string.Equals( SolarCatalog.Get( body ).Id, "moon", StringComparison.OrdinalIgnoreCase ) || _population[body] > 0 ||
+         _sites.Online( PlanetFacility.Depot, body, Tick ) || _sites.Online( PlanetFacility.Skimmer, body, Tick ));
+
+    internal (float Fraction, double DeltaV, int Body)? Propellant( FleetSelection unit ) {
+        if ( _flight is not { } flight || RouteShip( unit ) is not (>= 0 and var ship) ) return null;
+        var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
+        float fraction = drive.PropellantTons > 0 ? (float)Math.Clamp( (flight.Tons[ship] - flight.DryTons[ship]) / drive.PropellantTons, 0, 1 ) : 0;
+        return (fraction, flight.DeltaVLeft( ship ), flight.Body[ship]);
     }
 
     // Whether an order's ships are still on their way, as the rest of the game reads it from Transfer: in transit until
@@ -413,15 +429,16 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    // Whether a unit flying an order about body has a ship settled in orbit there: its pilot has arrived or is trimming
-    // its orbit, about that body, with the order no longer in transit.
+    // A moonlet rendezvous holds station in the parent's frame. It counts as settled once the pilot matches the target.
     private bool SolSettledAt( FleetSelection unit, int body ) {
         if ( EffectiveOrder( unit ) is not { Body: var host, Transfer.End: 0 } || host != body + 1 ) return false;
+        bool moonlet = SolSystem.SphereOfInfluence[body] <= 0;
+        int frame = moonlet ? SolSystem.Parent[body] : body;
         ref readonly var group = ref _squads[unit.Squad];
         int first = unit.IsShip ? unit.Ship : group.First, end = unit.IsShip ? first + 1 : first + group.Count;
         for ( int ship = first; ship < end; ++ship )
-            if ( Alive( ship ) && (unit.IsShip || (!_ships.Orders[ship].Detached && !_ships.Orders[ship].Rejoining)) && _flight!.Body[ship] == body &&
-                 _pilots!.Phase[ship] is PilotPhase.Arrived or PilotPhase.Trimming ) return true;
+            if ( Alive( ship ) && (unit.IsShip || (!_ships.Orders[ship].Detached && !_ships.Orders[ship].Rejoining)) && _flight!.Body[ship] == frame &&
+                 (_pilots!.Phase[ship] == PilotPhase.Arrived || (!moonlet && _pilots.Phase[ship] == PilotPhase.Trimming)) ) return true;
         return false;
     }
 
@@ -437,6 +454,14 @@ internal sealed partial class FleetSimulation {
     // How a ship's pilot sees its trip, for the HUD.
     internal PilotPhase SolPhase( int ship ) => _pilots is { } pilots && (uint)ship < (uint)pilots.Phase.Length ? pilots.Phase[ship] : PilotPhase.Idle;
     internal double SolDeltaV( int ship ) => _flight is { } flight && (uint)ship < (uint)flight.Count ? flight.DeltaVLeft( ship ) : 0;
+
+    internal string StrandedStatus( FleetSelection unit ) =>
+        _pilots is { } pilots && RouteShip( unit ) is >= 0 and var ship ? pilots.Failure[ship] switch {
+            PilotFailure.NoTransfer => "NO SAFE TRANSFER",
+            PilotFailure.Propellant => "LOW PROPELLANT",
+            PilotFailure.TargetLost => "TARGET LOST",
+            _ => "STRANDED"
+        } : "STRANDED";
     // The most a ship's engine can change its velocity in a second at its present mass, in km/s².
     internal double SolAcceleration( int ship ) => _flight is { } flight && (uint)ship < (uint)flight.Count && flight.Tons[ship] > 0
         ? flight.ThrustKn[ship] / flight.Tons[ship] / 1000 : 0;
@@ -497,6 +522,7 @@ internal sealed partial class FleetSimulation {
             PilotPhase.Idle or PilotPhase.Waiting => NavigationPhase.Window,
             PilotPhase.Departing => burning ? NavigationPhase.Burn
                 : SolDeparture( ship ) is not null ? NavigationPhase.Window : NavigationPhase.Coast,
+            PilotPhase.Closing when SolDeparture( ship ) is not null => NavigationPhase.Window,
             PilotPhase.Cruising or PilotPhase.Closing => burning ? NavigationPhase.Correction : NavigationPhase.Coast,
             PilotPhase.Capturing or PilotPhase.Trimming => NavigationPhase.Brake,
             _ => NavigationPhase.Parked
@@ -505,7 +531,10 @@ internal sealed partial class FleetSimulation {
 
     private double? SolDeparture( int ship ) {
         var leg = _pilots!.Leg[ship];
-        return leg.State is LegState.Window or LegState.Departing && leg.Departure > SolNow ? leg.Departure : null;
+        if ( leg.State == LegState.Window && leg.Departure > SolNow ) return leg.Departure;
+        if ( leg.State != LegState.Departing || !_flight!.Planned[ship] ) return null;
+        double ignition = _flight.BurnStart( ship );
+        return ignition > SolNow ? ignition : null;
     }
 
     internal int DepartureTicks( FleetSelection unit ) {
@@ -569,13 +598,10 @@ internal sealed partial class FleetSimulation {
         var leg = _pilots!.Leg[ship];
         bool legged = leg.State != LegState.None && leg.Arrival > start;
         var burn = flight.Planned[ship] ? flight.Plan[ship] : default;
-        double horizon = legged ? leg.Arrival - start : 0;
-        if ( horizon <= 0 || _pilots.Phase[ship] is PilotPhase.Idle or PilotPhase.Waiting ) {
-            var orbit = Kepler.Elements( state.Position, state.Velocity, system.Mu[state.Body], start );
-            horizon = orbit.Bound ? Math.Min( orbit.Period( system.Mu[state.Body] ), 2 * 365.25 * Ephemeris.Day ) : 60 * Ephemeris.Day;
-            legged = false;
-        }
-        double until = start + horizon;
+        // Without a transfer leg, the only known endpoint is the next maneuver. A full coasting orbit
+        // would look like a planned loop around the Sun or a final orbit the pilot hasn't established.
+        double until = legged ? leg.Arrival : burn.Time;
+        if ( until <= start || _pilots.Phase[ship] is PilotPhase.Idle or PilotPhase.Waiting ) return 0;
         Span<SphereChange> changes = stackalloc SphereChange[FlightStore.EventSlots];
         bool burning = flight.Planned[ship] && burn.Time > start && burn.Time < until;
         var main = state;

@@ -22,6 +22,9 @@ internal ref struct FlightHudFrame {
     // label candidates, and the drag-select box as two corners.
     internal ReadOnlySpan<Vector4> Bodies;
     internal Span<Vector4> BodyLabels;
+    internal Vector4? WaitingDestination;
+    internal float WorldPerPixel;
+    internal int TrackedBody = -1;
     internal Vector2? Beacon, Yard;
     internal ReadOnlySpan<MapSite> Sites;
     internal ReadOnlySpan<Vector2> KuiperLabels;

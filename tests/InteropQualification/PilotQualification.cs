@@ -13,9 +13,11 @@ internal static class PilotQualification {
     internal static void Run( ) {
         VerifyMoon( );
         VerifyMars( );
+        VerifyMarsSurveyWindow( );
         VerifyMarsDecember( );
         VerifyHome( );
         VerifyPhobos( );
+        VerifyPhobosWithoutPropellant( );
         VerifySunOrbit( );
         VerifyRendezvous( );
         VerifyFall( );
@@ -117,8 +119,8 @@ internal static class PilotQualification {
     }
 
     private static void VerifyMarsDecember( ) {
-        int earth = Sol.Find( "earth" ), mars = Sol.Find( "mars" ), deimos = Sol.Find( "deimos" );
-        foreach ( int destination in new[] { mars, deimos } ) {
+        int earth = Sol.Find( "earth" ), mars = Sol.Find( "mars" ), deimos = Sol.Find( "deimos" ), phobos = Sol.Find( "phobos" );
+        foreach ( int destination in new[] { mars, deimos, phobos } ) {
             var flight = new Flight { Time = CampaignCalendar.SecondsAt( new DateTime( 2075, 12, 4, 4, 5, 0, DateTimeKind.Utc ) ) };
             double earthParking = Sol.Mu[earth] / (SolarCatalog.Scale.ParkingSpeedKms * SolarCatalog.Scale.ParkingSpeedKms);
             var (r, v) = Circular( earth, earthParking );
@@ -126,7 +128,33 @@ internal static class PilotQualification {
             flight.Order( 0, PilotGoal.Orbit( destination, Pilot.Parking( Sol, destination ) ) );
             bool arrived = flight.Fly( 2 * 365 * Day, 60 );
             Require( arrived && flight.Ships.Body[0] == mars,
-                $"the December scout reaches {destination} in Mars space ({flight.Pilots.Phase[0]}, host {flight.Ships.Body[0]}, {flight.Used( ):F2} km/s)" );
+                $"the December scout reaches {destination} in Mars space ({flight.Pilots.Phase[0]}, host {flight.Ships.Body[0]}, {flight.Used( ):F2} km/s, {CampaignCalendar.Format( flight.Time )})" );
+            if ( destination == mars ) {
+                flight.Order( 0, PilotGoal.Orbit( phobos, Pilot.Parking( Sol, phobos ) ) );
+                Require( flight.Fly( 20 * Day, 60 ) && flight.Ships.Body[0] == mars,
+                    $"the scout rendezvous with Phobos after parking at Mars ({flight.Pilots.Phase[0]}, {flight.Used( ):F2} km/s, {CampaignCalendar.Format( flight.Time )})" );
+            }
+        }
+    }
+
+    private static void VerifyMarsSurveyWindow( ) {
+        int earth = Sol.Find( "earth" ), mars = Sol.Find( "mars" );
+        var flight = new Flight { Time = CampaignCalendar.SecondsAt( new DateTime( 2075, 6, 4, 0, 48, 0, DateTimeKind.Utc ) ) };
+        var (position, velocity) = Circular( earth, Pilot.Parking( Sol, earth ) );
+        flight.Add( "Scout", earth, position, velocity );
+        flight.Order( 0, PilotGoal.Orbit( mars, Pilot.Parking( Sol, mars ) ) );
+        Require( flight.Fly( 2 * 365 * Day, 60 ), $"the June Mars order reaches orbit ({flight.Pilots.Phase[0]} / {flight.Pilots.Failure[0]})" );
+        // Surveying and issuing follow-up orders take time, so launch the local intercept from a different phase.
+        double until = flight.Time + 2 * Day;
+        while ( flight.Time < until ) {
+            FlightSystem.Step( Sol, flight.Ships, flight.Time, 60 );
+            flight.Time += 60;
+            Pilot.Step( Sol, flight.Ships, flight.Pilots, flight.Time );
+        }
+        foreach ( int moon in new[] { Sol.Find( "phobos" ), Sol.Find( "deimos" ) } ) {
+            flight.Order( 0, PilotGoal.Orbit( moon, Pilot.Parking( Sol, moon ) ) );
+            Require( flight.Fly( 15 * Day, 60 ) && flight.Ships.Body[0] == mars,
+                $"the June scout can rendezvous with {moon} ({flight.Pilots.Phase[0]} / {flight.Pilots.Failure[0]}, {flight.Ships.DeltaVLeft( 0 ):F2} km/s left)" );
         }
     }
 
@@ -159,6 +187,18 @@ internal static class PilotQualification {
         double standoff = Math.Max( 3 * Sol.Radius[phobos], 20 );
         Require( arrived && flight.Ships.Body[0] == mars && Math.Abs( distance - standoff ) < standoff * .5 && drift < 5 && flight.Used( ) < 2,
             $"a scout ordered to Phobos holds station a few dozen km behind it ({flight.Pilots.Phase[0]}, {distance:F1} km, {drift:F1} m/s, {flight.Used( ):F2} km/s, {(flight.Time - Start) / Day:F1} days)" );
+    }
+
+    private static void VerifyPhobosWithoutPropellant( ) {
+        int mars = Sol.Find( "mars" ), phobos = Sol.Find( "phobos" );
+        var flight = new Flight( );
+        var (r, v) = Circular( mars, 4500, 2, Sol.Frames[phobos] );
+        flight.Add( "Scout", mars, r, v );
+        flight.Ships.Tons[0] = flight.Ships.DryTons[0];
+        flight.Order( 0, PilotGoal.Orbit( phobos, Pilot.Parking( Sol, phobos ) ) );
+        Require( !flight.Fly( Day ) && flight.Pilots.Phase[0] == PilotPhase.Stranded &&
+            flight.Pilots.Failure[0] == PilotFailure.Propellant && !flight.Ships.Planned[0] && Round( flight.Orbit( ), 4500 ),
+            "a scout without propellant reports the cause and stays in its current Mars orbit" );
     }
 
     // A ship in deep space at 1 AU, well clear of Earth, ordered to circle the Sun at 1.3 AU: a Hohmann transfer.

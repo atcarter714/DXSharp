@@ -111,6 +111,8 @@ internal sealed partial class FleetSimulation {
     // takes half a turn of the body (a Moon month, a Venus year) shared across the scanners, so the survey moves at
     // whichever of the two is slower.
     private float SurveyStep( int body, FleetSelection? unit ) {
+        if ( Solar && SolSystem.SphereOfInfluence[body] <= 0 )
+            return (float)(Math.Tau * (SolSeconds( WorldTick + 1 ) - SolNow) / SolSystem.Period( body ));
         float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
         float sweep = OrbitRate( body, radius );
         if ( !Solar || SolarCatalog.Get( body ).RotationHours is 0 ) return sweep;

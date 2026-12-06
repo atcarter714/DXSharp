@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace FleetBattler;
 
 // The --view-test preflight: headless checks of repairs, the first crossing, Proxima's stockpile, the procedural galaxy,
@@ -68,6 +70,50 @@ internal static void Run( ) {
         picked = FleetHud.HitGalaxy( node, 1280, 800, true, hulls, route, chart: chart ) == new GalaxyHit( GalaxyAction.Star, i );
     }
     if ( !picked ) throw new InvalidOperationException( "Generated star markers must remain selectable after map zoom and pan." );
+    FleetSelection voyager = new( frontier.FirstPlayerSquad() );
+    var selected = new CommandSelection( frontier.Capacity );
+    selected.Squadron( frontier, voyager.Squad, SelectionMode.Replace );
+    int mars = SolarCatalog.Find( "mars" );
+    if ( !selected.Issue( frontier, default, orbit: mars ) ||
+         frontier.RoutePhase( voyager ) != NavigationPhase.Window )
+        throw new InvalidOperationException( "The scout should be awaiting its Mars departure." );
+    var preview = new SolarRoutePreview();
+    Span<BattleEffect> effects = stackalloc BattleEffect[BattleDraw.RouteCapacity];
+    if ( preview.Fill( frontier, voyager, default, new( 1280, 800 ), 1, effects ) != 0 )
+        throw new InvalidOperationException( "A pending departure must not emit route or prediction markers." );
+    var view = new FrameView( 0 );
+    view.ScreenBodies[mars] = new Vector4( 480, 300, 2, .5f );
+    if ( view.WaitingDestination( frontier, voyager ) != view.ScreenBodies[mars] )
+        throw new InvalidOperationException( "A pending departure must still mark the current position of its destination." );
+    VerifyCloseCamera( frontier );
+    Console.WriteLine( "PASS: Awaiting departure marks the destination without emitting a route." );
     Console.WriteLine( $"PASS: Two corvettes repaired, 128 systems charted, {favorable} favorable generated worlds, first contact spawned." );
+}
+
+private static void VerifyCloseCamera( FleetSimulation fleet ) {
+    int saturn = SolarCatalog.Find( "saturn" );
+    var body = fleet.VisualBody( saturn, 1 );
+    var camera = new SystemCamera( fleet );
+    camera.LookAt( fleet, body.Center );
+    camera.Orbit( 0, -camera.Tilt / CameraLimits.Current.TiltPerPixel );
+    camera.Zoom = SystemCamera.ClosestZoom( fleet );
+    camera.Update( fleet, 1, 10 );
+    var frame = camera.Frame( fleet, 1.6f, 1 );
+    if ( frame.EyeDistance <= body.Radius * 2.2f || frame.HalfHeight >= body.Radius )
+        throw new InvalidOperationException( "A close view of Saturn must keep its rings inside the depth range without backing the zoom out." );
+    var size = new Size( 1280, 800 );
+    var pixel = new Point( 770, 292 );
+    if ( !FrameView.TryViewPoint( pixel, size, frame.InverseViewProjection, frame.Origin, out var point ) ||
+         WorldPoint.Distance( frame.Origin, point ) > frame.HalfHeight )
+        throw new InvalidOperationException( "Picking the pan and zoom plane near edge-on must remain local to the view." );
+    camera.ZoomBy( fleet, -3, point );
+    for ( int i = 0; i < 10; ++i ) {
+        camera.Update( fleet, 1, .02f );
+        frame = camera.Frame( fleet, 1.6f, 1 );
+        var at = CelestialSystem.Project( new BodyPose( point, 0 ), frame.Origin, fleet.BoardRadius, frame.ViewProjection,
+            size.Width, size.Height, frame.HalfHeight );
+        if ( Vector2.Distance( new Vector2( at.X, at.Y ), new Vector2( pixel.X + .5f, pixel.Y + .5f ) ) > .5f )
+            throw new InvalidOperationException( "Zooming must keep the point under the cursor throughout the animation." );
+    }
 }
 }
