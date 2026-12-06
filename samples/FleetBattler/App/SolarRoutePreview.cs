@@ -7,6 +7,7 @@ namespace FleetBattler;
 internal sealed class SolarRoutePreview {
     private readonly WorldPoint[] _points = new WorldPoint[FleetSimulation.SolRoutePoints];
     private readonly double[] _times = new double[FleetSimulation.SolRoutePoints];
+    private readonly RouteAnchor[] _anchors = new RouteAnchor[FleetSimulation.SolRoutePoints];
     private FleetSimulation? _fleet;
     private FleetSelection _unit;
     private FlightOrder _order;
@@ -14,7 +15,7 @@ internal sealed class SolarRoutePreview {
     private int _body, _target, _count;
     private WorldPoint _destination;
     private long _refreshAfter;
-    private double _forecastAt;
+    private double _forecastAt, _sampledAt;
 
     internal int Fill( FleetSimulation fleet, FleetSelection unit, CameraFrame camera, Vector2 viewport, float interpolation,
         Span<BattleEffect> effects ) {
@@ -30,11 +31,15 @@ internal sealed class SolarRoutePreview {
         bool burning = fleet.SolRouteBurning( unit );
         if ( !sameOrder || _count == 0 || (!burning && (_phase != phase || (wall >= _refreshAfter && now != _forecastAt))) ) {
             (_fleet, _unit, _body, _target, _order, _phase) = (fleet, unit, plan.Body, plan.Target, plan.Order, phase);
-            _count = fleet.SampleRoute( unit, _points, out _destination, out _, interpolation, _times );
+            _count = fleet.SampleRoute( unit, _points, out _destination, out _, interpolation, _times, _anchors );
             _forecastAt = now;
+            _sampledAt = fleet.SolNow;
             _refreshAfter = wall + 125;
         }
         if ( _count < 2 ) return 0;
+        // Near a planet the route is drawn about the planet as it stood when it was sampled; move it on with the planet
+        // to this frame's time, so it rides along with the planet between samples instead of being left behind.
+        double since = now - _sampledAt;
 
         var ship = fleet.VisualCenter( unit, interpolation );
         Vector2 shipPixel = CommandSelection.Project( ship, camera.Origin, camera.ViewProjection, viewport );
@@ -45,7 +50,7 @@ internal sealed class SolarRoutePreview {
         if ( camera.HalfHeight < 25_000 && MathF.Abs( shipPixel.X - viewport.X / 2 ) < viewport.X &&
              MathF.Abs( shipPixel.Y - viewport.Y / 2 ) < viewport.Y ) {
             Span<WorldPoint> lead = stackalloc WorldPoint[8];
-            double duration = fleet.SolRouteLead( unit, ship, camera.HalfHeight, lead );
+            double duration = fleet.SolRouteLead( unit, ship, camera.HalfHeight, lead, _anchors[1].Planet > 0 );
             if ( duration > 0 ) {
                 foreach ( var point in lead ) AppendSegment( effects, point );
                 now += duration;
@@ -55,9 +60,10 @@ internal sealed class SolarRoutePreview {
             double time = _times[i];
             if ( !double.IsFinite( time ) ) break;
             if ( time <= now ) continue;
-            AppendSegment( effects, _points[i] );
+            AppendSegment( effects, fleet.FollowRoute( _points[i], _anchors[i], since ) );
         }
-        effects[count++] = BattleEffect.Between( _destination, _destination, camera.Origin, new( 0, 0, 4, 0 ) );
+        var destination = fleet.FollowRoute( _destination, _anchors[_count - 1], since );
+        effects[count++] = BattleEffect.Between( destination, destination, camera.Origin, new( 0, 0, 4, 0 ) );
         if ( fleet.TrackedRouteTarget( unit, interpolation ) is { } target )
             effects[count++] = BattleEffect.Between( target, target, camera.Origin, new( 0, 0, 8, 0 ) );
         return count;

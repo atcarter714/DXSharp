@@ -28,6 +28,9 @@ internal sealed class PilotStore {
     internal readonly PilotPhase[] Phase;
     internal readonly PilotFailure[] Failure;
     internal readonly PilotLeg[] Leg;
+    // The arrival the pilot expects at the end of the leg it has yet to plan, worked out once from the ship's present
+    // orbit (0 until asked for, NaN when no leg can be foreseen). Cleared with new orders and once a leg is planned.
+    internal readonly double[] Foreseen;
 
     internal PilotStore( int capacity ) {
         Goal = new PilotGoal[capacity];
@@ -35,6 +38,7 @@ internal sealed class PilotStore {
         Phase = new PilotPhase[capacity];
         Failure = new PilotFailure[capacity];
         Leg = new PilotLeg[capacity];
+        Foreseen = new double[capacity];
     }
 
     // New orders. Any burn the old orders planned is dropped; one already under way finishes.
@@ -44,6 +48,7 @@ internal sealed class PilotStore {
         Phase[ship] = PilotPhase.Idle;
         Failure[ship] = PilotFailure.None;
         Leg[ship] = default;
+        Foreseen[ship] = 0;
         flight.Planned[ship] = false;
     }
 
@@ -52,6 +57,7 @@ internal sealed class PilotStore {
         Phase[ship] = PilotPhase.Idle;
         Failure[ship] = PilotFailure.None;
         Leg[ship] = default;
+        Foreseen[ship] = 0;
     }
 }
 
@@ -132,6 +138,31 @@ internal static class Pilot {
             return;
         }
         Escape( context, Parking( system, parent ) );
+    }
+
+    // When the ship should reach the aim of the leg it is about to plan, before it plans it: the same intercept or launch
+    // window search the pilot will run once the ship is ready to leave, from the orbit it is in now. A ship still trimming
+    // its orbit, or waiting out the last burn of an earlier leg, has no leg yet, and a forecast taken from a Hohmann
+    // transfer misses both the cheaper slower course the search prefers and the wait for its window. NaN when the next
+    // leg is a climb out (the arrival depends on the legs after it) or no course exists.
+    internal static double Forecast( Ephemeris system, FlightStore flight, PilotStore pilots, int ship, double now ) {
+        if ( !pilots.Active[ship] || flight.Mode[ship] == FlightMode.Down ) return double.NaN;
+        var context = new Context( system, flight, pilots, ship, now );
+        if ( !context.Orbit.Bound ) return double.NaN;
+        int body = flight.Body[ship], frame = context.GoalFrame;
+        if ( body == frame ) return double.NaN;
+        double earliest = now + 120;
+        if ( Under( system, frame, body ) ) {
+            int aim = Toward( system, body, frame );
+            var course = Intercept( context, aim, context.ArrivalRadius( aim ), earliest );
+            return course.Valid ? course.Arrival : double.NaN;
+        }
+        int parent = system.Parent[body];
+        if ( body == 0 || !(frame == parent ? context.Meets : Under( system, frame, parent )) ) return double.NaN;
+        int target = frame == parent ? PilotLeg.Target : Toward( system, parent, frame );
+        var window = Launch( context, target, target == PilotLeg.Target ? context.TargetRadius : context.ArrivalRadius( target ),
+            now + context.Orbit.Period( context.Mu ) + 3600 );
+        return window.Valid ? window.Arrival : double.NaN;
     }
 
     // A sphere the ship only crosses on its way somewhere else, such as the Moon's on the climb out of Earth's: it keeps

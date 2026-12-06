@@ -867,12 +867,11 @@ internal static class FleetQualification {
             WorldPoint.Distance( endpoint, new( arrivalPose.X, arrivalPose.Y, arrivalPose.Z ) ) < 1e-3f * WorldPoint.Distance( route[0], endpoint ) &&
             WorldPoint.Distance( endpoint, fleet.Bodies[belt].Center ) > 0.05f * WorldPoint.Distance( route[0], endpoint ),
             "displayed route and destination use the actual rendezvous calculation" );
-        var originalBelt = fleet.Bodies[belt].Center;
+        // While the scout waits for its window nothing is drawn but a marker on its destination (see the campaign's own
+        // check): the parking orbit is not the route. The drawn route is checked once the scout is under way, below.
         Span<BattleEffect> preview = stackalloc BattleEffect[BattleDraw.RouteCapacity];
-        int initialSegments = BattleDraw.FillRoute( fleet, scout, preview, default, 1 );
-        Require( initialSegments > 3 && preview[initialSegments - 1].Segment.X == (float)endpoint.X &&
-            preview[initialSegments - 2].Style.Z == 8 && preview[initialSegments - 2].Segment.X == (float)originalBelt.X,
-            "rendered route distinguishes the moving host from the predicted rendezvous" );
+        Require( fleet.RoutePhase( scout ) != NavigationPhase.Window || BattleDraw.FillRoute( fleet, scout, preview, default, 1 ) == 0,
+            "a scout waiting for its window draws no route" );
         // Arrokoth lies in the Kuiper belt, forty-odd astronomical units out: an economical transfer there takes most of a
         // lifetime, as it would for a real nuclear-thermal ship.
         Require( fleet.RouteTicks( scout ) > 40 * 365 * Pacing.TicksPerDay,
@@ -889,7 +888,18 @@ internal static class FleetQualification {
         fleet.FillInstances( visual, scout );
         Vector2 previousHeading = visual[0].Heading;
         int arrived = -1;
+        bool sawRoute = false;
         for ( int limit = end + 365 * Pacing.TicksPerDay; fleet.Tick < limit && arrived < 0; fleet.Step( ) ) {
+            if ( !sawRoute && fleet.RoutePhase( scout ) == NavigationPhase.Coast && fleet.SolBody( 0 ) == 0 ) {
+                // Under way, the drawn route ends at the rendezvous the pilot planned and marks apart where Ceres is now.
+                sawRoute = true;
+                int segments = BattleDraw.FillRoute( fleet, scout, preview, default, 1 );
+                var rendezvous = fleet.Plan( scout ).Destination;
+                Require( segments > 3 && preview[segments - 1].Segment.X == (float)rendezvous.X &&
+                    preview[segments - 2].Style.Z == 8 && preview[segments - 2].Segment.X == (float)fleet.Bodies[ceres].Center.X &&
+                    WorldPoint.Distance( rendezvous, fleet.Bodies[ceres].Center ) > 1e6f,
+                    "rendered route distinguishes the moving host from the predicted rendezvous" );
+            }
             sawCoast |= fleet.RoutePhase( scout ) is NavigationPhase.Coast or NavigationPhase.Correction;
             sawBrake |= fleet.RoutePhase( scout ) == NavigationPhase.Brake;
             fleet.FillInstances( visual, scout );
@@ -903,7 +913,7 @@ internal static class FleetQualification {
         // turned out to be: the scout ends in orbit about Ceres, inside its sphere, near the forecast point.
         var meet = Ephemeris.Sol.PositionOf( ceres, fleet.SolSeconds( fleet.WorldTick ) );
         float trip = WorldPoint.Distance( originalCeres, expected );
-        Require( sawCoast && sawBrake && arrived >= 0 && Math.Abs( arrived - end ) <= 2 * Pacing.TicksPerDay &&
+        Require( sawCoast && sawRoute && sawBrake && arrived >= 0 && Math.Abs( arrived - end ) <= 2 * Pacing.TicksPerDay &&
             fleet.RoutePhase( scout ) == NavigationPhase.Parked && fleet.SolBody( 0 ) == ceres &&
             WorldPoint.Distance( expected, fleet.Bodies[ceres].Center ) < 0.01f * trip && trip > 1e7f,
             "burn, coast, brake and moving-body insertion match the forecast" );
@@ -1326,8 +1336,12 @@ internal static class FleetQualification {
             "frigate reserves and launches one heavier hull" );
 
         Require( fleet.Orbit( new( 0 ), home ) && fleet.Orbit( new( 2 ), home ), "scout and constructor return to the departure port" );
+        // The scout comes home from Jupiter's moons on a real launch window and capture, not a scripted transfer, so it docks
+        // close to the forecast given at the order rather than on the minute: within one per cent of a voyage of more than
+        // three years (it measured about six days late, half of that).
+        int homeward = Math.Max( fleet.RouteTicks( new( 0 ) ), fleet.RouteTicks( new( 2 ) ) );
         AdvanceUntil( fleet, () => fleet.RouteTicks( new( 0 ) ) == 0 && fleet.RouteTicks( new( 2 ) ) == 0,
-            "expedition ships dock in Earth orbit", Math.Max( fleet.RouteTicks( new( 0 ) ), fleet.RouteTicks( new( 2 ) ) ) + 2 );
+            "expedition ships dock in Earth orbit", homeward + homeward / 100 );
         var selected = new bool[fleet.Capacity];
         selected[0] = selected[2] = selected[escort] = true;
         int originShips = fleet.CyanCount;
@@ -1471,7 +1485,9 @@ internal static class FleetQualification {
         Require( fleet.Orbit( unit, jupiter ), "the constructor is sent to Jupiter" );
         double sphere = Ephemeris.Sol.SphereOfInfluence[jupiter];
         var points = new WorldPoint[FleetSimulation.RouteResolution + 1];
-        var previous = new List<(WorldPoint At, float Along)>( );
+        var previous = new List<(WorldPoint At, float Along, RouteAnchor Anchor)>( );
+        var anchors = new RouteAnchor[points.Length];
+        double previousNow = 0;
         float sharpest = 0, slip = 0, longest = 0, wander = 0;
         int frames = 0, pairs = 0, ends = 0;
         // Pairs of frames every three and a half days, for up to nine years.
@@ -1482,18 +1498,22 @@ internal static class FleetQualification {
             int body = fleet.SolBody( ship );
             double planned = fleet.SolPlannedBurn( ship );
             if ( tick % every < 2 ) {
-                int count = fleet.SampleRoute( unit, points, out var destination, out float along, 1 );
+                int count = fleet.SampleRoute( unit, points, out var destination, out float along, 1, default, anchors );
                 if ( count >= 3 ) {
                     ++frames;
+                    // Inside a planet's sphere the route is drawn about the planet as it stands now (see FleetSimulation's
+                    // ChartPosition), so there the last frame's points are first moved on with the planet.
+                    if ( tick % every == 1 && previous.Count > 0 )
+                        previous = previous.ConvertAll( p => (fleet.FollowRoute( p.At, p.Anchor, fleet.SolNow - previousNow ), p.Along, p.Anchor) );
                     if ( points[count - 1] == destination ) ++ends;
                     float length = 0;
                     for ( int i = 2; i < count; ++i ) length += WorldPoint.Distance( points[i - 1], points[i] );
                     longest = MathF.Max( longest, length );
-                    var current = new List<(WorldPoint At, float Along)>( count );
+                    var current = new List<(WorldPoint At, float Along, RouteAnchor Anchor)>( count );
                     along += WorldPoint.Distance( points[0], points[1] );
                     for ( int i = 1; i < count; ++i ) {
                         if ( i > 1 ) along += WorldPoint.Distance( points[i - 1], points[i] );
-                        current.Add( (points[i], along) );
+                        current.Add( (points[i], along, anchors[i]) );
                         if ( tick % every == 1 && previous.Count > 0 ) {
                             var match = previous.MinBy( p => WorldPoint.Distance( p.At, points[i] ) );
                             wander = MathF.Max( wander, WorldPoint.Distance( match.At, points[i] ) );
@@ -1511,6 +1531,7 @@ internal static class FleetQualification {
                     }
                     if ( tick % every == 1 && previous.Count > 0 ) ++pairs;
                     previous = coasting ? current : [];
+                    previousNow = fleet.SolNow;
                 }
             }
             fleet.Step( );

@@ -3,6 +3,10 @@ using FleetBattler.Orbits;
 
 namespace FleetBattler;
 
+// How a drawn route point moves as the chart's time moves on: the planet it is drawn about, the moment that planet is
+// taken at, and how much of the time since the route was sampled that moment follows (0 for a point fixed in place).
+internal readonly record struct RouteAnchor( int Planet, double Time, float Follow );
+
 // The campaign's solar system at true scale. Sol's world unit is the kilometre: the Sun, the planets and the moons sit
 // where the ephemeris puts them on the campaign's calendar, on their real, tilted orbits and at their real sizes, so the
 // Moon is 384,000 km from Earth and the Sun is a hundred Earths across.
@@ -366,11 +370,22 @@ internal sealed partial class FleetSimulation {
             if ( contact >= 0 && _flight!.Body[ship] == goal ) continue;
             moving = true;
             var leg = pilots.Leg[ship];
-            if ( leg.State != LegState.None && leg.Arrival > leg.Departure && leg.Arrival > SolNow ) arrival = Math.Max( arrival, leg.Arrival );
-            // A pilot learns its arrival only once the leg to the goal is planned: climbing out of a moon's sphere first,
-            // or braking into orbit at the end. Until then the order reads a Hohmann transfer's time from where the ship
-            // is, so the forecast is never a tick away while a voyage of months lies ahead.
-            else arrival = Math.Max( arrival, SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius ) );
+            if ( leg.State != LegState.None && leg.Arrival > leg.Departure && leg.Arrival > SolNow ) {
+                arrival = Math.Max( arrival, leg.Arrival );
+                pilots.Foreseen[ship] = 0;
+                continue;
+            }
+            // A pilot learns its arrival only once the leg to the goal is planned: after trimming its orbit, climbing out
+            // of a moon's sphere first, or braking into orbit at the end. Until then the order reads the course the pilot
+            // will search for from the orbit the ship is in now, worked out once, and never less than a Hohmann
+            // transfer's time from where the ship is, so the forecast is never a tick away while a voyage lies ahead.
+            double foreseen = pilots.Foreseen[ship];
+            if ( foreseen == 0 || foreseen <= SolNow ) {
+                foreseen = Pilot.Forecast( SolSystem, _flight!, pilots, ship, SolNow );
+                pilots.Foreseen[ship] = double.IsNaN( foreseen ) || foreseen <= SolNow ? double.NaN : foreseen;
+            }
+            double estimate = SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius );
+            arrival = Math.Max( arrival, double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
         }
         if ( !moving ) return default;
         double seconds = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
@@ -546,17 +561,19 @@ internal sealed partial class FleetSimulation {
         RouteShip( unit ) is >= 0 and var ship && _flight!.Mode[ship] == FlightMode.Burn;
 
     // A short, live tangent to the cached forecast. At hull scale the first cached point can be many screens away.
-    internal double SolRouteLead( FleetSelection unit, WorldPoint visual, float halfHeight, Span<WorldPoint> points ) {
+    internal double SolRouteLead( FleetSelection unit, WorldPoint visual, float halfHeight, Span<WorldPoint> points, bool aboutPlanet = false ) {
         int ship = RouteShip( unit );
         if ( ship < 0 ) return 0;
         var state = _flight!.State( ship, SolNow );
-        var heliocentric = PatchedConics.Heliocentric( SolSystem, state );
-        double duration = Math.Min( 3600, 5 * halfHeight / Math.Max( 0.001, heliocentric.Velocity.Length ) );
+        // Drawn the way the route is: when the route is drawn about the planet as it stands now, so is the lead, and it
+        // runs along the drawn orbit rather than along the planet's own path round the Sun.
+        int planet = aboutPlanet ? RoutePlanet( state.Body ) : 0;
+        var here = ChartPosition( state, state.Time, planet );
+        double duration = Math.Min( 3600, 5 * halfHeight / Math.Max( 0.001, ChartVelocity( state, planet ).Length ) );
         for ( int i = 0; i < points.Length; ++i ) {
             double elapsed = duration * (i + 1) / points.Length;
-            var local = Kepler.Propagate( state.Position, state.Velocity, SolSystem.Mu[state.Body], elapsed ).Position;
-            var center = SolSystem.PositionOf( state.Body, state.Time + elapsed );
-            var delta = center + local - heliocentric.Position;
+            var (position, velocity) = Kepler.Propagate( state.Position, state.Velocity, SolSystem.Mu[state.Body], elapsed );
+            var delta = ChartPosition( new CoastState( state.Body, position, velocity, state.Time + elapsed ), state.Time, planet ) - here;
             points[i] = visual.Offset( delta.X, delta.Y, delta.Z );
         }
         return duration;
@@ -582,7 +599,8 @@ internal sealed partial class FleetSimulation {
     // stretch about the Sun, which turns by exactly a step, is never cut on one frame and left whole on the next.
     private const double RouteCutTurn = 1.8 * Math.PI / 180;
 
-    private int SolDrawnRoute( FleetSelection unit, Span<WorldPoint> points, Span<double> times, out WorldPoint destination, out float along, float interpolation ) {
+    private int SolDrawnRoute( FleetSelection unit, Span<WorldPoint> points, Span<double> times, Span<RouteAnchor> anchors,
+        out WorldPoint destination, out float along, float interpolation ) {
         along = 0;
         var order = EffectiveOrder( unit );
         destination = order.Transfer.To;
@@ -625,18 +643,7 @@ internal sealed partial class FleetSimulation {
             main = main with { Velocity = main.Velocity + push };
         }
         int count = 0;
-        WriteRoutePoint( points, times, ref count, VisualCenter( unit, interpolation ), start );
-        // The parking orbit up to the burn, on points a fixed time apart counted back from the burn.
-        if ( burning && beforeBurnCrossings == 0 ) {
-            var parking = Kepler.Elements( state.Position, state.Velocity, system.Mu[state.Body], start );
-            double gap = (parking.Bound ? parking.Period( system.Mu[state.Body] ) : burn.Time - start) / SolParkingPoints;
-            int first = (int)Math.Min( SolParkingPoints - 1, Math.Ceiling( (burn.Time - start) / gap ) - 1 );
-            for ( int j = first; j >= 0; --j ) {
-                double time = burn.Time - j * gap;
-                if ( time <= start ) continue;
-                WriteRoutePoint( points, times, ref count, Place( OnConic( state, time ) ), time );
-            }
-        }
+        WriteRoutePoint( points, times, anchors, ref count, VisualCenter( unit, interpolation ), start, default );
         // The coast after it, one conic for each sphere it passes through: at fixed directions of flight along each,
         // counted back from where it leaves that sphere (or arrives), and the crossing itself.
         double from = burning ? burn.Time : start;
@@ -651,6 +658,24 @@ internal sealed partial class FleetSimulation {
             starts[c + 1] = new CoastState( changes[c].To, changes[c].Position, changes[c].Velocity, changes[c].Time );
         }
         ends[crossings] = until;
+        // A route that stays within the sphere of the planet the ship is at (a capture, a trim, a trip out to one of its
+        // moons) is drawn about that planet as it stands now (see ChartPosition), and moves on with it. A route that leaves
+        // the sphere is drawn where the ship will really be.
+        int planet = RoutePlanet( state.Body );
+        for ( int c = 0; c <= crossings && planet != 0; ++c )
+            if ( RoutePlanet( starts[c].Body ) != planet ) planet = 0;
+        var frame = planet != 0 ? new RouteAnchor( planet, start, 1 ) : default;
+        // The parking orbit up to the burn, on points a fixed time apart counted back from the burn.
+        if ( burning && beforeBurnCrossings == 0 ) {
+            var parking = Kepler.Elements( state.Position, state.Velocity, system.Mu[state.Body], start );
+            double gap = (parking.Bound ? parking.Period( system.Mu[state.Body] ) : burn.Time - start) / SolParkingPoints;
+            int first = (int)Math.Min( SolParkingPoints - 1, Math.Ceiling( (burn.Time - start) / gap ) - 1 );
+            for ( int j = first; j >= 0; --j ) {
+                double time = burn.Time - j * gap;
+                if ( time <= start ) continue;
+                WriteRoutePoint( points, times, anchors, ref count, Place( OnConic( state, time ) ), time, frame );
+            }
+        }
         // One step of turn for the whole route, so the points keep their places as the ship flies on. On the conic the
         // ship is on, the turn already flown since its departure counts too.
         double total = 0;
@@ -682,10 +707,10 @@ internal sealed partial class FleetSimulation {
                 int cuts = (int)Math.Min( points.Length - 2 - count, Math.Ceiling( turned / RouteCutTurn ) - 1 );
                 for ( int j = 1; j <= cuts; ++j ) {
                     double cut = last.Time + (next.Time - last.Time) * j / (cuts + 1);
-                    if ( cut > first ) WriteRoutePoint( points, times, ref count, Place( OnConic( starts[c], cut ) ), cut );
+                    if ( cut > first ) WriteRoutePoint( points, times, anchors, ref count, Place( OnConic( starts[c], cut ) ), cut, frame );
                 }
                 if ( time > first && (k > 0 || c < crossings || !times.IsEmpty) && count < points.Length - 1 )
-                    WriteRoutePoint( points, times, ref count, Place( next ), time );
+                    WriteRoutePoint( points, times, anchors, ref count, Place( next ), time, frame );
                 last = next;
                 lastDirection = nextDirection;
             }
@@ -693,7 +718,17 @@ internal sealed partial class FleetSimulation {
         // An orbit about the Sun has no rendezvous to draw a line to: the route ends where the coast it draws does, and
         // the ship settles somewhere on that circle.
         if ( order.Enemy == 0 && order.Body == 1 && count > 1 ) destination = points[count - 1];
-        else WriteRoutePoint( points, times, ref count, destination, double.PositiveInfinity );
+        else {
+            // The rendezvous is where the target will be on arrival. A route that ends in the sphere it is drawn about
+            // now ends about the planet as it stands now, and so does its rendezvous.
+            RouteAnchor anchor = default;
+            if ( order.Enemy == 0 && planet != 0 ) {
+                anchor = frame;
+                var shift = system.PositionOf( planet, start ) - system.PositionOf( planet, ends[crossings] );
+                destination = destination.Offset( shift.X, shift.Y, shift.Z );
+            }
+            WriteRoutePoint( points, times, anchors, ref count, destination, double.PositiveInfinity, anchor );
+        }
         // How far the ship is along the route, measured back from its end.
         double remaining = 0;
         for ( int i = count - 1; i > 1; --i ) remaining += WorldPoint.Distance( points[i - 1], points[i] );
@@ -706,17 +741,55 @@ internal sealed partial class FleetSimulation {
             return new CoastState( segment.Body, position, velocity, time );
         }
 
-        // The direction of flight on the chart: the velocity about the Sun.
-        Vector3d Chart( in CoastState at ) => system.StateOf( at.Body, at.Time ).Velocity + at.Velocity;
+        // The direction of flight on the chart, as the route is drawn there.
+        Vector3d Chart( in CoastState at ) => ChartVelocity( at, planet );
 
         WorldPoint Place( in CoastState at ) {
-            var body = system.PositionOf( at.Body, at.Time );
-            return new WorldPoint( body.X + at.Position.X, body.Y + at.Position.Y, body.Z + at.Position.Z );
+            var position = ChartPosition( at, start, planet );
+            return new WorldPoint( position.X, position.Y, position.Z );
         }
     }
 
-    private static void WriteRoutePoint( Span<WorldPoint> points, Span<double> times, ref int count, WorldPoint point, double time ) {
+    // A ship in a planet's sphere coasts on a conic about a planet that is itself moving round the Sun at tens of km/s,
+    // far faster than the ship circles it. Drawn where the planet will be at each moment, a parking orbit a few thousand
+    // km across stretches into a spring hundreds of thousands of km long, and a capture smears into a wave along the
+    // planet's path. So a route that stays in the planet's sphere is drawn about the planet as it stands at one
+    // reference moment, as a chart about the planet would show it. The planet is the body that orbits the Sun: a moon's
+    // sphere is drawn about its planet too, with the moon where it will be, so a trip to the Moon reads as a path about
+    // Earth. A route that leaves the sphere is drawn where the ship will be, since the planet moves on by many times its
+    // sphere's size while the ship climbs out of it, and no one picture of the climb fits both ends.
+    private int RoutePlanet( int body ) {
+        var system = SolSystem;
+        while ( body > 0 && system.Parent[body] > 0 ) body = system.Parent[body];
+        return body > 0 && system.SphereOfInfluence[body] > 0 ? body : 0;
+    }
+
+    // Where a point on a coast is drawn: about the planet as it stands at reference, or where it will be when planet is 0.
+    private Vector3d ChartPosition( in CoastState at, double reference, int planet ) {
+        var system = SolSystem;
+        var body = system.PositionOf( at.Body, at.Time ) + at.Position;
+        return planet == 0 ? body : body - system.PositionOf( planet, at.Time ) + system.PositionOf( planet, reference );
+    }
+
+    // The direction a coast runs on the chart as ChartPosition draws it.
+    private Vector3d ChartVelocity( in CoastState at, int planet ) {
+        var system = SolSystem;
+        var velocity = system.StateOf( at.Body, at.Time ).Velocity + at.Velocity;
+        return planet == 0 ? velocity : velocity - system.StateOf( planet, at.Time ).Velocity;
+    }
+
+    // A route point sampled seconds ago, moved on with the planet it is drawn about.
+    internal WorldPoint FollowRoute( WorldPoint point, RouteAnchor anchor, double seconds ) {
+        if ( anchor.Planet <= 0 || anchor.Follow == 0 || seconds == 0 ) return point;
+        var system = SolSystem;
+        var shift = system.PositionOf( anchor.Planet, anchor.Time + anchor.Follow * seconds ) - system.PositionOf( anchor.Planet, anchor.Time );
+        return point.Offset( shift.X, shift.Y, shift.Z );
+    }
+
+    private static void WriteRoutePoint( Span<WorldPoint> points, Span<double> times, Span<RouteAnchor> anchors, ref int count, WorldPoint point,
+        double time, RouteAnchor anchor ) {
         if ( count < times.Length ) times[count] = time;
+        if ( count < anchors.Length ) anchors[count] = anchor;
         points[count++] = point;
     }
 

@@ -156,8 +156,10 @@ internal static class BattleDraw {
                 return float4(0.11,0.16,0.23,1);
             }
             if (input.style.z == 2) {
-                clip(0.38-abs(input.uv.y));
-                return float4(0.79,0.63,0.32,1);
+                // The route: a hairline about a pixel and a quarter wide, in a muted amber that reads against the dark
+                // without outshining the ships and markers on it.
+                clip(0.26-abs(input.uv.y));
+                return float4(0.52,0.42,0.24,1);
             }
             if (input.style.z == 4) {
                 clip(0.14-abs(abs(input.uv.x)+abs(input.uv.y)-0.86));
