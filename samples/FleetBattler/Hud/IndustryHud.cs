@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum HudIcon { Ore, Energy, Science, Colony, Design, Orders, Log, Merge, Split, Yard, Build, Repair, Retreat, Health, Ship, Chart, Route, Signal, Rally, Launch, Crew, Play, Pause, Flyby }
+internal enum HudIcon { Ore, Energy, Science, Colony, Design, Orders, Log, Merge, Split, Yard, Build, Repair, Retreat, Health, Ship, Chart, Route, Signal, Rally, Launch, Crew, Play, Pause, Flyby, Target, Link }
 
 internal sealed partial class FleetHud {
     private static readonly Vector4 OreTint = new( 0.92f, 0.68f, 0.44f, 1 );
@@ -21,6 +21,8 @@ internal sealed partial class FleetHud {
         0x01061c7870604, // Play
         0x0d9b366cd9b36, // Pause
         0x1030411370c7c, // Flyby
+        0x20a229288a08, // Target
+        0x63bb8c000, // Link
     ];
 
     private void Icon( HudIcon icon, float x, float y, float size, Vector4 tint ) {

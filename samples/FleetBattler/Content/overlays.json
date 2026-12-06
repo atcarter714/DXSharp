@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "overlays": [
+    { "id": "Names", "label": "NAMES", "hint": "WORLD NAMES", "icon": "Chart" },
+    { "id": "Output", "label": "OUTPUT", "hint": "PRODUCTION PER CYCLE", "icon": "Ore" },
+    { "id": "Links", "label": "LINKS", "hint": "SUPPLY LINKS HOME", "icon": "Link" },
+    { "id": "Contacts", "label": "CONTACTS", "hint": "HOSTILE CONTACTS", "icon": "Target" },
+    { "id": "Routes", "label": "ROUTES", "hint": "PREDICTED FLIGHT PATH", "icon": "Route" }
+  ]
+}

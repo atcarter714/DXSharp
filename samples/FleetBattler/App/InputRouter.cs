@@ -226,6 +226,7 @@ internal sealed class InputRouter {
             if ( e.Button == MouseButtons.Left ) {
                 switch ( hit.Action ) {
                     case HudAction.Pause: _player.Paused = !_player.Paused; break;
+                    case HudAction.ToggleLayer: _player.Panels.Layers ^= (HudLayers)hit.Index; break;
                     case HudAction.Navigate when _view.Navigator is { } view:
                         int destination = hit.Index < 0 ? view.Previous : hit.Index > 0 ? view.Next : view.Current;
                         if ( destination >= 0 ) _camera.FocusBody( _player.Fleet, destination, _view.Interpolation );

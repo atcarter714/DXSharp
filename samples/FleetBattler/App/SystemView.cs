@@ -11,7 +11,7 @@ namespace FleetBattler;
 internal sealed class SystemView {
     internal const int StationSlots = 1 + FleetSimulation.FacilityCount * (CelestialSystem.BodyCount - 1);
     internal const int EffectSlots = FleetSimulation.EffectCapacity + BattleDraw.RouteCapacity +
-        BattleDraw.SiteEffectCapacity + FleetSimulation.FrontierRepairCapacity + 1;
+        BattleDraw.SiteEffectCapacity + FleetSimulation.FrontierRepairCapacity + CelestialSystem.BodyCount + 1;
     // Stations use an exaggerated but fixed world size in Sol, measured in km per model unit.
     private const float SolStationScale = 300;
 
@@ -35,6 +35,8 @@ internal sealed class SystemView {
     private readonly SolarRoutePreview _solarRoute = new( );
     // Effects drawn as light, one scanner cone per surveyed body; they ride in _effects' slots after the solid ones.
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
+    // Hostile squads marked on the map this frame.
+    private readonly MapContact[] _contacts = new MapContact[64];
 
     internal SystemView( SceneAssets assets, FleetHud hud, PlayerState player, FrameView view, SystemCamera camera, InputRouter input, int shipCapacity ) {
         _assets = assets;
@@ -244,7 +246,8 @@ internal sealed class SystemView {
         var viewProjection = scene.Camera.ViewProjection;
         var origin = scene.Origin;
         int pulseCount = fleet.FillEffects( _effects.AsSpan( 0, FleetSimulation.EffectCapacity ), origin ), glowCount = 0;
-        if ( fleet.Frontier && selection.Primary >= 0 ) {
+        var layers = _player.Panels.Layers;
+        if ( fleet.Frontier && selection.Primary >= 0 && (layers & HudLayers.Routes) != 0 ) {
             int primary = selection.Primary;
             var navigator = unit ?? new FleetSelection( fleet.SquadronOf( primary ), primary );
             // The route starts a little outside the selection ring, which the backdrop draws at least SelectionRingPixels wide.
@@ -283,6 +286,16 @@ internal sealed class SystemView {
                     _effects[pulseCount++] = BattleDraw.SurveyFootprint( center, target.Radius, MathF.Atan2( outward.Y, outward.X ),
                         status.SurveyOrbits, status.SurveyProgress, workTime, bodyHeight );
                 }
+            }
+
+            // Supply links: a faint dashed line from every world tied into the supply chain to the homeworld, with dashes
+            // running home. A blockaded world's link turns amber and stops.
+            if ( (layers & HudLayers.Links) != 0 && !fleet.ChartOnly ) {
+                var home = fleet.VisualBody( FleetSimulation.Homeworld, interpolation ).Center;
+                for ( int body = 1; body < fleet.Bodies.Length; ++body )
+                    if ( fleet.SuppliesHome( body ) )
+                        _effects[pulseCount++] = BattleEffect.Between( fleet.VisualBody( body, interpolation ).Center, home, origin,
+                            new( Environment.TickCount64 % 3_600_000 / 1000f, fleet.IsPirateControlled( body ) ? 1 : 0, 13, 0 ) );
             }
 
             void WorkBeam( WorldPoint from, WorldPoint to ) =>
@@ -369,6 +382,8 @@ internal sealed class SystemView {
             WorldPerPixel = 2 * halfHeight / viewport.Height, TrackedBody = _camera.TrackedBody,
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.Solar ? kuiperLabels : default, Drag = drag,
+            Contacts = fleet.Frontier ? _contacts.AsSpan( 0, MapContacts.Gather( fleet, viewProjection, scene.Origin,
+                new( viewport.Width, viewport.Height ), interpolation, _contacts ) ) : default,
             DepthPerPixel = 2 * halfHeight / viewport.Height / (cameraFrame.Far - (fleet.Solar ? 0 : 0.1f)), Interpolation = interpolation,
             View = ViewAxes.Of( cameraFrame.View ),
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick,
