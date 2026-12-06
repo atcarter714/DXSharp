@@ -9,9 +9,11 @@ namespace FleetBattler;
 internal readonly record struct ThrusterEmitter( Vector3 Position, Vector3 Direction, float Width );
 
 internal static class FleetDraw {
-    internal const uint InstanceStride = 48, MaterialConstants = 28;
+    internal const uint InstanceStride = 64, MaterialConstants = 28;
 
     private const string Shader = """
+        // StarLight: the star's place in the plane (xy), the least scale a hull is drawn at (z, so a ship in Sol stays a few
+        // pixels across however far out the view is), and whether there is a star to light from (w).
         cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Surface; float4 Emissive; float4 StarLight; };
         Texture2D BaseColor : register(t0);
         SamplerState SurfaceSampler : register(s0);
@@ -24,11 +26,12 @@ internal static class FleetDraw {
             float2 heading : TEXCOORD1;
             float4 tint : TEXCOORD2;
             float4 motion : TEXCOORD3;
+            float4 place : TEXCOORD5;
         };
         struct Output { float4 position : SV_Position; float3 color : COLOR; float2 uv : TEXCOORD0; nointerpolation float construction : TEXCOORD1; float3 normal : NORMAL; float3 light : TEXCOORD2; };
         Output VS(Input input) {
             float2 right = float2(-input.heading.y, input.heading.x);
-            float scale = input.motion.z > 0 ? input.motion.z : 1;
+            float scale = max(input.motion.z > 0 ? input.motion.z : 1, StarLight.z);
             float2 xz = input.center + (right * input.position.x - input.heading * input.position.z) * scale;
             float2 normalXZ = right * input.normal.x - input.heading * input.normal.z;
             float3 normal = float3(normalXZ.x, input.normal.y, normalXZ.y);
@@ -37,7 +40,7 @@ internal static class FleetDraw {
                 normalize(float3(-.45,.85,-.35));
             float light = .17 + .83 * saturate(dot(normal,lightDir));
             Output output;
-            output.position = mul(float4(xz.x, input.position.y * scale, xz.y, 1), ViewProjection);
+            output.position = mul(float4(xz.x, input.position.y * scale + input.place.x, xz.y, 1), ViewProjection);
             output.color = input.color * input.tint.rgb * (light * input.tint.a);
             output.uv = input.uv;
             output.construction = input.motion.w;
@@ -65,7 +68,8 @@ internal static class FleetDraw {
                 new( "TEXCOORD", VertexFormat.Float2, 0, 0, 1, 1 ),
                 new( "TEXCOORD", VertexFormat.Float2, 8, 1, 1, 1 ),
                 new( "TEXCOORD", VertexFormat.Float4, 16, 2, 1, 1 ),
-                new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 )
+                new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 ),
+                new( "TEXCOORD", VertexFormat.Float4, 48, 5, 1, 1 )
             ], depthEnabled: depthEnabled );
 
     private const string ThrusterShader = """
@@ -75,6 +79,7 @@ internal static class FleetDraw {
             float2 heading : TEXCOORD1;
             float4 tint : TEXCOORD2;
             float4 motion : TEXCOORD3;
+            float4 place : TEXCOORD5;
         };
         struct Output {
             float4 position : SV_Position;
@@ -95,7 +100,7 @@ internal static class FleetDraw {
             float2 right = float2(-input.heading.y,input.heading.x);
             float2 world = input.center + (right * local.x - input.heading * local.z) * input.motion.z;
             Output output;
-            output.position = mul(float4(world.x,local.y * input.motion.z,world.y,1),ViewProjection);
+            output.position = mul(float4(world.x,local.y * input.motion.z + input.place.x,world.y,1),ViewProjection);
             output.uv = uv;
             float3 tint = style == 2 ? float3(.12,.55,1) : style == 3 ? float3(.64,.30,1) :
                           style == 1 ? float3(1,.36,.12) : float3(1,.17,.045);
@@ -125,7 +130,8 @@ internal static class FleetDraw {
                 new( "TEXCOORD", VertexFormat.Float2, 0, 0, 1, 1 ),
                 new( "TEXCOORD", VertexFormat.Float2, 8, 1, 1, 1 ),
                 new( "TEXCOORD", VertexFormat.Float4, 16, 2, 1, 1 ),
-                new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 )
+                new( "TEXCOORD", VertexFormat.Float4, 32, 3, 1, 1 ),
+                new( "TEXCOORD", VertexFormat.Float4, 48, 5, 1, 1 )
             ], PixelFormat.Rgba8Unorm, new() { DepthEnabled = true, DepthWriteEnabled = false, DepthComparison = ComparisonFunction.Less }, additiveBlend: true );
 
     internal static void RecordThrusters( GraphicsCommandList commands, PipelineState pipeline,
@@ -147,18 +153,19 @@ internal static class FleetDraw {
     }
 
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, StaticMeshSet meshes,
-        GpuResource instances, uint count, Matrix4x4 viewProjection, uint start = 0, Vector2? star = null ) {
+        GpuResource instances, uint count, Matrix4x4 viewProjection, uint start = 0, Vector2? star = null, float minScale = 0 ) {
         if ( count == 0 ) return;
         commands.SetGraphicsPipeline( pipeline );
-        SetScene( commands, viewProjection, star );
+        SetScene( commands, viewProjection, star, minScale );
         commands.SetVertexBuffer( 1, instances, InstanceStride );
         for ( int i = 0; i < meshes.Count; ++i ) meshes.Draw( commands, i, 16, count, start );
     }
 
-    internal static void SetScene( GraphicsCommandList commands, Matrix4x4 viewProjection, Vector2? star ) {
+    // minScale is the least scale a hull is drawn at, in world units per model unit; zero draws every hull at its own.
+    internal static void SetScene( GraphicsCommandList commands, Matrix4x4 viewProjection, Vector2? star, float minScale = 0 ) {
         ReadOnlySpan<Matrix4x4> constants = [viewProjection];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Matrix4x4, uint>( constants ) );
-        ReadOnlySpan<Vector4> light = [new( star ?? default, 0, star.HasValue ? 1 : 0 )];
+        ReadOnlySpan<Vector4> light = [new( star ?? default, minScale, star.HasValue ? 1 : 0 )];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( light ), destinationOffset: 24 );
     }
 }

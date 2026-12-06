@@ -34,7 +34,7 @@ internal static class SpaceDraw {
             float4 SiteTint;
             float4 Selected;
             float4 Order;
-            float3 BodySpin;
+            float4 BodySpin; // xyz: spin of the first planets and Moon, w: the Sun's clip depth in Sol
         };
 
         """;
@@ -184,6 +184,7 @@ internal static class SpaceDraw {
         }
 
         float3 StarBody(float3 sky, float2 pixel, float4 body) {
+            if (body.z <= 0) return sky;
             float2 p = (pixel - body.xy) / body.z;
             [branch] if (any(abs(p) > 3.6)) return sky;
             return StellarSurface(sky, p, length(p), Viewport.z, Star.w);
@@ -202,32 +203,34 @@ internal static class SpaceDraw {
 
         // Bodies are drawn as screen discs, so give each one the depth of a real sphere: the plane depth at its
         // center, pulled toward the eye by the bulge. Ships that pass behind a body then fail the depth test.
-        float SphereDepth(float depth, float2 pixel, float4 body) {
+        float SphereDepth(float depth, float2 pixel, float4 body, float centerDepth) {
             if (body.z <= 0) return depth;
             float2 p = (pixel - body.xy) / body.z;
             float d2 = dot(p,p);
             if (d2 >= 1) return depth;
-            return min(depth, PlaneDepth(body.xy) - sqrt(1 - d2) * body.z * Viewport.w / WorldPerDepth());
+            return min(depth, centerDepth - sqrt(1 - d2) * body.z * Viewport.w / WorldPerDepth());
         }
 
         // How much of the star a point on body's visible surface sees, from 0 in another body's umbra to 1 in full light.
-        // Positions are in pixels with z toward the eye; each body's w is how far the star sits toward the eye from it,
-        // so two bodies' depths differ by the difference of their w. The penumbra widens with distance behind the
-        // occluder as the star's disc would.
-        float Occlusion(float3 surface, float3 toStar, float starAngle, float4 body, float4 occluder) {
+        // Positions are in pixels with z toward the eye. Sol stores clip depth in w, so convert the depth
+        // difference to pixels. The board systems already pass depth differences in pixels.
+        float Occlusion(float3 surface, float3 toStar, float starAngle, float4 body, float4 occluder, float depthToPixels) {
             if (occluder.z <= 0 || all(occluder == body)) return 1;
-            return ShadowOf(surface, toStar, starAngle, float3(occluder.x, -occluder.y, body.w - occluder.w), occluder.z);
+            return ShadowOf(surface, toStar, starAngle, float3(occluder.x, -occluder.y, (body.w - occluder.w) * depthToPixels), occluder.z);
         }
 
         float Sunlight(float2 pixel, float sphereDepth, float4 body) {
             float3 surface = float3(pixel.x, -pixel.y, sphereDepth * body.z);
-            float3 star = float3(Star.x, -Star.y, body.w);
+            bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
+            float depthToPixels = solar ? WorldPerDepth() / Viewport.w : 1;
+            float3 star = float3(Star.x, -Star.y, (body.w - (solar ? BodySpin.w : 0)) * depthToPixels);
             float3 toStar = star - surface;
             float distance = max(length(toStar), 1);
             toStar /= distance;
             float starAngle = max(Star.z, 1) / distance;
-            return Occlusion(surface, toStar, starAngle, body, Giant) * Occlusion(surface, toStar, starAngle, body, Rocky)
-                 * Occlusion(surface, toStar, starAngle, body, Moon);
+            return Occlusion(surface, toStar, starAngle, body, Giant, depthToPixels)
+                 * Occlusion(surface, toStar, starAngle, body, Rocky, depthToPixels)
+                 * Occlusion(surface, toStar, starAngle, body, Moon, depthToPixels);
         }
 
         // A planet or moon: its surface from the style in slot, its rings and atmosphere from the same style. The body is a
@@ -236,11 +239,13 @@ internal static class SpaceDraw {
         // front is the nearest body surface under the pixel (from SphereDepth): a body behind another is not painted there,
         // whatever order the bodies are drawn in.
         float3 Body(float3 sky, float2 pixel, float4 body, uint slot, float3x3 frame, bool flatLight, bool moonMap, float front) {
+            if (body.z <= 0) return sky;
             float2 p = (pixel - body.xy) / body.z;
             [branch] if (any(abs(p) > 2.5)) return sky;
             float d2 = dot(p,p);
             float d = sqrt(d2);
-            float centerDepth = PlaneDepth(body.xy);
+            bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
+            float centerDepth = solar && !flatLight ? body.w : PlaneDepth(body.xy);
             float ownDepth = d2 < 1 ? centerDepth - sqrt(1 - d2) * body.z * Viewport.w / WorldPerDepth() : centerDepth;
             [branch] if (ownDepth > front + 1e-6) return sky;
 
@@ -260,7 +265,8 @@ internal static class SpaceDraw {
             float2 towardSun = Star.xy - body.xy;
             // The projected star direction supplies the sky-plane components. The third
             // component is the signed projection along the orthographic view direction.
-            float3 light = normalize(float3(towardSun.x, -towardSun.y, flatLight ? 0 : body.w) + float3(0,0,0.00001));
+            float towardEye = solar ? (body.w - BodySpin.w) * WorldPerDepth() / Viewport.w : body.w;
+            float3 light = normalize(float3(towardSun.x, -towardSun.y, flatLight ? 0 : towardEye) + float3(0,0,0.00001));
             float4 haze = SurfaceHaze(slot);
             if (haze.w > 0) {
                 float daylight = smoothstep(-0.19,0.36,dot(normalize(float3(p.x,-p.y,0) + float3(0,0,0.0001)),light));
@@ -313,19 +319,22 @@ internal static class SpaceDraw {
             float3 nearPoint = mul(float4(ndc,0,1), InverseViewProjection).xyz;
             float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
             float2 world = (nearPoint - ray*(nearPoint.y/ray.y)).xz;
-            float bodyDepth = SphereDepth(SphereDepth(SphereDepth(SphereDepth(1, pixel, Star), pixel, Giant), pixel, Rocky), pixel, Moon);
-            if (SiteTint.w == 0 && Site.w > 0) bodyDepth = SphereDepth(bodyDepth, pixel, Site);
+            bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
+            float bodyDepth = SphereDepth(1, pixel, Star, solar ? BodySpin.w : PlaneDepth(Star.xy));
+            bodyDepth = SphereDepth(bodyDepth, pixel, Giant, solar ? Giant.w : PlaneDepth(Giant.xy));
+            bodyDepth = SphereDepth(bodyDepth, pixel, Rocky, solar ? Rocky.w : PlaneDepth(Rocky.xy));
+            bodyDepth = SphereDepth(bodyDepth, pixel, Moon, solar ? Moon.w : PlaneDepth(Moon.xy));
+            if (SiteTint.w == 0 && Site.w > 0) bodyDepth = SphereDepth(bodyDepth, pixel, Site, PlaneDepth(Site.xy));
             depth = min(depth, bodyDepth);
             // Plane markings (selection ring, route, site marker) hide where a body stands in front of the plane.
             float planeVisible = bodyDepth < -nearPoint.y / ray.y ? 0 : 1;
             sky += ZodiacalLight(world, length(ray) / max(abs(ray.y), 1e-3));
-            bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
             float tracks = Orbit(world,Orbits.xy,Orbits.z,solar ? 0.0167 : 0.16) + Orbit(world,Orbits.xy,Orbits.w,solar ? 0.0484 : 0.12)
                          + Orbit(world,MoonOrbit.xy,MoonOrbit.z,solar ? 0.0549 : 0.08);
             sky += float3(0.066,0.108,0.172) * saturate(tracks);
 
             sky = StarBody(sky,pixel,Star);
-            sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy);
+            if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy);
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
             uint slots = solar ? SolarSlots : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
@@ -359,18 +368,18 @@ internal static class SpaceDraw {
             sky = lerp(sky, SiteTint.rgb, saturate(ring*(segment*0.45 + progress*0.60) + crossMark*pulse)*SiteTint.w*planeVisible);
             sky += SiteTint.rgb * (1 - saturate(distanceToSite/max(Site.z,0.001))) * (0.085*SiteTint.w*planeVisible);
 
-            float2 selectionDelta = world - Selected.xy;
-            float selectionRadius = max(Selected.z, Viewport.w*11);
-            float selectionRing = Line(length(selectionDelta)-selectionRadius, Viewport.w*0.65);
+            float2 selectionDelta = pixel - Selected.xy;
+            float selectionRadius = max(Selected.z, 11);
+            float selectionRing = 1 - smoothstep(0.55,1.65,abs(length(selectionDelta)-selectionRadius));
             float bracket = step(0.7, max(abs(normalize(selectionDelta + 0.0001).x),abs(normalize(selectionDelta + 0.0001).y)));
-            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w*planeVisible);
+            sky = lerp(sky,float3(0.28,0.92,1),selectionRing*bracket*0.56*Selected.w);
             float2 orderVector = Order.xy - Selected.xy;
             float orderT = dot(selectionDelta,orderVector) / max(dot(orderVector,orderVector),0.0001);
-            float commandDash = step(0.35,frac(orderT*length(orderVector)/(Viewport.w*12)));
-            float route = Line(length(selectionDelta - orderVector*saturate(orderT)), Viewport.w*0.68) *
+            float commandDash = step(0.35,frac(orderT*length(orderVector)/12));
+            float route = (1 - smoothstep(0.6,1.6,length(selectionDelta - orderVector*saturate(orderT)))) *
                          step(0,orderT)*step(orderT,1)*commandDash;
-            float2 destinationOffset = abs(world-Order.xy);
-            float destination = Line(destinationOffset.x+destinationOffset.y-Viewport.w*9, Viewport.w*0.95);
+            float2 destinationOffset = abs(pixel-Order.xy);
+            float destination = 1 - smoothstep(0.8,1.8,abs(destinationOffset.x+destinationOffset.y-9));
             float3 orderTint = Order.w == 4 ? float3(1,0.48,0.21) : Order.w == 3 ? float3(0.62,1,0.63) : float3(0.30,0.87,0.96);
             sky = lerp(sky,orderTint,saturate((route*0.73*step(Order.z,1.0)+destination)*min(1,Order.z))*planeVisible);
             return float4(saturate(sky),1);
@@ -411,9 +420,11 @@ internal static class SpaceDraw {
         float seconds = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
         var bodies = fleet.Bodies;
         float worldPerPixel = halfHeight * 2 / height;
-        var center = fleet.VisualCenter( selected, interpolation ) - origin;
+        var dimensions = new Vector2( width, height );
+        var center = CommandSelection.Project( fleet.VisualCenter( selected, interpolation ), origin, viewProjection, dimensions );
         var plan = fleet.Plan( selected );
-        var target = (plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination) - origin;
+        var target = CommandSelection.Project( plan.Target >= 0 ? fleet.VisualPosition( plan.Target, interpolation ) : plan.Destination,
+            origin, viewProjection, dimensions );
         int side = fleet.Capturing >= 0 ? fleet.Capturing : fleet.Owner;
         var tint = side switch { 0 => Cyan, 1 => Amber, _ => Neutral };
         float progress = fleet.CaptureTicks > 0 ? (float)fleet.CaptureTicks / FleetSimulation.CaptureDuration : fleet.Owner >= 0 ? 1 : 0;
@@ -424,12 +435,19 @@ internal static class SpaceDraw {
         values[4] = new( width, height, seconds, worldPerPixel );
         var towardEye = -Vector3.Normalize( Vector3.TransformNormal( Vector3.UnitZ, inverse ) );
         var star = fleet.VisualBody( 0, interpolation ).Center;
+        float starDepth = 0;
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
-            var direction = star - pose.Center;
-            projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z) / worldPerPixel;
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, i ) );
+            // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
+            if ( fleet.Solar ) {
+                if ( projected.W is < 0 or > 1 ) projected.Z = 0;
+                if ( i == 0 ) starDepth = projected.W;
+            } else {
+                var direction = WorldPoint.Delta( star, pose.Center );
+                projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z + direction.Z * towardEye.Y) / worldPerPixel;
+            }
             // The star's w is its temperature; a generated system adds its surface seed as the fraction, which the
             // star shader cannot see and the planet shader reads back with frac().
             if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount
@@ -440,11 +458,17 @@ internal static class SpaceDraw {
         values[9] = new( sun.X, sun.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
         var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
         values[10] = new( earth.X, earth.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
+        if ( fleet.Solar ) {
+            // Sol draws tilted orbit tracks in ComputeOrbitTracks, so the backdrop's flat
+            // rings stand down: a ring of negative size is never within a line's width of any point.
+            float none = -100 * worldPerPixel;
+            values[9].Z = values[9].W = values[10].Z = none;
+        }
         var site = fleet.Site - origin;
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.Frontier ) {
             var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, CelestialSystem.OuterBelt ) );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
         }
@@ -452,11 +476,11 @@ internal static class SpaceDraw {
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
         // under 2^24, so the float carries it exactly.
         if ( fleet.Frontier && !fleet.Solar ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
-        values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ), showSelection ? 1 : 0 );
+        values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ) / worldPerPixel, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
         values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );
-        values[15] = new( fleet.BodySpin( 1, interpolation, 26 ), fleet.BodySpin( 2, interpolation, 12 ), fleet.BodySpin( 3, interpolation, 936 ), 0 );
+        values[15] = new( fleet.BodySpin( 1, interpolation, 26 ), fleet.BodySpin( 2, interpolation, 12 ), fleet.BodySpin( 3, interpolation, 936 ), starDepth );
         Draw( commands, pipeline, moon, values );
     }
 

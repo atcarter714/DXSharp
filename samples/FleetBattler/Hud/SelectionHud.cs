@@ -40,31 +40,49 @@ internal sealed partial class FleetHud {
             return;
         }
 
-        var flight = fleet.Flight( unit.Squad );
-        line.TryWrite( $"CRUISE {flight.Cruise:F0} / THRUST {flight.Acceleration:F0}", out length );
+        var fuel = fleet.Propellant( unit );
+        if ( fuel is { } propellant )
+            line.TryWrite( $"PROPELLANT {propellant.Fraction:P0} / {propellant.DeltaV:F1} KM/S LEFT", out length );
+        else {
+            var flight = fleet.Flight( unit.Squad );
+            line.TryWrite( $"CRUISE {flight.Cruise:F0} / THRUST {flight.Acceleration:F0}", out length );
+        }
         Icon( HudIcon.Retreat, x + 10, y + 81, 12, EnergyTint );
         _canvas.FitText( line[..length], x + 29, y + 84, 252, 1, Label );
         int ticks = fleet.RouteTicks( unit );
-        if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
+        int departure = fleet.DepartureTicks( unit );
+        if ( fleet.RoutePhase( unit ) == NavigationPhase.Stranded ) length = CopyStatus( fleet.StrandedStatus( unit ), line );
+        else if ( departure > 0 ) line.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
         else line.TryWrite( $"{FleetSimulation.RoleName( role )} / {fleet.Service( unit )}", out length );
         Icon( HudIcon.Orders, x + 10, y + 99, 12, ScienceTint );
         _canvas.FitText( line[..length], x + 29, y + 102, 256, 1, Label );
+        int detailTop = 123;
+        if ( fuel is { } local && panel.W >= 155 ) {
+            if ( fleet.RefuelsAt( local.Body ) )
+                _canvas.FitText( $"AUTO REFUEL IN ORBIT AT {fleet.BodyName( local.Body )}", x + 11, y + detailTop, 275, 1, EnergyTint );
+            else {
+                _canvas.FitText( "AUTO REFUEL IN ORBIT AT EARTH, LUNA, OR COLONIES", x + 11, y + detailTop, 275, 1, EnergyTint );
+                _canvas.FitText( "ONLINE DEPOTS AND SKIMMERS ALSO REFUEL", x + 11, y + detailTop + 13, 275, 1, EnergyTint );
+            }
+            detailTop += 30;
+        }
         if ( !FleetSimulation.IsWarship( role ) ) {
-            if ( panel.W >= 155 )
+            if ( panel.W >= detailTop + 20 )
                 _canvas.WrapText( role switch {
                     HullRole.Scout => "SURVEY UNSCANNED BODIES. HOLDS POSITION WHILE ITS SENSOR SWEEP RUNS.",
                     HullRole.Miner => "BUILDS AND SERVICES ORBITAL SITES. REQUIRES A SURVEY BEFORE CONSTRUCTION.",
                     HullRole.Colony => "CARRIES SETTLERS TO A SURVEYED BODY WITH A LANDING DEPOT.",
                     _ => "CIVILIAN SUPPORT HULL."
-                }, x + 11, y + 123, 275, panel.W - 128, 1, Label );
+                }, x + 11, y + detailTop, 275, panel.W - detailTop - 5, 1, Label );
             return;
         }
-        if ( panel.W < 145 ) return;
+        if ( panel.W < detailTop + 22 ) return;
         var fit = fleet.Loadout( unit.Ship );
         line.TryWrite( $"SHIELD {fleet.Shield( unit.Ship )}/{fit.Shield}   ARMOR {fleet.Armor( unit.Ship )}/{fit.Armor}", out length );
-        _canvas.Text( line[..length], x + 11, y + 123, 1, White );
-        for ( int i = 0; i < (int)ModuleSlot.Count && 154 + 14 * i < panel.W; ++i ) {
-            float top = y + 143 + 14 * i;
+        _canvas.Text( line[..length], x + 11, y + detailTop, 1, White );
+        for ( int i = 0; i < (int)ModuleSlot.Count && detailTop + 31 + 14 * i < panel.W; ++i ) {
+            float top = y + detailTop + 20 + 14 * i;
             _canvas.Rect( x + 9, top, 279, 13, Well );
             Icon( i == (int)ModuleSlot.Power ? HudIcon.Energy : HudIcon.Design, x + 11, top + 2, 9, Label );
             _canvas.Text( ModuleLabels[i], x + 27, top + 3, 0.93f, Label );

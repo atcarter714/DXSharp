@@ -67,8 +67,8 @@ internal sealed class TrafficSense {
         int squad = _squads[ship];
         var cell = _grid.Cell( position );
         var dodge = Vector2.Zero;
-        for ( int y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
-            for ( int x = cell.X - 1; x <= cell.X + 1; ++x ) {
+        for ( long y = cell.Y - 1; y <= cell.Y + 1; ++y ) {
+            for ( long x = cell.X - 1; x <= cell.X + 1; ++x ) {
                 int other = _grid.First( x, y );
                 for ( int read = 0; other >= 0 && read < PerCell; ++read, other = _grid.Next( other ) ) {
                     if ( other == ship || _squads[other] == squad ) continue;

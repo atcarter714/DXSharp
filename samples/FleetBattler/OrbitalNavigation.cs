@@ -3,7 +3,7 @@ using FleetBattler.Engine;
 
 namespace FleetBattler;
 
-internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist, Window }
+internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist, Window, Stranded }
 
 internal sealed partial class FleetSimulation {
     internal readonly record struct Transfer( int Start, int End, WorldPoint From, WorldPoint To, Vector2 Departure,
@@ -94,7 +94,7 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    internal float NavigationRadius => BoardRadius * (Solar ? SolarCatalog.EdgeAxis : Frontier ? 2.28f : 1);
+    internal float NavigationRadius => Solar ? SolarCatalog.Scale.SystemEdgeAu * AuKm : BoardRadius * (Frontier ? 2.28f : 1);
     internal bool CanReach( FleetSelection unit, int body ) => !RequiresDrive( body ) || DriveUpgrade || !IsPlayerSquad( unit.Squad ) ||
         Solar && body != CelestialSystem.OuterBelt && SolarCatalog.HeliocentricAxis( body ) <= UnpoweredReach( Flight( unit.Squad ).Range );
 
@@ -105,8 +105,11 @@ internal sealed partial class FleetSimulation {
 
     internal bool CanReach( FleetSelection unit, WorldPoint target ) =>
         !Frontier || !IsPlayerSquad( unit.Squad ) ||
-        WorldPoint.DistanceSquared( target, _bodyStore.Poses[0].Center ) <= MathF.Pow( BoardRadius * (Solar ? DriveUpgrade ? SolarCatalog.EdgeAxis * .96f * Flight( unit.Squad ).Range
-            : UnpoweredReach( Flight( unit.Squad ).Range ) : (DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range), 2 );
+        WorldPoint.DistanceSquared( target, _bodyStore.Poses[0].Center ) <= MathF.Pow( Solar ? SolarReach( unit ) : BoardRadius * (DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range, 2 );
+
+    // How far from the Sun, in km, a player's ships may be sent into open space in Sol.
+    private float SolarReach( FleetSelection unit ) => AuKm * Flight( unit.Squad ).Range *
+        (DriveUpgrade ? SolarCatalog.Scale.SystemEdgeAu * .96f : SolarCatalog.Scale.UnpoweredReachAu);
 
     internal float RouteProgress( FleetSelection unit ) {
         var leg = EffectiveOrder( unit ).Transfer;
@@ -115,6 +118,7 @@ internal sealed partial class FleetSimulation {
 
     internal int RouteTicks( FleetSelection unit ) => Math.Max( 0, EffectiveOrder( unit ).Transfer.End - Tick );
     internal NavigationPhase RoutePhase( FleetSelection unit ) {
+        if ( Solar ) return SolRoutePhase( unit );
         var order = EffectiveOrder( unit );
         if ( order.Enemy != 0 ) return NavigationPhase.Intercept;
         var leg = order.Transfer;
@@ -135,6 +139,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal bool CopyRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, float interpolation = 1 ) {
+        if ( Solar ) return SolRoute( unit, points, out destination, interpolation ) == points.Length;
         var order = EffectiveOrder( unit );
         var leg = order.Transfer;
         destination = leg.To;
@@ -164,11 +169,12 @@ internal sealed partial class FleetSimulation {
     // space too; it is how far along the leg the first segment would have to start for the second to start where it
     // always does. Returns the number of points, the ship's own position first, or 0 when there is no route.
     internal int SampleRoute( FleetSelection unit, Span<WorldPoint> points, out WorldPoint destination, out float along,
-        float interpolation = 1 ) {
+        float interpolation = 1, Span<double> times = default, Span<RouteAnchor> anchors = default ) {
+        along = 0;
+        if ( Solar ) return SolDrawnRoute( unit, points[..Math.Min( points.Length, SolRoutePoints )], times, anchors, out destination, out along, interpolation );
         var order = EffectiveOrder( unit );
         var leg = order.Transfer;
         destination = leg.To;
-        along = 0;
         if ( points.Length < 2 ) return 0;
         var origin = VisualCenter( unit, interpolation );
         int target = order.Enemy - 1;
@@ -241,6 +247,10 @@ internal sealed partial class FleetSimulation {
     }
 
     private void Park( int squadIndex, int host, int tick = -1 ) {
+        if ( Solar ) {
+            ParkSol( squadIndex, host );
+            return;
+        }
         if ( tick < 0 ) tick = Tick;
         ref var squad = ref _squads[squadIndex];
         var delta = squad.Center - _bodyStore.Poses[host].Center;
@@ -264,6 +274,10 @@ internal sealed partial class FleetSimulation {
 
     private Order PlotTransfer( FleetSelection unit, int host, bool survey, WorldPoint? waypoint = null, Vector2? fixedBerth = null,
         int? departureTick = null, WorldPoint? departurePosition = null, Vector2? departureVelocity = null ) {
+        if ( Solar ) {
+            float parking = fixedBerth?.X ?? (survey && host == 3 ? (float)SolSystem.Radius[host] + 350 : 0);
+            return SolOrder( unit, host, survey, waypoint, parking );
+        }
         int start = departureTick ?? Tick;
         var from = departurePosition ?? Center( unit );
         var previous = EffectiveOrder( unit );
@@ -414,29 +428,22 @@ internal sealed partial class FleetSimulation {
         return false;
     }
 
-    // How near a planet, in board radii, a ship still counts as being at it when the planet's moons reach less far.
-    private const float PlanetNeighbourhood = 4;
-
-    // The planet a point is at: the nearest one that orbits the star and whose moon system, or neighbourhood, holds the
+    // The planet a point is at: the planet orbiting the star whose sphere of influence, or a moon's within it, holds the
     // point. 0 means open space, and every point counts as open space on a board without the true-scale chart.
     internal int LocalHost( WorldPoint position ) {
         if ( !Solar ) return 0;
-        int host = 0;
-        float nearest = float.MaxValue;
-        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-            if ( SolarCatalog.Get( body ).Parent != 0 ) continue;
-            float reach = MathF.Max( SolarCatalog.SystemReach( body ), PlanetNeighbourhood ) * BoardRadius;
-            float distance = WorldPoint.DistanceSquared( position, _bodyStore.Poses[body].Center );
-            if ( distance > reach * reach || distance >= nearest ) continue;
-            nearest = distance;
-            host = body;
-        }
+        int host = SolHost( position );
+        while ( host != 0 && SolSystem.Parent[host] != 0 ) host = SolSystem.Parent[host];
         return host;
     }
 
     // Where a player's warship goes when its attack ends. At a planet it takes up orbit there, so it moves on with the
     // planet instead of holding a point the planet leaves behind. In open space it settles into solar orbit where it is.
     private Order ResumeOrbit( FleetSelection unit, WorldPoint position ) {
+        if ( Solar ) {
+            int around = SolHost( position );
+            return around > 0 ? PlotTransfer( unit, around, false ) : PlotTransfer( unit, 0, false, position );
+        }
         int host = LocalHost( position );
         return host > 0 ? PlotTransfer( unit, host, false ) : PlotTransfer( unit, 0, false, position );
     }
@@ -605,8 +612,11 @@ internal sealed partial class FleetSimulation {
         return acceleration;
     }
 
-    private float OrbitRate( int host, float radius ) =>
-        (float)StepSeconds * MathF.Sqrt( GravityParameter( host ) / (radius * radius * radius) );
+    // The angle an orbit of radius about host turns through in one tick. In Sol that is the true rate on the campaign
+    // clock; elsewhere it is the board's own gravity over a board step.
+    private float OrbitRate( int host, float radius ) => Solar
+        ? (float)((SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick )) * Math.Sqrt( SolSystem.Mu[host] / ((double)radius * radius * radius) ))
+        : (float)StepSeconds * MathF.Sqrt( GravityParameter( host ) / (radius * radius * radius) );
 
     private WorldPoint Berth( Order order, int tick, out Vector2 tangent, bool evaluated = false ) {
         var (sin, cos) = MathF.SinCos( order.Phase + tick * OrbitRate( order.Body - 1, order.Radius ) );

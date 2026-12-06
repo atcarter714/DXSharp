@@ -102,10 +102,23 @@ internal sealed partial class FleetSimulation {
     // remaining ticks at a scan rate of 1.
     internal int SurveyTicksLeft( int body ) {
         if ( SurveyOrbits( body ) is not ( > 0 and var orbits ) ) return Math.Max( 0, SurveyRequired - _sites.Survey[body] );
-        float radius = _sites.SurveyUnits[body] is { } unit && EffectiveOrder( unit ) is { Body: var host } order && host == body + 1 ? order.Radius
-            : OrbitRadius( body, 1 );
         float left = MathF.Max( 0, orbits * MathF.Tau - _sites.SurveySweep[body] );
-        return (int)MathF.Ceiling( left / OrbitRate( body, radius ) );
+        return (int)MathF.Ceiling( left / SurveyStep( body, _sites.SurveyUnits[body] ) );
+    }
+
+    // How far an orbital survey of body moves in one tick, in radians of the sweep it needs. Off Sol that is the angle
+    // its orbit turns. In Sol the mapper also has to wait for the body to turn its whole surface under the orbit, which
+    // takes half a turn of the body (a Moon month, a Venus year) shared across the scanners, so the survey moves at
+    // whichever of the two is slower.
+    private float SurveyStep( int body, FleetSelection? unit ) {
+        if ( Solar && SolSystem.SphereOfInfluence[body] <= 0 )
+            return (float)(Math.Tau * (SolSeconds( WorldTick + 1 ) - SolNow) / SolSystem.Period( body ));
+        float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+        float sweep = OrbitRate( body, radius );
+        if ( !Solar || SolarCatalog.Get( body ).RotationHours is 0 ) return sweep;
+        double coverage = Math.Abs( SolarCatalog.Get( body ).RotationHours ) * 1800 / (unit is { } scanner ? ScanRate( scanner ) : ScoutScanRate);
+        double tick = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
+        return MathF.Min( sweep, (float)(SurveyOrbits( body ) * Math.Tau * tick / coverage) );
     }
 
     private int SurveyRequired => !Frontier ? SurveyDuration : FrontierProgression ? Pacing.Table.SurveyTicks : FrontierSurveyDuration;
@@ -274,7 +287,7 @@ internal sealed partial class FleetSimulation {
     // share of the needed orbits swept so far. It reads full only when the last orbit closes.
     private void AdvanceOrbitalSurvey( int body, FleetSelection unit ) {
         float needed = SurveyOrbits( body ) * MathF.Tau;
-        float sweep = _sites.SurveySweep[body] += OrbitRate( body, EffectiveOrder( unit ).Radius );
+        float sweep = _sites.SurveySweep[body] += SurveyStep( body, unit );
         _sites.Survey[body] = sweep >= needed ? SurveyRequired
             : Math.Clamp( (int)MathF.Ceiling( SurveyRequired * (sweep / needed) ), 1, SurveyRequired - 1 );
     }
@@ -302,7 +315,14 @@ internal sealed partial class FleetSimulation {
         LastCompletedSite = new( body, facility );
     }
 
+    // The radius of the orbit a unit surveys body from: its order's, or in Sol, where a parking order names no radius,
+    // the lead ship's parking orbit.
+    private float SurveyRadius( int body, FleetSelection unit ) =>
+        EffectiveOrder( unit ) is { Body: var host } order && host == body + 1 && order.Radius > 0 ? order.Radius
+            : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+
     private bool InSurveyRange( FleetSelection unit, int body ) {
+        if ( Solar ) return SolSettledAt( unit, body );
         ref readonly var group = ref _squads[unit.Squad];
         int first = unit.IsShip ? unit.Ship : group.First;
         int end = unit.IsShip ? first + 1 : first + group.Count;

@@ -43,32 +43,38 @@ internal sealed partial class FleetHud {
     private static string PhaseName( NavigationPhase phase ) => phase switch {
         NavigationPhase.GravityAssist => "GRAVITY ASSIST", NavigationPhase.Burn => "DEPARTURE BURN", NavigationPhase.Coast => "COAST",
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
-        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "DEPARTURE WINDOW", _ => "PARKED"
+        NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "AWAITING DEPARTURE",
+        NavigationPhase.Stranded => "STRANDED", _ => "PARKED"
     };
 
     private void FlightCard( Layout layout, FleetSimulation fleet, FleetSelection unit, float speed ) {
         float top = layout.FleetControls( fleet ) + 82;
         if ( top + 80 >= layout.Bottom ) return;
         PanelAt( 14, top, 157, 74, SpaceDraw.Cyan );
-        Art( fleet.RoutePhase( unit ) == NavigationPhase.GravityAssist ? Tile.Flyby : Tile.Burn, 20, top + 5, 20, 16 );
+        var phase = fleet.RoutePhase( unit );
+        if ( phase == NavigationPhase.Window ) Icon( HudIcon.Pause, 23, top + 6, 14, EnergyTint );
+        else Art( phase == NavigationPhase.GravityAssist ? Tile.Flyby : Tile.Burn, 20, top + 5, 20, 16 );
         _canvas.Text( "FLIGHT PLAN", 45, top + 8, 1.25f, White );
         var plan = fleet.Plan( unit );
-        var phase = fleet.RoutePhase( unit );
         _canvas.Text( plan.Body >= 0 ? fleet.BodyName( plan.Body ) :
             phase == NavigationPhase.Intercept ? "HOSTILE TARGET" : "STELLAR ORBIT", 23, top + 25, 1.05f, Label );
         string status = fleet.Service( unit ) switch {
             ServiceOrder.Repair => phase == NavigationPhase.Parked ? "AT YARD / REPAIR" : "TRANSFER / REPAIR",
             ServiceOrder.Refit => phase == NavigationPhase.Parked ? "AT YARD / REFIT" : "TRANSFER / REFIT",
-            ServiceOrder.Retreat => "RETREATING", _ => PhaseName( phase )
+            ServiceOrder.Retreat => "RETREATING",
+            _ => phase == NavigationPhase.Stranded ? fleet.StrandedStatus( unit ) : PhaseName( phase )
         };
         _canvas.Text( status, 23, top + 41, 1, SpaceDraw.Cyan );
         int remaining = fleet.RouteTicks( unit );
-        if ( remaining == 0 ) return;
+        if ( remaining == 0 || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
             phase == NavigationPhase.Brake ? EnergyTint : SpaceDraw.Cyan );
         Span<char> text = stackalloc char[24];
-        text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out int length );
-        _canvas.Text( text[..length], 23, top + 56, 1, Label );
+        int departure = fleet.DepartureTicks( unit );
+        int length;
+        if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
+        _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
     }
 
     private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog, SiteLayer catalogLayer ) {
@@ -77,7 +83,9 @@ internal sealed partial class FleetHud {
         _canvas.Text( fleet.BodyName( body ), x + 10, y + 8, 1.6f, White );
         Button( x + width - 29, y + 6, 21, "X", true );
         string kind = fleet.BodyClassName( body );
-        _canvas.FitText( body > 0 && fleet.Planet( body ).Surveyed ? $"{kind} / HAB {fleet.Habitability( body )}%" : kind,
+        string bodyInfo = body > 0 && fleet.Planet( body ).Surveyed ? $"{kind} / HAB {fleet.Habitability( body )}%" : kind;
+        if ( fleet.RefuelsAt( body ) ) bodyInfo += " / REFUEL";
+        _canvas.FitText( bodyInfo,
             x + 10, y + 28, width - 91, 1.03f, Label );
         if ( body == 0 ) return;
 
