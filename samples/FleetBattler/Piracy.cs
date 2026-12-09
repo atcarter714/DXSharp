@@ -5,6 +5,7 @@ namespace FleetBattler;
 internal sealed partial class FleetSimulation {
     private const float PirateControlRadius = 26;
     internal int PiracyCycles { get; private set; }
+    internal int PlatformShots { get; private set; }
     internal int PirateOreLost { get; private set; }
     internal int PirateEnergyLost { get; private set; }
     internal int LastPiracyBody { get; private set; }
@@ -14,8 +15,12 @@ internal sealed partial class FleetSimulation {
     internal int BlockadeEnergyPerCycle { get; private set; }
     private ulong _pirateControl;
     internal bool IsPirateControlled( int body ) => (_pirateControl & (1ul << body)) != 0;
+    // Damage a defense platform deals each economy cycle per point of its rating, and the power one point counts for in a
+    // raider's reckoning of a site's guard: about a corvette's hull, shield and armor.
+    internal const int PlatformShot = 12, PlatformPower = 110;
+    // A defense platform comes first: raiders have to silence the guns before they can work the other sites.
     private static ReadOnlySpan<PlanetFacility> RaidTargets =>
-        [PlanetFacility.Skimmer, PlanetFacility.Mine, PlanetFacility.Depot, PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Solar,
+        [PlanetFacility.Platform, PlanetFacility.Skimmer, PlanetFacility.Mine, PlanetFacility.Depot, PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Solar,
             PlanetFacility.Habitat, PlanetFacility.Soletta];
 
     private void AdvancePiracy( ) {
@@ -29,11 +34,27 @@ internal sealed partial class FleetSimulation {
             if ( RaidTarget( body ) is not { } facility ) continue;
             int income = ExtractionIncome( body, Tick );
             var position = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
-            int pirates = 0, escorts = 0, attacker = -1;
+            int pirates = 0, escorts = 0, attacker = -1, weakest = -1;
             for ( int ship = 0; ship < Count; ++ship ) {
                 if ( !Alive( ship ) || !WithinReach( _ships.Positions[ship], position, PirateControlRadius ) ) continue;
-                if ( FactionOf( ship ) == FactionId.Raiders ) { ++pirates; attacker = ship; }
+                if ( FactionOf( ship ) == FactionId.Raiders ) {
+                    ++pirates;
+                    attacker = ship;
+                    if ( weakest < 0 || _ships.Hull[ship] < _ships.Hull[weakest] ) weakest = ship;
+                }
                 else if ( FactionOf( ship ) == FactionId.Sol && IsWarship( Role( SquadronOf( ship ) ) ) ) escorts += NavalWeight( Role( SquadronOf( ship ) ) );
+            }
+            // A working defense platform stands guard like a warship of its rating and fires on the weakest raider in reach.
+            if ( pirates > 0 && PlatformGuard( body ) is > 0 and var guard ) {
+                escorts += guard;
+                var battery = SitePositionAt( body, PlanetFacility.Platform, Tick, _bodyStore.Poses[body].Center );
+                Emit( battery, _ships.Positions[weakest], (int)FactionId.Sol, burst: false, EffectStyle.Rail );
+                _weapons.NoteEngagement( Tick );
+                ApplyHullDamage( weakest, PlatformShot * guard );
+                if ( !Alive( weakest ) && --pirates > 0 && weakest == attacker )
+                    for ( int ship = 0; ship < Count; ++ship )
+                        if ( Alive( ship ) && FactionOf( ship ) == FactionId.Raiders && WithinReach( _ships.Positions[ship], position, PirateControlRadius ) ) attacker = ship;
+                PlatformShots++;
             }
             if ( pirates <= escorts ) continue;
             PirateControlledBody = body;
@@ -69,6 +90,9 @@ internal sealed partial class FleetSimulation {
         return disabled;
     }
 
+    // The guard rating of a body's defense platform: its output once online, scaled down as raiders damage it.
+    internal int PlatformGuard( int body ) => SiteRemaining( body, PlanetFacility.Platform ) == 0 ? SiteOutput( body, PlanetFacility.Platform ) : 0;
+
     private bool PirateRaidBody( int body ) => !Solar || body != Homeworld && SolarCatalog.Get( body ).Parent != Homeworld;
 
     // Raiders go for the richest site they can take: one whose guard, as the tactical picture shows it, is under four fifths
@@ -89,7 +113,7 @@ internal sealed partial class FleetSimulation {
                 int income = ExtractionIncome( body, Tick );
                 var site = SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
                 int probe = SiteProbe( picture, body, facility );
-                int guard = PowerAround( picture, probe, site, SiteReach, raider.Faction, hostile: true );
+                int guard = PowerAround( picture, probe, site, SiteReach, raider.Faction, hostile: true ) + PlatformGuard( body ) * PlatformPower;
                 int allies = PowerAround( picture, probe, site, SiteReach, raider.Faction, hostile: false );
                 // The squad's own ships may already be in the count of raiders at the site.
                 int force = Math.Max( strength, allies );

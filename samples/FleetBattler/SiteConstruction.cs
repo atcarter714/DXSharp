@@ -4,7 +4,8 @@ namespace FleetBattler;
 
 internal enum SiteLayer { Surface, Orbit }
 internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, int Duration, SiteLayer Layer = SiteLayer.Orbit,
-    int Output = 0, int UpgradeBonus = 0, int UpgradeTicks = 0, ResourceCost UpgradeCost = default, ResearchTopic? Requirement = null );
+    int Output = 0, int UpgradeBonus = 0, int UpgradeTicks = 0, ResourceCost UpgradeCost = default, ResearchTopic? Requirement = null,
+    ResearchTopic? BuildRequirement = null );
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
@@ -15,7 +16,7 @@ internal sealed partial class FleetSimulation {
     internal static ReadOnlySpan<PlanetFacility> Facilities => [
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
-        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta
+        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver
     ];
     internal SiteOrder LastStartedSite { get; private set; }
 
@@ -104,9 +105,12 @@ internal sealed partial class FleetSimulation {
     internal int OccupiedSlots( int body, SiteLayer layer ) {
         int used = 0;
         foreach ( var facility in Facilities )
-            if ( Facility( facility ).Layer == layer && SiteRemaining( body, facility ) >= 0 ) ++used;
+            if ( Facility( facility ).Layer == layer && SiteRemaining( body, facility ) >= 0 && !SharesRigSite( facility ) ) ++used;
         return used;
     }
+
+    // A mass driver is built at the end of an extraction rig's own works, so it shares the rig's site and needs no slot of its own.
+    private static bool SharesRigSite( PlanetFacility facility ) => facility == PlanetFacility.MassDriver;
 
     internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _sites[PlanetFacility.Mine][body] ), Remaining( _sites[PlanetFacility.Skimmer][body] ) );
 
@@ -116,10 +120,14 @@ internal sealed partial class FleetSimulation {
         if ( SiteRemaining( body, facility ) >= 0 ) return "SITE ALREADY ASSIGNED";
         var plan = Facility( facility );
         int used = OccupiedSlots( body, plan.Layer );
-        if ( used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
-        if ( plan.Layer == SiteLayer.Surface && used >= SurfaceWorkLimit( body ) )
+        if ( !SharesRigSite( facility ) && used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
+        if ( plan.Layer == SiteLayer.Surface && !SharesRigSite( facility ) && used >= SurfaceWorkLimit( body ) )
             return _population[body] == 0 ? "FOUND A COLONY FIRST" : "NEEDS MORE POPULATION";
         if ( facility is PlanetFacility.Mine or PlanetFacility.Skimmer && !HasDeposit( body ) ) return "NO ORE DEPOSIT";
+        // A structure that structures.json marks with buildRequires waits for that research before it can be ordered at all.
+        if ( plan.BuildRequirement is { } needed && !Researched( needed ) ) return $"REQUIRES {Tech( needed ).Name}";
+        // The mass driver throws a working rig's ore up to orbit, so it needs that rig online beside it.
+        if ( facility == PlanetFacility.MassDriver && SiteRemaining( body, PlanetFacility.Mine ) != 0 ) return "NEEDS AN ONLINE EXTRACTION RIG";
         if ( facility == PlanetFacility.Yard && !(Established && body == Homeworld) ) {
             if ( _population[body] < YardPopulation ) return "SHIPYARD NEEDS 6 POPULATION";
             if ( DepotAt( body ) != 0 ) return "SHIPYARD NEEDS AN ONLINE DEPOT";

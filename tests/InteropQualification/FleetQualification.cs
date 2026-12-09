@@ -9,7 +9,21 @@ using PilotPhase = FleetBattler.Orbits.PilotPhase;
 namespace InteropQualification;
 
 internal static class FleetQualification {
+    // The game steps one calendar minute (Pacing.GameMinutesPerTick); VerifyScoutToMars holds Sol to an hour a real
+    // second at 1x, and it, VerifyLunarRoute and the pilot checks fly at that step. Checks that play out over months or years of game time (surveys of the outer
+    // planets, raids, colonies, long chases) instead run at the step of the 1 DAY/S warp in clock.json: 86,400 game
+    // seconds each real second over sixty ticks is 24 calendar minutes a tick. Durations in game days are unchanged; they
+    // take a 24th of the ticks, so the qualification checks what a campaign does over years without stepping every minute.
+    private const int DayWarpMinutes = 24;
+
+    private static void AtDayWarp( Action check ) {
+        using var step = Pacing.Coarse( DayWarpMinutes );
+        check( );
+    }
+
     internal static void Run( ) {
+        Require( Pacing.CalendarMinutesPerTick == Pacing.GameMinutesPerTick && Pacing.TicksPerDay == SolarCatalog.TicksPerDay,
+            "the game steps one calendar minute a tick" );
         var first = Replay( 37, 0 );
         Require( first == Replay( 37, 0 ), "the same seed and orders reproduce all checkpoints" );
         Require( first != Replay( 38, 0 ), "a different seed changes the state" );
@@ -36,27 +50,27 @@ internal static class FleetQualification {
         PilotQualification.Run( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
-        VerifyFrontier( );
-        VerifyFleetRecovery( );
-        VerifyOrbitalTransfers( );
-        VerifyNewtonianFlight( );
+        AtDayWarp( VerifyFrontier );
+        AtDayWarp( VerifyFleetRecovery );
+        AtDayWarp( VerifyOrbitalTransfers );
+        AtDayWarp( VerifyNewtonianFlight );
         VerifyMovingMoonAvoidance( );
-        VerifyDepartureWindow( );
+        AtDayWarp( VerifyDepartureWindow );
         VerifyProjectCancellation( );
         VerifyMerchantChoices( );
-        VerifyColoniesAndStorage( );
-        VerifyPiracy( );
-        VerifyLongChase( );
-        VerifyHeldOrbit( );
-        VerifySoloRejoin( );
-        VerifyRouteSampling( );
+        AtDayWarp( VerifyColoniesAndStorage );
+        AtDayWarp( VerifyPiracy );
+        AtDayWarp( VerifyLongChase );
+        AtDayWarp( VerifyHeldOrbit );
+        AtDayWarp( VerifySoloRejoin );
+        AtDayWarp( VerifyRouteSampling );
         VerifyFactionAccount( );
-        VerifyExplorationCampaign( );
+        AtDayWarp( VerifyExplorationCampaign );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
-        VerifySolarScale( );
-        VerifyWorkScheduler( );
-        VerifyTacticalPicture( );
+        AtDayWarp( VerifySolarScale );
+        AtDayWarp( VerifyWorkScheduler );
+        AtDayWarp( VerifyTacticalPicture );
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
         VerifyPlayerState( );
@@ -930,6 +944,17 @@ internal static class FleetQualification {
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
             FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
             "only the separate catalog offers orbital extraction on the belt" );
+        // Nine orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
+        // and a click finds each row in the order the list is built.
+        Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
+        var listed = orbital[..fleet.CatalogSites( belt, SiteLayer.Orbit, orbital )].ToArray( );
+        var clicked = new List<PlanetFacility>( );
+        for ( int y = 200; y < 500; ++y )
+            if ( FleetHud.Hit( new( 465, y ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) is { Action: HudAction.BuildSite } row &&
+                 !clicked.Contains( (PlanetFacility)row.Index ) )
+                clicked.Add( (PlanetFacility)row.Index );
+        Require( listed.Length == 9 && listed[^1] == PlanetFacility.Platform && clicked.SequenceEqual( listed ),
+            $"every orbital type, the defense platform last, gets a row that a click finds ({string.Join( ",", clicked )})" );
 
         // Sol's pilots fly true conics, so the scripted pass is refused there; the board systems beyond Sol still fly it.
         Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ), "Sol refuses a scripted flyby" );
@@ -1398,6 +1423,7 @@ internal static class FleetQualification {
             fleet.SiteUpgradeRemaining( moon, PlanetFacility.Mine ) == 0, "both structure upgrades complete" );
         Require( fleet.NavalCapacity > capacity && fleet.OreIncome > stock && fleet.QueueShip( home, HullBlueprint.Destroyer ),
             "finished upgrades improve real outputs and the researched ship tier queues" );
+        VerifyMassDriver( fleet, moon );
 
         var independent = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
         Require( independent.Receive( expedition, expedition.ArrivalTick ), "alternate charter starts from the same expedition" );
@@ -1444,11 +1470,62 @@ internal static class FleetQualification {
         Require( fleet.PirateControlledBody == body && fleet.PirateOreLost > 0 && fleet.PirateEnergyLost > 0 &&
             fleet.CyanCount == 3 && fleet.Colony( 1 ).Population >= 8 && fleet.FactionCount( FactionId.Raiders ) == 1, "pirates leave civilians and settlements intact" );
         VerifyHostileContacts( fleet );
+        VerifyDefensePlatform( fleet, body );
         for ( int ship = 0; ship < fleet.Count; ++ship )
             if ( fleet.FactionOf( ship ) == FactionId.Raiders ) fleet.ApplyHullDamage( ship, FleetSimulation.HullCapacity );
         int cycles = fleet.PiracyCycles;
         for ( int i = 0; i < 2 * FleetSimulation.IncomeInterval; ++i ) fleet.Step( );
         Require( fleet.PiracyCycles == cycles && fleet.PirateControlledBody == -1, "theft stops after raiders are cleared" );
+    }
+
+    // An armed platform guards the world it orbits. It waits on Fire Control, comes first among the sites raiders must
+    // silence, counts as a guard of its rating, and fires on the weakest raider in reach each cycle, so a platform built
+    // over a blockaded world breaks the blockade.
+    private static void VerifyDefensePlatform( FleetSimulation fleet, int body ) {
+        var plan = FleetSimulation.Facility( PlanetFacility.Platform );
+        Require( plan.Layer == SiteLayer.Orbit && plan.Output > 0 && plan.BuildRequirement == ResearchTopic.Weapons &&
+            plan.Requirement == ResearchTopic.GunneryDoctrine && !fleet.Researched( ResearchTopic.Weapons ) &&
+            fleet.ConstructionBlock( body, PlanetFacility.Platform, new( 1 ) ) == $"REQUIRES {FleetSimulation.Tech( ResearchTopic.Weapons ).Name}",
+            $"a defense platform waits on fire control ({fleet.ConstructionBlock( body, PlanetFacility.Platform, new( 1 ) )})" );
+        fleet.PlayerFaction.Unlock( ResearchTopic.Weapons );
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, plan.Cost.Ore );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, plan.Cost.Energy );
+        Require( fleet.BuildFacility( body, PlanetFacility.Platform, new( 1 ) ),
+            $"the constructor starts a platform over the blockaded world ({fleet.ConstructionBlock( body, PlanetFacility.Platform, new( 1 ) )})" );
+        int shots = fleet.PlatformShots;
+        AdvanceUntil( fleet, () => fleet.PlatformGuard( body ) > 0, "the platform comes online",
+            Voyage( fleet, new( 1 ) ) + fleet.ConstructionDuration( PlanetFacility.Platform ) + 600 );
+        Require( fleet.PlatformGuard( body ) == fleet.SiteOutput( body, PlanetFacility.Platform ) && fleet.PlatformGuard( body ) > 0,
+            $"the platform's guard is its output ({fleet.PlatformGuard( body )})" );
+        AdvanceUntil( fleet, () => fleet.PirateControlledBody != body, "the platform breaks the blockade", 8 * FleetSimulation.IncomeInterval );
+        int raiders = Enumerable.Range( 0, fleet.Count ).Count( ship => fleet.Alive( ship ) && fleet.FactionOf( ship ) == FactionId.Raiders );
+        Require( fleet.PlatformShots > shots && fleet.SiteIntegrity( body, PlanetFacility.Platform ) > 0,
+            $"the platform fires on the raiders ({fleet.PlatformShots - shots} shots, {raiders} raiders left, integrity {fleet.SiteIntegrity( body, PlanetFacility.Platform )})" );
+    }
+
+    // A mass driver beside a working extraction rig throws the rig's ore up to orbit, adding its output to the world's
+    // extraction. It waits on Heavy Industry and on the rig, and shares the rig's site, so it fits on the Moon's one slot.
+    private static void VerifyMassDriver( FleetSimulation fleet, int body ) {
+        var plan = FleetSimulation.Facility( PlanetFacility.MassDriver );
+        int occupied = fleet.OccupiedSlots( body, SiteLayer.Surface );
+        Require( plan.Layer == SiteLayer.Surface && plan.Output > 0 && plan.BuildRequirement == ResearchTopic.HeavyIndustry &&
+            !fleet.Researched( ResearchTopic.HeavyIndustry ) && fleet.SiteRemaining( body, PlanetFacility.Mine ) == 0 &&
+            occupied == fleet.Slots( body ).Surface &&
+            fleet.ConstructionBlock( body, PlanetFacility.MassDriver, null ) == $"REQUIRES {FleetSimulation.Tech( ResearchTopic.HeavyIndustry ).Name}",
+            $"a mass driver waits on heavy industry ({fleet.ConstructionBlock( body, PlanetFacility.MassDriver, null )})" );
+        // This campaign specialized in fleet logistics, which locks Heavy Industry out of the research list, so it is granted here.
+        fleet.PlayerFaction.Unlock( ResearchTopic.HeavyIndustry );
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, plan.Cost.Ore );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, plan.Cost.Energy );
+        int income = fleet.ExtractionIncome( body, fleet.Tick );
+        Require( fleet.BuildFacility( body, PlanetFacility.MassDriver ),
+            $"the colony builds a mass driver beside its rig ({fleet.ConstructionBlock( body, PlanetFacility.MassDriver, null )})" );
+        AdvanceUntil( fleet, () => fleet.SiteRemaining( body, PlanetFacility.MassDriver ) == 0, "the mass driver comes online",
+            fleet.ConstructionDuration( PlanetFacility.MassDriver ) + 10 );
+        Require( fleet.ExtractionIncome( body, fleet.Tick ) == income + fleet.SiteOutput( body, PlanetFacility.MassDriver ) &&
+            fleet.OutputAt( body ).Ore == fleet.ExtractionIncome( body, fleet.Tick ) &&
+            fleet.OccupiedSlots( body, SiteLayer.Surface ) == occupied,
+            $"the mass driver shares the rig's site and adds its output to the world's ore ({income} to {fleet.ExtractionIncome( body, fleet.Tick )})" );
     }
 
     // At true scale a raider is far smaller than a pixel and the ship markers hide healthy ships, so the map marks every

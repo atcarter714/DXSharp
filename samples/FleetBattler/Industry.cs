@@ -114,6 +114,9 @@ internal sealed partial class FleetSimulation {
         if ( _sites.Online( PlanetFacility.Mine, body, tick ) && Frontier )
             sum = Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 +
                 SiteUpgradeBonus( body, PlanetFacility.Mine ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100;
+        // A mass driver beside a working rig launches its ore to orbit instead of lifting it on rockets, so more of it arrives.
+        if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) && _sites.Online( PlanetFacility.MassDriver, body, tick ) )
+            sum += SiteOutput( body, PlanetFacility.MassDriver );
         if ( _sites.Online( PlanetFacility.Skimmer, body, tick ) )
             sum += (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
                 SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100;

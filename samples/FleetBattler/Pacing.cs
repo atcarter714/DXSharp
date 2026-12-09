@@ -33,7 +33,7 @@ internal sealed record PacingTable(
         if ( overhead >= crossing ) throw new InvalidDataException( "pacing.json crossing-overhead must be shorter than proxima-crossing." );
         // These three factors were authored against base durations at 60 campaign ticks per day.
         const int catalogTicksPerDay = 60;
-        const int durationMultiplier = Pacing.TicksPerDay / catalogTicksPerDay;
+        float durationMultiplier = (float)Pacing.TicksPerDay / catalogTicksPerDay;
         return new( crossing, overhead, Scale( "pre-fusion", 10 ), transit.ToArray( ), Scale( "in-system-transfer", 100 ),
             Ticks( "survey" ), Scale( "structure-scale", 1000 ) * durationMultiplier, structures,
             Scale( "hull-scale", 1000 ) * durationMultiplier, Scale( "research-scale", 1000 ) * durationMultiplier,
@@ -46,9 +46,11 @@ internal sealed record PacingTable(
         Enum.TryParse<PlanetFacility>( name, true, out var facility ) && Enum.IsDefined( facility ) && !int.TryParse( name, out _ ) ? facility
             : throw new InvalidDataException( $"pacing.json names unknown structure '{name}'." );
 
-    private const int SiteConstructionCount = (int)PlanetFacility.Soletta + 1;
+    private const int SiteConstructionCount = (int)PlanetFacility.MassDriver + 1;
 
-    private static float Days( JsonElement row, string id, float min = 1f / Pacing.TicksPerDay ) =>
+    private static float Days( JsonElement row, string id ) => Days( row, id, 1f / Pacing.TicksPerDay );
+
+    private static float Days( JsonElement row, string id, float min ) =>
         Required( CatalogJson.Number( row, "days", min, 36_500, float.NaN ), id, "days" );
 
     private static float Factor( JsonElement row, string id, float min, float max ) =>
@@ -60,11 +62,40 @@ internal sealed record PacingTable(
 
 internal static class Pacing {
     // At 60 simulation ticks per real second, one calendar minute per tick gives one game hour per second at 1x.
-    internal const int CalendarMinutesPerTick = 1;
-    internal const int TicksPerDay = SolarCatalog.TicksPerDay / CalendarMinutesPerTick;
+    internal const int GameMinutesPerTick = 1;
+
+    // The game always steps one calendar minute. Qualification can lengthen the step with Coarse, so that a check over
+    // years of game time takes fewer ticks; durations in ticks (Ticks, Table) follow the step, so the game-time pacing is
+    // unchanged.
+    private static int _minutesPerTick = GameMinutesPerTick;
+    internal static int CalendarMinutesPerTick => _minutesPerTick;
+    internal static int TicksPerDay => SolarCatalog.TicksPerDay / _minutesPerTick;
 
     private static PacingTable? _table;
-    internal static PacingTable Table => _table ??= Load( );
+    private static int _tableMinutes;
+    internal static PacingTable Table {
+        get {
+            if ( _table is null || _tableMinutes != _minutesPerTick ) {
+                _table = Load( );
+                _tableMinutes = _minutesPerTick;
+            }
+            return _table;
+        }
+    }
+
+    // Runs at minutesPerTick until the scope is disposed. Create and run the simulations inside the scope: one built at
+    // another step holds tick counts for that step.
+    internal static CoarseStep Coarse( int minutesPerTick ) {
+        if ( minutesPerTick < 1 || SolarCatalog.TicksPerDay % minutesPerTick != 0 )
+            throw new ArgumentOutOfRangeException( nameof( minutesPerTick ), "A step must divide the calendar day into whole ticks." );
+        var scope = new CoarseStep( _minutesPerTick );
+        _minutesPerTick = minutesPerTick;
+        return scope;
+    }
+
+    internal readonly struct CoarseStep( int previous ) : IDisposable {
+        public void Dispose( ) => _minutesPerTick = previous;
+    }
 
     private static PacingTable Load( ) {
         using var document = FleetContent.Read( "pacing", "pacing" );

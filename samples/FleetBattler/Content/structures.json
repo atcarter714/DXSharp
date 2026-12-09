@@ -154,6 +154,36 @@
       "upgradeOre": 140,
       "upgradeEnergy": 95,
       "upgradeTicks": 5400
+    },
+    {
+      "id": "Platform",
+      "name": "Defense platform",
+      "layer": "Orbit",
+      "ore": 60,
+      "energy": 18,
+      "ticks": 300,
+      "output": 3,
+      "upgradeBonus": 3,
+      "buildRequires": "Weapons",
+      "requires": "GunneryDoctrine",
+      "upgradeOre": 30,
+      "upgradeEnergy": 12,
+      "upgradeTicks": 420
+    },
+    {
+      "id": "MassDriver",
+      "name": "Mass driver",
+      "layer": "Surface",
+      "ore": 50,
+      "energy": 14,
+      "ticks": 300,
+      "output": 3,
+      "upgradeBonus": 2,
+      "buildRequires": "HeavyIndustry",
+      "requires": "HeavyIndustry",
+      "upgradeOre": 26,
+      "upgradeEnergy": 10,
+      "upgradeTicks": 420
     }
   ]
 }
