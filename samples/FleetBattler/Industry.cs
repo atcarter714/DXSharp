@@ -3,91 +3,174 @@ using System.Numerics;
 namespace FleetBattler;
 
 internal readonly record struct ResourceCost( int Ore, int Energy, int Science = 0 );
+// One world's yield per economy cycle.
+internal readonly record struct BodyOutput( int Ore, int Energy, int Science ) {
+    internal bool Any => Ore > 0 || Energy > 0 || Science > 0;
+}
+
 internal enum ResearchTopic { Industry, Weapons, Drive, Habitation, Astrometry, Escorts, Fusion, FleetLogistics, HeavyIndustry,
-    PrecisionSensors, WideSearch, HeavyFrames, CapitalFrames, GunneryDoctrine, ShieldDoctrine, SurfaceEngineering, OrbitalEngineering, Count }
+    PrecisionSensors, WideSearch, HeavyFrames, CapitalFrames, GunneryDoctrine, ShieldDoctrine, SurfaceEngineering, OrbitalEngineering,
+    ColdTraps, Radiators, AttitudeJets, Occultation, ParallelSlips, ThermalStores, ConvoyWindows, ClosedEcology, ClimateEngineering, Count }
 internal readonly record struct HullPlan( string Name, HullRole Role, ResourceCost Cost, int Duration );
 internal enum HullBlueprint { Scout, Miner, Corvette, Colony, Frigate, MiningShip, Destroyer, Cruiser, Battleship, Carrier, Titan, Count }
 internal readonly record struct ShipyardOrder( HullBlueprint Hull, ShipDesign Design, ResourceCost Cost, int Duration );
 internal readonly record struct YardLaunch( int Body, int Ship, HullBlueprint Hull );
 
 internal sealed partial class FleetSimulation {
-    internal const int YardQueueLimit = 4;
+    internal const int YardQueueLimit = YardQueues.Limit;
     private const int EarthOutput = 3;
 
-    private readonly ShipyardOrder[] _shipOrdersAtYards = new ShipyardOrder[CelestialSystem.BodyCount * YardQueueLimit];
-    private readonly int[] _yardQueueSizes = new int[CelestialSystem.BodyCount], _yardShipReady = new int[CelestialSystem.BodyCount];
+    private readonly YardQueues _yardQueues = new( CelestialSystem.BodyCount );
     private int _navalReserved, _minersReserved, _scoutsReserved, _colonyReserved;
     private int _researchWork;
-    private uint _specializations;
-    internal int Energy { get; private set; }
+    internal CampaignFaction PlayerFaction { get; private set; } = new();
+
+    // A system joins the account of the faction that holds it. Anything it held on its own account before is added in.
+    internal void AttachFaction( CampaignFaction faction ) {
+        if ( faction == PlayerFaction ) return;
+        var own = PlayerFaction;
+        own.Leave( this );
+        PlayerFaction = faction;
+        faction.Join( this );
+        faction.Ore += own.Ore;
+        faction.Energy += own.Energy;
+        faction.Science += own.Science;
+    }
+    internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name : Factions.Name( faction );
+
+    internal int Energy { get => PlayerFaction.Energy; private set => PlayerFaction.Energy = value; }
+    private bool _frontierProgression;
+    // Campaign scenarios run on the campaign calendar and take their durations from Content/pacing.json.
+    internal bool FrontierProgression {
+        get => _frontierProgression;
+        set {
+            if ( _frontierProgression == value ) return;
+            int survey = SurveyRequired;
+            _frontierProgression = value;
+            // Bodies surveyed before the switch (Sol's homeworld) stay surveyed; growth restarts on the new calendar.
+            for ( int body = 1; body < _sites.Survey.Length; ++body ) {
+                if ( _sites.Survey[body] >= survey ) _sites.Survey[body] = SurveyRequired;
+                if ( _population[body] > 0 ) _nextGrowth[body] = Tick + ColonyGrowthInterval;
+            }
+            RematchOrbits( );
+        }
+    }
+    // The tick the ephemeris and star date read: calendar minutes, 24 per campaign tick.
+    // Minutes of calendar time since the start. Sol runs on the campaign calendar even without the campaign's pacing,
+    // because at true scale a minute a tick would leave every ship most of a playing session from the Moon.
+    internal int CalendarTick( int tick ) => Pacing.CalendarMinutes( tick, FrontierProgression || Solar );
+    private int EconomyInterval => FrontierProgression ? Pacing.Table.EconomyCycleTicks : IncomeInterval;
+    private int ScienceInterval => FrontierProgression ? EconomyInterval * 2 : EconomyInterval;
     internal bool Established => Frontier && Solar;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : Math.Max( 1, (ScienceIncome + 5) / 6 );
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
-    internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / Tech( topic ).Duration : 0;
-    internal bool HabitationUpgrade { get; private set; }
-    internal bool AstrometryUpgrade { get; private set; }
-    internal int FireControlDamage => WeaponUpgrade ? Tech( ResearchTopic.Weapons ).Damage : 0;
-    internal int FireControlRange => (WeaponUpgrade ? Tech( ResearchTopic.Weapons ).Range : 0) +
+    internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / ResearchWork( Tech( topic ) ) : 0;
+    internal bool HabitationUpgrade => Researched( ResearchTopic.Habitation );
+    internal bool AstrometryUpgrade => Researched( ResearchTopic.Astrometry );
+    internal int FireControlDamage => PlayerFaction.Damage + (WeaponUpgrade ? Tech( ResearchTopic.Weapons ).Damage : 0);
+    internal int FireControlRange => PlayerFaction.Range + (WeaponUpgrade ? Tech( ResearchTopic.Weapons ).Range : 0) +
         (Researched( ResearchTopic.GunneryDoctrine ) ? Tech( ResearchTopic.GunneryDoctrine ).Range : 0);
-    internal int ScoutScanRate => Researched( ResearchTopic.PrecisionSensors ) ? Tech( ResearchTopic.PrecisionSensors ).ScanRate
-        : AstrometryUpgrade ? Tech( ResearchTopic.Astrometry ).ScanRate : 2;
-    internal bool EscortsUpgrade { get; private set; }
-    internal bool FusionUpgrade { get; private set; }
+    internal int ScoutScanRate => Math.Max( PlayerFaction.Scan, Researched( ResearchTopic.PrecisionSensors ) ? Tech( ResearchTopic.PrecisionSensors ).ScanRate
+        : AstrometryUpgrade ? Tech( ResearchTopic.Astrometry ).ScanRate : 2 );
+    internal bool EscortsUpgrade => Researched( ResearchTopic.Escorts );
+    internal bool FusionUpgrade => Researched( ResearchTopic.Fusion );
     internal ResearchTopic LastTechnology { get; private set; }
     internal int CompletedResearch { get; private set; }
     internal YardLaunch LastLaunch { get; private set; }
     internal int ShipsLaunched { get; private set; }
     internal int CorvettesLaunched { get; private set; }
-    internal int EnergyIncome => (Established ? EarthOutput : 0) + StructureOutput( PlanetFacility.Solar ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
-    internal int EnergyUpkeep => Math.Max( 0, (NavalUsed + 1) / 2 +
-        (Online( _labs ) + Online( _yards ) + Online( _depots ) + Online( _observatories )) / 3 -
-        (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) );
+    internal int EnergyIncome => (Established ? EarthOutput : 0) + StructureOutput( PlanetFacility.Solar ) +
+        StructureOutput( PlanetFacility.Soletta ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
+    internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (NavalUsed + 1) / 2 +
+        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 -
+        (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
+        (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );
-    internal ResourceCost ResourceCapacity {
+    internal ResourceCost ResourceCapacity => Frontier ? PlayerFaction.Capacity : new( 999, 999, 999 );
+
+    // What this system's stores add to its faction's account.
+    internal ResourceCost StoreCapacity {
         get {
-            if ( !Frontier ) return new( 999, 999, 999 );
-            int ground = Online( _surfaceStores ), orbit = Online( _orbitalStores );
-            return new( 400 + 250 * ground + 180 * orbit, 400 + 100 * ground + 250 * orbit, 400 + 50 * ground + 50 * orbit );
+            if ( !Frontier ) return default;
+            int ground = _sites.OnlineCount( PlanetFacility.SurfaceStore, Tick ), orbit = _sites.OnlineCount( PlanetFacility.OrbitalStore, Tick );
+            return new( 250 * ground + 180 * orbit, 100 * ground + 250 * orbit, 50 * ground + 50 * orbit );
         }
     }
+
+    internal int OreRoyalty { get; private set; }
+    private int AfterRoyalty( int gross ) => gross - (gross * OreRoyalty + 99) / 100;
 
     internal int OreIncome {
         get {
             int sum = 0;
-            for ( int body = 1; body < _bodies.Length; ++body ) sum += ExtractionIncome( body, Tick );
-            return sum;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) sum += ExtractionIncome( body, Tick );
+            return AfterRoyalty( sum );
         }
     }
 
     internal int ExtractionIncome( int body, int tick ) {
-        int sum = _mines[body] > 0 && _mines[body] <= tick ? Frontier ? DepositYield( body ) : 8 : 0;
-        if ( _mines[body] > 0 && _mines[body] <= tick && Frontier )
-            sum = Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) + SiteUpgradeBonus( body, PlanetFacility.Mine );
-        if ( _skimmers[body] > 0 && _skimmers[body] <= tick )
-            sum += Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) + SiteUpgradeBonus( body, PlanetFacility.Skimmer );
+        int sum = _sites.Online( PlanetFacility.Mine, body, tick ) ? Frontier ? DepositYield( body ) : 8 : 0;
+        if ( _sites.Online( PlanetFacility.Mine, body, tick ) && Frontier )
+            sum = Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 +
+                SiteUpgradeBonus( body, PlanetFacility.Mine ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100;
+        // A mass driver beside a working rig launches its ore to orbit instead of lifting it on rockets, so more of it arrives.
+        if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) && _sites.Online( PlanetFacility.MassDriver, body, tick ) )
+            sum += SiteOutput( body, PlanetFacility.MassDriver );
+        if ( _sites.Online( PlanetFacility.Skimmer, body, tick ) )
+            sum += (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
+                SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100;
         if ( sum > 0 && CharterEconomy == EconomicCharter.Extraction ) ++sum;
         if ( sum > 0 && Researched( ResearchTopic.HeavyIndustry ) ) sum += Tech( ResearchTopic.HeavyIndustry ).ExtractionBonus;
-        return sum;
+        if ( sum > 0 && Researched( ResearchTopic.ColdTraps ) ) sum += Tech( ResearchTopic.ColdTraps ).ExtractionBonus;
+        return sum > 0 ? sum + PlayerFaction.Extraction : 0;
+    }
+
+    // What one world adds to the faction's stores each economy cycle, for the map's production readout: its extraction
+    // (before any levy, which is taken from the total), the energy of its arrays, and the science of its labs and
+    // observatories. Only a frontier campaign has an economy; elsewhere every world reads zero.
+    internal BodyOutput OutputAt( int body ) {
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
+        int energy = (Established && body == Homeworld ? EarthOutput : 0) + Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta );
+        return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
+
+        int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
+    }
+
+    // Whether a world is tied into the faction's supply chain: a settlement, or any structure of the faction's standing
+    // there. The homeworld is the hub every link runs to, so it is never linked to itself.
+    internal bool SuppliesHome( int body ) {
+        if ( !Frontier || body <= 0 || body == Homeworld || body >= _bodyStore.Poses.Length ) return false;
+        if ( Colony( body ).Population > 0 ) return true;
+        foreach ( var facility in Facilities )
+            if ( SiteRemaining( body, facility ) == 0 ) return true;
+        return false;
     }
 
     internal int OrbitalExtractionYield( int body ) => Colonizable( body ) ? DepositYield( body ) / 2 : DepositYield( body );
 
     internal static Technology Tech( ResearchTopic topic ) => ResearchCatalog.Current[topic];
 
-    internal bool Researched( ResearchTopic topic ) => topic switch {
-        ResearchTopic.Industry => IndustryUpgrade, ResearchTopic.Weapons => WeaponUpgrade, ResearchTopic.Drive => DriveUpgrade,
-        ResearchTopic.Habitation => HabitationUpgrade, ResearchTopic.Astrometry => AstrometryUpgrade,
-        ResearchTopic.Escorts => EscortsUpgrade, ResearchTopic.Fusion => FusionUpgrade,
-        >= ResearchTopic.FleetLogistics and < ResearchTopic.Count => (_specializations & (1u << (int)topic)) != 0, _ => false
-    };
+    internal bool Researched( ResearchTopic topic ) => PlayerFaction.Knows( topic );
 
+    // Why a project can't be started yet, or null. A lock (unavailable, a missing prerequisite or a rival
+    // specialization) comes first; then waits that pass on their own: another project, no lab, short stores.
     internal string? ResearchBlock( ResearchTopic topic ) {
-        if ( !Frontier || (uint)topic >= (uint)ResearchTopic.Count ) return "PROJECT UNAVAILABLE";
-        var tech = Tech( topic );
+        if ( ResearchLock( topic ) is { } locked ) return locked;
         if ( Researched( topic ) ) return "COMPLETE";
+        if ( PlayerFaction.ResearchSystem is { } researchSystem )
+            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
+        if ( ScienceIncome == 0 ) return "BUILD A LAB";
+        return Shortfall( Tech( topic ).Cost );
+    }
+
+    internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
+
+    private string? ResearchLock( ResearchTopic topic ) {
+        if ( !Frontier || (uint)topic >= (uint)ResearchCatalog.Current.Count ) return "PROJECT UNAVAILABLE";
+        var tech = Tech( topic );
         if ( tech.Exclusive is { } group ) {
-            for ( int i = 0; i < (int)ResearchTopic.Count; ++i ) {
+            for ( int i = 0; i < ResearchCatalog.Current.Count; ++i ) {
                 var other = (ResearchTopic)i;
                 if ( other != topic && Researched( other ) && Tech( other ).Exclusive == group )
                     return $"SPECIALIZED IN {Tech( other ).Name}";
@@ -95,9 +178,18 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( var prerequisite in tech.Requires )
             if ( !Researched( prerequisite ) ) return Tech( prerequisite ).Name;
-        if ( ActiveResearch is not null ) return "ANOTHER PROJECT ACTIVE";
-        if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return CanAfford( tech.Cost ) ? null : "INSUFFICIENT RESOURCES";
+        return null;
+    }
+
+    // Names every resource the stores lack, such as "NEED 2 ENERGY", or null when the cost is covered.
+    internal string? Shortfall( ResourceCost cost ) {
+        int ore = cost.Ore - Ore, energy = cost.Energy - Energy, science = cost.Science - Science;
+        if ( ore <= 0 && energy <= 0 && science <= 0 ) return null;
+        var parts = new List<string>( 3 );
+        if ( ore > 0 ) parts.Add( $"{ore} ORE" );
+        if ( energy > 0 ) parts.Add( $"{energy} ENERGY" );
+        if ( science > 0 ) parts.Add( $"{science} SCIENCE" );
+        return $"NEED {string.Join( ", ", parts )}";
     }
 
     internal bool CanResearch( ResearchTopic topic ) => ResearchBlock( topic ) is null;
@@ -106,14 +198,23 @@ internal sealed partial class FleetSimulation {
         if ( !CanResearch( topic ) ) return false;
         var tech = Tech( topic );
         Spend( tech.Cost );
+        PlayerFaction.ResearchSystem = this;
         ActiveResearch = topic;
-        _researchWork = tech.Duration;
+        _researchWork = ResearchWork( tech );
         return true;
+    }
+
+    private int ResearchWork( Technology tech ) => FrontierProgression ? Pacing.Scale( tech.Duration, Pacing.Table.ResearchScale ) : tech.Duration;
+    // Remaining research ticks for a project at the current lab throughput.
+    internal int ResearchTicks( Technology tech ) {
+        int rate = Math.Max( 1, ResearchRate );
+        return (ResearchWork( tech ) + rate - 1) / rate;
     }
 
     internal bool CancelResearch( ) {
         if ( ActiveResearch is not { } topic ) return false;
         Refund( Tech( topic ).Cost );
+        PlayerFaction.ResearchSystem = null;
         ActiveResearch = null;
         _researchWork = 0;
         return true;
@@ -121,32 +222,30 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceIndustry( ) {
         if ( !Frontier ) return;
-        if ( (Tick + 1) % IncomeInterval == 0 ) {
+        if ( (Tick + 1) % EconomyInterval == 0 ) {
             Energy = Math.Clamp( Energy + EnergyIncome - EnergyUpkeep, 0, ResourceCapacity.Energy );
             GatherBeltOre( );
+            RestoreSites();
         }
         AdvanceContracts( );
         if ( ActiveResearch is { } topic && (_researchWork -= ResearchRate) <= 0 ) {
-            switch ( topic ) {
-                case ResearchTopic.Industry: IndustryUpgrade = true; break;
-                case ResearchTopic.Weapons: WeaponUpgrade = true; break;
-                case ResearchTopic.Drive: DriveUpgrade = true; break;
-                case ResearchTopic.Habitation: HabitationUpgrade = true; break;
-                case ResearchTopic.Astrometry: AstrometryUpgrade = true; break;
-                case ResearchTopic.Escorts: EscortsUpgrade = true; break;
-                case ResearchTopic.Fusion: FusionUpgrade = true; break;
-                default: _specializations |= 1u << (int)topic; break;
-            }
+            PlayerFaction.Unlock( topic );
+            PlayerFaction.ResearchSystem = null;
             ActiveResearch = null;
             _researchWork = 0;
             LastTechnology = topic;
             ++CompletedResearch;
         }
-        for ( int body = 1; body < _bodies.Length; ++body ) {
-            if ( _yardQueueSizes[body] == 0 || _yardShipReady[body] > Tick + 1 ) continue;
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+            if ( _yardQueues.Size( body ) == 0 ) continue;
+            if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) {
+                ++_yardQueues.ReadyTick[body];
+                continue;
+            }
+            if ( _yardQueues.ReadyTick[body] > Tick + 1 ) continue;
             var order = YardQueue( body )[0];
             var position = YardPosition( body, Tick + 1 );
-            var radial = Vector2.Normalize( position - _bodies[body].Center );
+            var radial = Vector2.Normalize( position - _bodyStore.Poses[body].Center );
             var arrival = position + radial * (3.5f + ShipsLaunched % 3 * 2.5f);
             int squad = AddSquad( 1, (int)FactionId.Sol, arrival, Hull( order.Hull ).Role, order.Design );
             Park( squad, body, Tick + 1 );
@@ -201,11 +300,15 @@ internal sealed partial class FleetSimulation {
     internal HullPlan Hull( HullBlueprint blueprint, ShipDesign design ) {
         var role = BlueprintRole( blueprint );
         var definition = GameCatalog.Hull( role );
-        if ( definition.Naval == 0 ) return new( definition.Name, role, definition.Cost, definition.Ticks );
+        if ( definition.Naval == 0 ) return new( definition.Name, role, definition.Cost, BuildTicks( definition.Ticks ) );
+        int ticks = Math.Max( 30, definition.Ticks - (IndustryUpgrade ? definition.ImprovedTicks : 0) ) + design.ExtraTicks;
+        if ( Researched( ResearchTopic.ParallelSlips ) ) ticks = (ticks * 4 + 4) / 5;
         return new( definition.Name, role, new( Math.Max( 0, definition.Cost.Ore - (IndustryUpgrade ? definition.ImprovedOre : 0) ) + design.ExtraOre,
             definition.Cost.Energy + design.ExtraEnergy, definition.Cost.Science ),
-            Math.Max( 30, definition.Ticks - (IndustryUpgrade ? definition.ImprovedTicks : 0) ) + design.ExtraTicks );
+            BuildTicks( ticks ) );
     }
+
+    private int BuildTicks( int ticks ) => FrontierProgression ? Pacing.Scale( ticks, Pacing.Table.HullScale ) : ticks;
 
     private static bool MiningBelt( int system, int body ) => system == 0
         ? body is SolarCatalog.Ceres or SolarCatalog.Vesta or SolarCatalog.Pluto or CelestialSystem.OuterBelt
@@ -215,9 +318,9 @@ internal sealed partial class FleetSimulation {
         var unit = new FleetSelection( squad );
         int closest = -1;
         float distance = float.MaxValue;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( !MiningBelt( SystemIndex, body ) || !CanReach( unit, body ) ) continue;
-            float candidate = Vector2.DistanceSquared( Center( unit ), _bodies[body].Center );
+            float candidate = WorldPoint.DistanceSquared( Center( unit ), _bodyStore.Poses[body].Center );
             if ( candidate < distance ) { distance = candidate; closest = body; }
         }
         if ( closest >= 0 ) Orbit( unit, closest );
@@ -233,15 +336,14 @@ internal sealed partial class FleetSimulation {
         if ( income > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + income );
     }
 
-    internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodies.Length && body > 0 &&
+    internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodyStore.Poses.Length && body > 0 &&
         (YardAt( body ) == 0 || Established && body == Homeworld);
-    internal ReadOnlySpan<ShipyardOrder> YardQueue( int body ) =>
-        _shipOrdersAtYards.AsSpan( body * YardQueueLimit, _yardQueueSizes[body] );
-    internal int ShipRemaining( int body ) => Remaining( _yardShipReady[body] );
+    internal ReadOnlySpan<ShipyardOrder> YardQueue( int body ) => _yardQueues[body];
+    internal int ShipRemaining( int body ) => Remaining( _yardQueues.ReadyTick[body] );
 
     internal string? ShipOrderBlock( int body, HullBlueprint blueprint ) {
         if ( !CanOpenYard( body ) ) return "REQUIRES AN ONLINE SHIPYARD";
-        if ( _yardQueueSizes[body] == YardQueueLimit ) return "QUEUE FULL";
+        if ( _yardQueues.Full( body ) ) return "QUEUE FULL";
         if ( TravelBerths <= 0 ) return "NO FREE BERTHS";
         if ( (uint)blueprint >= (uint)HullBlueprint.Count ) return "UNKNOWN HULL";
         int weight = NavalWeight( Hull( blueprint ).Role );
@@ -257,36 +359,28 @@ internal sealed partial class FleetSimulation {
         }
         if ( blueprint == HullBlueprint.Scout && ActiveScouts( ) + _scoutsReserved >= 2 ) return "SCOUT LIMIT REACHED";
         if ( blueprint == HullBlueprint.Miner && ActiveMiners( ) + _minersReserved >= MaxWorkers ) return "CONSTRUCTOR LIMIT REACHED";
-        var cost = Hull( blueprint ).Cost;
-        if ( Ore < cost.Ore ) return "INSUFFICIENT ORE";
-        if ( Energy < cost.Energy ) return "INSUFFICIENT ENERGY";
-        return null;
+        return Shortfall( Hull( blueprint ).Cost );
     }
 
     internal bool QueueShip( int body, HullBlueprint blueprint ) {
         if ( ShipOrderBlock( body, blueprint ) is not null ) return false;
         var hull = Hull( blueprint );
-        int index = _yardQueueSizes[body]++;
-        _shipOrdersAtYards[body * YardQueueLimit + index] = new( blueprint, Blueprint( blueprint ), hull.Cost, hull.Duration );
+        int index = _yardQueues.Add( body, new( blueprint, Blueprint( blueprint ), hull.Cost, hull.Duration ) );
         Spend( hull.Cost );
         ReserveShip( blueprint, 1 );
-        if ( index == 0 ) _yardShipReady[body] = Tick + hull.Duration;
+        if ( index == 0 ) _yardQueues.ReadyTick[body] = Tick + hull.Duration;
         return true;
     }
 
     internal bool CancelShip( int body, int index ) {
-        if ( !CanOpenYard( body ) || (uint)index >= (uint)_yardQueueSizes[body] ) return false;
+        if ( !CanOpenYard( body ) || (uint)index >= (uint)_yardQueues.Size( body ) ) return false;
         Refund( YardQueue( body )[index].Cost );
         RemoveShipOrder( body, index, Tick );
         return true;
     }
 
     private void RemoveShipOrder( int body, int index, int start ) {
-        int offset = body * YardQueueLimit;
-        ReserveShip( _shipOrdersAtYards[offset + index].Hull, -1 );
-        int size = --_yardQueueSizes[body];
-        _shipOrdersAtYards.AsSpan( offset + index + 1, size - index ).CopyTo( _shipOrdersAtYards.AsSpan( offset + index ) );
-        if ( index == 0 ) _yardShipReady[body] = size == 0 ? 0 : start + _shipOrdersAtYards[offset].Duration;
+        ReserveShip( _yardQueues.Remove( body, index, start ).Hull, -1 );
     }
 
     private void ReserveShip( HullBlueprint hull, int delta ) {

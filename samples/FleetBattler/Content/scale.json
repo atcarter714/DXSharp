@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "about": "Solar system scale. Sol is true to scale: the ephemeris (bodies.json) places every body in kilometres, on its real tilted orbit and at its real size, so the Sun is 109 Earths across and the Moon is 384,000 km from Earth. One board radius is one astronomical unit. Bodies and ships are drawn no smaller than a few pixels so they stay visible when the view is wide. A content pack can override any row by id.",
+  "scale": [
+    { "id": "earth-orbit", "boardRadii": 1, "note": "Earth's orbital radius in board radii. Sol is true to scale and a board radius is one AU, so this is 1; any other value would draw the chart's rings and distances apart from where the ephemeris puts the planets." },
+    { "id": "distance-exponent", "factor": 1, "note": "1 keeps true proportions, which Sol's true-scale orbits need: Neptune sits 30 times as far out as Earth." },
+    { "id": "body-size", "factor": 3, "note": "Multiplier on bodies.json's board radii, which now only weigh how many sites a body has room for. Bodies are drawn and flown at their true size from radiusKm." },
+    { "id": "moon-distance", "factor": 1, "note": "Moon orbits come from the ephemeris at their true size; this only checks that bodies.json puts no moon inside its planet." },
+    { "id": "travel-sqrt-beyond", "au": 1, "note": "Trips longer than this grow with the square root of distance, like a drive that burns longer on longer trips. Neptune is about three times as far as Jupiter in travel time, not six." },
+    { "id": "unpowered-reach", "au": 8, "note": "How far from the Sun player hulls reach before the drive upgrade, multiplied by each hull's range. Jupiter is in reach; Saturn and beyond need the drive." },
+    { "id": "system-edge", "au": 52, "note": "Radius of the navigable solar chart, just past Pluto's aphelion and the outer Kuiper belt." },
+    { "id": "closest-zoom", "boardRadii": 5e-08, "note": "Closest camera zoom as half the view height in AU, about 7.5 km." },
+    { "id": "ship-size", "factor": 1, "note": "Drawn size of every hull in Sol, against hulls.json scale. Hulls are tiny at true scale, so min-ship-pixels keeps them visible; this only matters when zoomed right in." },
+    { "id": "parking-speed", "kms": 6, "note": "Ships park where a circular orbit is no faster than this, or just above the surface when that is slower. Earth, Mars and the Moon keep low orbits, while Jupiter's well is so deep that a low orbit costs more to capture into than a scout carries, so ships stand off in high orbit there, as real orbiters do. Lower values park higher and make giant planets cheaper to reach." },
+    { "id": "min-body-pixels", "pixels": 2.5, "note": "Base minimum on-screen radius. Stars, giant planets and terrestrial planets use progressively larger map discs than small bodies." },
+    { "id": "min-ship-pixels", "pixels": 8, "note": "Minimum ship size at local zoom in Sol. System-wide contacts are smaller. Station meshes have a fixed world size and project with camera zoom." }
+  ]
+}

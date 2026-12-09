@@ -4,49 +4,64 @@ namespace FleetBattler;
 
 internal enum SiteLayer { Surface, Orbit }
 internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, int Duration, SiteLayer Layer = SiteLayer.Orbit,
-    int Output = 0, int UpgradeBonus = 0, int UpgradeTicks = 0, ResourceCost UpgradeCost = default, ResearchTopic? Requirement = null );
+    int Output = 0, int UpgradeBonus = 0, int UpgradeTicks = 0, ResourceCost UpgradeCost = default, ResearchTopic? Requirement = null,
+    ResearchTopic? BuildRequirement = null );
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
 internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working );
 
 internal sealed partial class FleetSimulation {
-    internal const int FacilityCount = 10;
+    internal const int FacilityCount = SiteStore.FacilityCount;
     internal static ReadOnlySpan<PlanetFacility> Facilities => [
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
-        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore
+        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver
     ];
-    private readonly int[] _solarArrays = new int[CelestialSystem.BodyCount];
-    private readonly int[] _habitats = new int[CelestialSystem.BodyCount], _observatories = new int[CelestialSystem.BodyCount],
-        _skimmers = new int[CelestialSystem.BodyCount], _surfaceStores = new int[CelestialSystem.BodyCount],
-        _orbitalStores = new int[CelestialSystem.BodyCount];
-    private readonly ConstructionSite[] _siteConstruction = new ConstructionSite[CelestialSystem.BodyCount * FacilityCount];
     internal SiteOrder LastStartedSite { get; private set; }
 
     internal static FacilityPlan Facility( PlanetFacility facility ) => GameCatalog.Facility( facility );
 
-    private readonly int[] _siteUpgrades = new int[CelestialSystem.BodyCount * FacilityCount];
-    private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _siteUpgrades[body * FacilityCount + (int)facility];
+    private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _sites.Upgrades[SiteStore.Slot( body, facility )];
 
     internal int SiteUpgradeRemaining( int body, PlanetFacility facility ) => Remaining( UpgradeDeadline( body, facility ) );
     internal int SiteUpgradeBonus( int body, PlanetFacility facility ) =>
         SiteUpgradeRemaining( body, facility ) == 0 ? Facility( facility ).UpgradeBonus : 0;
     internal int StructureOutput( PlanetFacility facility ) {
         int output = 0;
-        var plan = Facility( facility );
-        for ( int body = 1; body < _bodies.Length; ++body )
-            if ( SiteRemaining( body, facility ) == 0 ) output += plan.Output + SiteUpgradeBonus( body, facility );
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+            if ( SiteRemaining( body, facility ) == 0 ) output += SiteOutput( body, facility );
         return output;
     }
 
+    internal int SiteIntegrity( int body, PlanetFacility facility ) => 100 - _sites.Damage[SiteStore.Slot( body, facility )];
+    internal int SiteOutput( int body, PlanetFacility facility ) =>
+        (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100;
+
+    private void DamageSite( int body, PlanetFacility facility, int damage ) {
+        ref byte state = ref _sites.Damage[SiteStore.Slot( body, facility )];
+        state = (byte)Math.Min( 100, state + damage );
+    }
+
+    private void RestoreSites() {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+            if ( IsPirateControlled( body ) ) continue;
+            foreach ( var facility in Facilities ) {
+                ref byte damage = ref _sites.Damage[SiteStore.Slot( body, facility )];
+                if ( damage == 0 || Energy == 0 ) continue;
+                --Energy;
+                damage = (byte)Math.Max( 0, damage - 15 );
+            }
+        }
+    }
+
     internal string? UpgradeBlock( int body, PlanetFacility facility ) {
-        if ( !Frontier || body <= 0 || body >= _bodies.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
+        if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
         var plan = Facility( facility );
         if ( plan.UpgradeBonus == 0 ) return "NO UPGRADE PACKAGE";
         if ( SiteUpgradeRemaining( body, facility ) >= 0 ) return "UPGRADE ALREADY ORDERED";
         if ( plan.Requirement is { } requirement && !Researched( requirement ) ) return $"REQUIRES {Tech( requirement ).Name}";
-        return CanAfford( plan.UpgradeCost ) ? null : "INSUFFICIENT RESOURCES";
+        return Shortfall( plan.UpgradeCost );
     }
 
     internal bool UpgradeSite( int body, PlanetFacility facility ) {
@@ -58,11 +73,14 @@ internal sealed partial class FleetSimulation {
     }
 
     private ref ConstructionSite Construction( int body, PlanetFacility facility ) =>
-        ref _siteConstruction[body * FacilityCount + (int)facility];
+        ref _sites.Construction[SiteStore.Slot( body, facility )];
 
     internal SiteSlots Slots( int body ) {
-        if ( body <= 0 || body >= _bodies.Length ) return default;
-        float radius = _bodies[body].Radius / BoardRadius;
+        if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
+        // Slots follow the catalog radius, so the scale.json body-size factor and the campaign's larger bodies stay visual.
+        // Sol's poses are true kilometres, so its slots read the catalog row itself.
+        float radius = Solar ? SolarCatalog.Get( body ).Radius / SolarCatalog.Scale.BodySize
+            : _bodyStore.Poses[body].Radius / BoardRadius / (Frontier ? CelestialSystem.CampaignBodyScale : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
         return new( surface, orbit );
@@ -73,40 +91,66 @@ internal sealed partial class FleetSimulation {
         return slots.For( Facility( facility ).Layer ) > 0;
     }
 
+    // The rows of a body's build list for one layer, written into rows: every facility type the body can hold, the ones
+    // still to build first and then the ones already built or under way, so nothing that was built drops out of the list.
+    internal int CatalogSites( int body, SiteLayer layer, Span<PlanetFacility> rows ) {
+        int count = 0;
+        for ( int pass = 0; pass < 2; ++pass )
+            foreach ( var facility in Facilities )
+                if ( Facility( facility ).Layer == layer && FitsBody( body, facility ) && (SiteRemaining( body, facility ) >= 0) == (pass == 1) )
+                    rows[count++] = facility;
+        return count;
+    }
+
     internal int OccupiedSlots( int body, SiteLayer layer ) {
         int used = 0;
         foreach ( var facility in Facilities )
-            if ( Facility( facility ).Layer == layer && SiteRemaining( body, facility ) >= 0 ) ++used;
+            if ( Facility( facility ).Layer == layer && SiteRemaining( body, facility ) >= 0 && !SharesRigSite( facility ) ) ++used;
         return used;
     }
 
-    internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _mines[body] ), Remaining( _skimmers[body] ) );
+    // A mass driver is built at the end of an extraction rig's own works, so it shares the rig's site and needs no slot of its own.
+    private static bool SharesRigSite( PlanetFacility facility ) => facility == PlanetFacility.MassDriver;
+
+    internal int ExtractionRemaining( int body ) => Math.Max( Remaining( _sites[PlanetFacility.Mine][body] ), Remaining( _sites[PlanetFacility.Skimmer][body] ) );
 
     internal string? ConstructionBlock( int body, PlanetFacility facility, FleetSelection? unit ) {
-        if ( body <= 0 || body >= _bodies.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
+        if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
         if ( SiteRemaining( body, facility ) >= 0 ) return "SITE ALREADY ASSIGNED";
         var plan = Facility( facility );
         int used = OccupiedSlots( body, plan.Layer );
-        if ( used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
-        if ( plan.Layer == SiteLayer.Surface && used >= SurfaceWorkLimit( body ) )
+        if ( !SharesRigSite( facility ) && used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
+        if ( plan.Layer == SiteLayer.Surface && !SharesRigSite( facility ) && used >= SurfaceWorkLimit( body ) )
             return _population[body] == 0 ? "FOUND A COLONY FIRST" : "NEEDS MORE POPULATION";
         if ( facility is PlanetFacility.Mine or PlanetFacility.Skimmer && !HasDeposit( body ) ) return "NO ORE DEPOSIT";
+        // A structure that structures.json marks with buildRequires waits for that research before it can be ordered at all.
+        if ( plan.BuildRequirement is { } needed && !Researched( needed ) ) return $"REQUIRES {Tech( needed ).Name}";
+        // The mass driver throws a working rig's ore up to orbit, so it needs that rig online beside it.
+        if ( facility == PlanetFacility.MassDriver && SiteRemaining( body, PlanetFacility.Mine ) != 0 ) return "NEEDS AN ONLINE EXTRACTION RIG";
         if ( facility == PlanetFacility.Yard && !(Established && body == Homeworld) ) {
             if ( _population[body] < YardPopulation ) return "SHIPYARD NEEDS 6 POPULATION";
             if ( DepotAt( body ) != 0 ) return "SHIPYARD NEEDS AN ONLINE DEPOT";
         }
         if ( facility == PlanetFacility.Habitat && !Researched( ResearchTopic.Habitation ) ) return "REQUIRES HABITAT ENGINEERING";
+        if ( facility == PlanetFacility.Habitat && FrontierProgression ) {
+            if ( !Researched( ResearchTopic.OrbitalEngineering ) ) return "REQUIRES ORBITAL ENGINEERING";
+            if ( SiteRemaining( body, PlanetFacility.Depot ) != 0 || SiteIntegrity( body, PlanetFacility.Depot ) < 50 )
+                return "REQUIRES A WORKING LOCAL DEPOT";
+        }
+        if ( facility == PlanetFacility.Soletta ) {
+            if ( plan.Requirement is { } technology && !Researched( technology ) ) return $"REQUIRES {Tech( technology ).Name}";
+            if ( SiteRemaining( body, PlanetFacility.Habitat ) != 0 || SiteRemaining( body, PlanetFacility.Solar ) != 0 )
+                return "NEEDS AN ORBITAL HABITAT AND SOLAR ARRAY";
+        }
         if ( plan.Layer == SiteLayer.Orbit ) {
             if ( unit is not { } worker || !ValidConstructor( worker ) ) return "SELECT A CONSTRUCTOR";
             if ( !CanReach( worker, body ) ) return "OUTSIDE CONSTRUCTOR RANGE";
-            foreach ( var assignment in _siteConstruction )
+            foreach ( var assignment in _sites.Construction )
                 if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
         }
         var cost = plan.Cost;
-        if ( Ore < cost.Ore ) return "INSUFFICIENT ORE";
-        if ( Energy < cost.Energy ) return "INSUFFICIENT ENERGY";
-        return null;
+        return Shortfall( cost );
     }
 
     private bool ValidConstructor( FleetSelection worker ) => (uint)worker.Squad < (uint)SquadCount &&
@@ -118,16 +162,24 @@ internal sealed partial class FleetSimulation {
         var plan = Facility( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
-            var orbit = OrbitalOrder( worker, body, survey: false );
+            var berth = Solar ? FacilityOrbit( body, facility ) : default;
+            var orbit = Solar ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
             orbit.Construction = (byte)((int)facility + 1);
             orbit.Service = ServiceOrder.None;
             orbit.ServiceTicks = 0;
-            Construction( body, facility ) = new( worker, new( orbit.Radius, orbit.Phase + 0.24f ), false );
+            Construction( body, facility ) = new( worker, Solar ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false );
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
-        SiteDeadlines( facility )[body] = Tick + plan.Duration;
+        _sites[facility][body] = Tick + ConstructionDuration( facility );
         return true;
+    }
+
+    internal int ConstructionDuration( PlanetFacility facility ) {
+        if ( !FrontierProgression ) return Facility( facility ).Duration;
+        var table = Pacing.Table;
+        int fixedTicks = table.StructureTicks[(int)facility];
+        return fixedTicks > 0 ? fixedTicks : Pacing.Scale( Facility( facility ).Duration, table.StructureScale );
     }
 
     internal FleetSelection? SiteWorker( int body, PlanetFacility facility ) => Construction( body, facility ).Worker;
@@ -142,7 +194,7 @@ internal sealed partial class FleetSimulation {
             CancelSite( body, facility );
             return;
         }
-        var deadlines = SiteDeadlines( facility );
+        var deadlines = _sites[facility];
         if ( !InSurveyRange( worker, body ) ) {
             ++deadlines[body];
             return;
@@ -159,29 +211,38 @@ internal sealed partial class FleetSimulation {
     }
 
     private void ReleaseConstructor( int body, PlanetFacility facility, FleetSelection worker ) {
-        ref var order = ref (worker.IsShip ? ref _shipOrders[worker.Ship] : ref _squads[worker.Squad].Order);
+        ref var order = ref (worker.IsShip ? ref _ships.Orders[worker.Ship] : ref _squads[worker.Squad].Order);
         if ( order.Body == body + 1 && order.Construction == (int)facility + 1 ) order.Construction = 0;
     }
 
-    internal Vector2 SitePosition( int body, PlanetFacility facility, float interpolation ) =>
-        SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + interpolation ), VisualBody( body, interpolation ).Center );
+    internal WorldPoint SitePosition( int body, PlanetFacility facility, float interpolation ) =>
+        SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + (double)interpolation ), VisualBody( body, interpolation ).Center );
 
-    private Vector2 SitePositionAt( int body, PlanetFacility facility, float tick, Vector2 center ) {
+    private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {
         var orbit = Construction( body, facility ).Orbit;
-        if ( Frontier && Facility( facility ).Layer == SiteLayer.Surface ) {
-            float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
-            var (surfaceY, surfaceX) = MathF.SinCos( offset + 0.003f * tick );
-            return center + new Vector2( surfaceX, surfaceY ) * (_bodies[body].Radius * 0.84f);
-        }
-        if ( orbit.X > 0 ) {
-            var (sin, cos) = MathF.SinCos( orbit.Y + tick * OrbitRate( orbit.X ) );
-            return center + new Vector2( cos, sin ) * orbit.X;
+        if ( orbit.X > 0 ) return orbit;
+        if ( Solar ) {
+            // Put stations above ordinary ship parking where the host has room for a higher orbit.
+            double parking = SolParking( body, 0 );
+            double high = Math.Max( parking, SolSystem.SphereOfInfluence[body] * .25 );
+            double radius = Math.Clamp( SolSystem.Radius[body] * 2.5, parking, high );
+            return new( (float)radius, (int)facility * 2.399963f );
         }
         float phase = facility switch {
             PlanetFacility.Lab => MathF.PI, PlanetFacility.Depot => MathF.PI / 2,
             PlanetFacility.Solar => MathF.PI / 4, _ => -MathF.PI / 2
         };
-        var (y, x) = MathF.SinCos( tick * (float)StepSeconds * 0.23f + phase );
-        return center + new Vector2( x, y ) * (OrbitRadius( body, 1 ) + 4);
+        return new( OrbitRadius( body, 1 ) + 4, phase );
+    }
+
+    private WorldPoint SitePositionAt( int body, PlanetFacility facility, double tick, WorldPoint center ) {
+        if ( Frontier && Facility( facility ).Layer == SiteLayer.Surface ) {
+            float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
+            var (surfaceY, surfaceX) = Math.SinCos( offset + 0.003f * tick );
+            return center + new Vector2( (float)surfaceX, (float)surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
+        }
+        var orbit = FacilityOrbit( body, facility );
+        var (sin, cos) = Math.SinCos( orbit.Y + tick * OrbitRate( body, orbit.X ) );
+        return center + new Vector2( (float)cos, (float)sin ) * orbit.X;
     }
 }

@@ -22,16 +22,23 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int SelectExpedition( CommandSelection selection ) {
-        Span<int> crew = stackalloc int[2] { -1, -1 };
+        var (scout, builder) = ReadyExpeditionCrew();
+        if ( scout < 0 || builder < 0 ) return 0;
+        selection.Click( this, scout, false, SelectionMode.Replace );
+        selection.Click( this, builder, false, SelectionMode.Add );
+        return selection.Count;
+    }
+
+    internal (int Scout, int Builder) ReadyExpeditionCrew() {
+        int scout = -1, builder = -1;
         for ( int ship = 0; ship < Count; ++ship ) {
             if ( !ExpeditionReadyInOrbit( ship ) ) continue;
-            int role = Role( SquadronOf( ship ) ) switch { HullRole.Scout => 0, HullRole.Miner => 1, _ => -1 };
-            if ( role >= 0 && crew[role] < 0 ) crew[role] = ship;
+            var role = Role( SquadronOf( ship ) );
+            if ( scout < 0 && role == HullRole.Scout ) scout = ship;
+            if ( builder < 0 && role == HullRole.Miner ) builder = ship;
+            if ( scout >= 0 && builder >= 0 ) break;
         }
-        if ( crew[0] < 0 || crew[1] < 0 ) return 0;
-        selection.Click( this, crew[0], false, SelectionMode.Replace );
-        selection.Click( this, crew[1], false, SelectionMode.Add );
-        return selection.Count;
+        return (scout, builder);
     }
 
     internal bool RallyExpedition( ) {
@@ -51,8 +58,9 @@ internal sealed partial class FleetSimulation {
     internal string? LaunchBlock( ReadOnlySpan<bool> selected ) {
         if ( _expeditionDeparted ) return "EXPEDITION ALREADY DISPATCHED";
         if ( !Solar || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
-        if ( ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
+        if ( !FrontierProgression && ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
         if ( YardAt( Homeworld ) != 0 ) return "FINISH EARTH'S ORBITAL SHIPYARD";
+        if ( SiteIntegrity( Homeworld, PlanetFacility.Yard ) < 50 ) return "RESTORE EARTH'S ORBITAL SHIPYARD";
         int count = 0;
         bool scout = false, constructor = false;
         for ( int ship = 0; ship < Math.Min( selected.Length, Count ); ++ship ) {
@@ -66,13 +74,20 @@ internal sealed partial class FleetSimulation {
         if ( !scout || !constructor ) return "SELECT A SCOUT AND A CONSTRUCTOR";
         if ( count >= CyanCount ) return "LEAVE ONE SHIP IN SOL";
         if ( count > 8 ) return "MAXIMUM EIGHT EXPEDITION HULLS";
-        return CanAfford( CrossingCost ) ? null : "NEEDS 65 ORE AND 100 ENERGY";
+        return CanAfford( ExpeditionCost ) ? null : $"NEEDS {ExpeditionCost.Ore} ORE AND {ExpeditionCost.Energy} ENERGY";
     }
+
+    // The first crossing to Proxima: a fixed sandbox flight, or the campaign's paced trip shortened by propulsion research.
+    internal int CrossingTicks => FrontierProgression
+        ? Pacing.InterstellarTicks( Pacing.ProximaDistance, FusionUpgrade, Researched )
+        : ExpeditionDuration;
+
+    internal ResourceCost ExpeditionCost => FrontierProgression ? new( 145, 185 ) : CrossingCost;
 
     internal Expedition? Depart( ReadOnlySpan<bool> selected, int campaignTick ) {
         if ( LaunchBlock( selected ) is not null ) return null;
-        int arrival = checked(campaignTick + ExpeditionDuration);
-        Spend( CrossingCost );
+        int arrival = checked(campaignTick + CrossingTicks);
+        Spend( ExpeditionCost );
         _expeditionDeparted = true;
         return new( Proxima, arrival, RemoveTravelHulls( selected ), ArrivalSupplies );
     }
@@ -89,7 +104,7 @@ internal sealed partial class FleetSimulation {
             int room = Capacity - Count;
             for ( int squad = 0; squad < SquadCount; ++squad )
                 if ( _squads[squad] is { Alive: 0, Count: 1, Faction: (int)FactionId.Sol } ) ++room;
-            return room - _reservedTravelBerths - _yardQueueSizes.Sum( );
+            return room - _reservedTravelBerths - _yardQueues.Total;
         }
     }
 
@@ -102,11 +117,10 @@ internal sealed partial class FleetSimulation {
             if ( !selected[ship] || !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) continue;
             int squad = SquadronOf( ship );
             ref var state = ref _squads[squad];
-            hulls.Add( new( state.Role, state.Design, _hull[ship], _shield[ship], _armor[ship], state.Stance,
+            hulls.Add( new( state.Role, state.Design, _ships.Hull[ship], _ships.Shield[ship], _ships.Armor[ship], state.Stance,
                 ShipName( ship ), state.FleetId, FleetName( squad ) ) );
-            _hull[ship] = 0;
-            --state.Alive;
-            --_factionCount[(int)FactionId.Sol];
+            _ships.Hull[ship] = 0;
+            _squads.LoseShip( squad );
             ReleaseFleetName( squad );
         }
         return hulls.ToArray( );
@@ -120,6 +134,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal void ReceiveTravelHulls( ReadOnlySpan<ExpeditionHull> hulls, ResourceCost supplies, bool survey ) {
+        bool firstArrival = !_expeditionArrived;
         _expeditionArrived = true;
         Refund( supplies );
         Span<int> groups = stackalloc int[hulls.Length];
@@ -127,12 +142,12 @@ internal sealed partial class FleetSimulation {
             var hull = hulls[i];
             float angle = MathF.Tau * i / hulls.Length;
             var offset = new System.Numerics.Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * OrbitRadius( Homeworld, 1 );
-            int squad = AddSquad( 1, (int)FactionId.Sol, _bodies[Homeworld].Center + offset, hull.Role, hull.Design );
+            int squad = AddSquad( 1, (int)FactionId.Sol, _bodyStore.Poses[Homeworld].Center + offset, hull.Role, hull.Design );
             Park( squad, Homeworld, Tick );
             int ship = _squads[squad].First;
-            _hull[ship] = hull.Hull;
-            _shield[ship] = hull.Shield;
-            _armor[ship] = hull.Armor;
+            _ships.Hull[ship] = hull.Hull;
+            _ships.Shield[ship] = hull.Shield;
+            _ships.Armor[ship] = hull.Armor;
             _squads[squad].Stance = hull.Stance;
             _shipNames[ship] = hull.Name;
             if ( hull.Group != 0 ) {
@@ -145,8 +160,13 @@ internal sealed partial class FleetSimulation {
                 if ( hull.FleetName is { } name ) _fleetNames[groups[i]] = name;
             }
             if ( !survey || hull.Role != HullRole.Scout ) continue;
-            for ( int body = 1; body < _bodies.Length; ++body )
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
                 if ( BeginSurvey( new( squad, ship ), body ) ) break;
+        }
+        if ( firstArrival && SystemIndex >= CelestialSystem.AuthoredCount && SystemIndex % 3 == 0 && TravelBerths >= 2 ) {
+            var faction = SystemIndex % 2 == 0 ? FactionId.Asteri : FactionId.Veyran;
+            int patrol = AddSquad( 2, (int)faction, _bodyStore.Poses[2].Center, HullRole.Frigate );
+            Park( patrol, 2, Tick );
         }
     }
 
@@ -164,7 +184,7 @@ internal sealed partial class FleetSimulation {
         if ( charter == ReceiverCharter.Shared ) {
             Refund( new( 0, 0, 30 ) );
         } else {
-            var point = _bodies[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
+            var point = _bodyStore.Poses[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
             int rival = AddSquad( 2, (int)FactionId.Rival, point, design: new( WeaponKind.Rail, false ) );
             Orbit( new( rival ), Homeworld );
         }

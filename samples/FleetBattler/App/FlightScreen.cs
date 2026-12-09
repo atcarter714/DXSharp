@@ -1,0 +1,57 @@
+using DXSharp.Framework.Desktop;
+
+namespace FleetBattler;
+
+// The flight screen: advances the simulation clock, turns campaign events into briefings, raises alerts, then draws the
+// galaxy chart or hands the frame to SystemView for the system the player is in.
+internal sealed class FlightScreen : IAppScreen {
+    private readonly PlayerState _player;
+    private readonly FrameView _view;
+    private readonly FleetHud _hud;
+    private readonly SceneAssets _assets;
+    private readonly InputRouter _input;
+    private readonly SystemView _system;
+
+    // Systems drawn and whether the chart was shown, for the view qualification's coverage check.
+    internal readonly HashSet<int> SystemsVisited = [];
+    internal bool SawGalaxy { get; private set; }
+
+    internal FlightScreen( PlayerState player, FrameView view, FleetHud hud, SceneAssets assets, InputRouter input, SystemView system ) {
+        _player = player;
+        _view = view;
+        _hud = hud;
+        _assets = assets;
+        _input = input;
+        _system = system;
+    }
+
+    public void Draw( DesktopFrame frame ) {
+        var fleet = _player.Fleet;
+        float elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed, _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance );
+        _player.QueueCampaignBriefings( );
+        float interpolation = _view.Interpolation = _player.Clock.Interpolation;
+        if ( !_player.Galaxy ) SystemsVisited.Add( fleet.SystemIndex );
+        _player.Alerts.Update( );
+        if ( _player.Galaxy ) {
+            SawGalaxy = true;
+            DrawGalaxy( frame );
+            return;
+        }
+        _system.Draw( frame, elapsed, interpolation );
+    }
+
+    private void DrawGalaxy( DesktopFrame frame ) {
+        var fleet = _player.Fleet;
+        var selection = _player.Selection;
+        var viewport = _view.Viewport;
+        var hudUpload = _assets.HudUploads[frame.FrameSlotIndex];
+        SpaceDraw.RecordGalaxy( frame.Commands, _assets.Space, _assets.Moon, viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyView );
+        _player.UpdateGalaxyHulls( );
+        selection.Prune( fleet );
+        var route = _player.RouteView();
+        var hoverHit = _input.Mouse is { } chartCursor && _player.CurrentBriefing() is null ? FleetHud.HitGalaxy( new( chartCursor.X, chartCursor.Y ),
+            viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyHulls, route, _player.GalaxyRoster ? fleet : null, _player.RosterPage, _player.GalaxyView ) : default;
+        _hud.RecordGalaxy( frame.Commands, _assets.Hud, hudUpload, fleet.SystemIndex, viewport.Width, viewport.Height,
+            fleet.Frontier, _player.Home.AstrometryUpgrade, _player.GalaxyHulls, route, _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, _player.Speed, _player.Paused, _player.CurrentBriefing( ), _player.GalaxyRoster ? fleet : null, selection, _player.RosterPage, _player.Campaign.Transfers, _player.Notices, Environment.TickCount64, _player.Campaign, _player.GalaxyView, hoverHit.Action == GalaxyAction.Star ? hoverHit.System : -1 );
+    }
+}

@@ -24,7 +24,7 @@ internal sealed partial class FleetSimulation {
         MerchantAgreement = decision;
         if ( decision == MerchantDecision.Trade ) {
             Refund( new( 25, 0 ) );
-            var arrival = _bodies[Homeworld].Center + new Vector2( 19, 6 );
+            var arrival = _bodyStore.Poses[Homeworld].Center + new Vector2( 19, 6 );
             Park( AddSquad( 1, (int)FactionId.Merchants, arrival, HullRole.Freighter ), Homeworld );
         } else Refund( new( 0, 0, 18 ) );
         return true;
@@ -38,7 +38,7 @@ internal sealed partial class FleetSimulation {
             ? Disposition.Allied : Factions.Attitude( from, to );
 
     private void AdvanceContracts( ) {
-        if ( MerchantAgreement != MerchantDecision.Trade || (Tick + 1) % (IncomeInterval * 5) != 0 ||
+        if ( MerchantAgreement != MerchantDecision.Trade || (Tick + 1) % (EconomyInterval * 5) != 0 ||
              Energy < 5 || Ore > ResourceCapacity.Ore - 12 ) return;
         Energy -= 5;
         Ore += 12;

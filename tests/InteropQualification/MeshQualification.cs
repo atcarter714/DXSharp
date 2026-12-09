@@ -7,6 +7,7 @@ using DXSharp.Interop;
 using DXSharp.Samples;
 using DXSharp.Shaders;
 using FleetBattler;
+using FleetBattler.Engine;
 using Windows.Win32.Graphics.Direct3D12;
 using Windows.Win32.Graphics.Dxgi.Common;
 
@@ -54,8 +55,10 @@ internal static unsafe class MeshQualification {
         RenderSampledTexture( device, compiler );
         RenderFleet( device, compiler );
         VerifyComputeTraffic( device, compiler );
+        VerifyComputeTactics( device, compiler );
         RenderSystem( device, compiler );
         RenderReceiver( device, compiler );
+        RenderScannerCone( device, compiler );
         var diagnostics = device.GetDiagnostics( );
         if ( diagnostics.DeviceRemovedReason < 0 || diagnostics.Messages.Any(
             message => message.Contains( "SEVERITY_ERROR" ) || message.Contains( "SEVERITY_CORRUPTION" ) ||
@@ -295,9 +298,44 @@ internal static unsafe class MeshQualification {
         bodyResults.Read<Vector4>( bodies );
         for ( int i = 0; i < ComputeTraffic.PrimaryBodies; ++i ) {
             var body = fleet.VisualBody( i, 0.75f );
-            if ( bodies[i] != new Vector4( body.Center.X, body.Center.Y, body.Radius, 0 ) )
+            if ( bodies[i] != new Vector4( (float)body.Center.X, (float)body.Center.Y, body.Radius, 0 ) )
                 throw new InvalidOperationException( $"Compute body {i} disagrees with the tactical body catalog." );
         }
+        for ( int i = 0; i < b.Length; ++i ) {
+            var agent = b[i];
+            if ( !float.IsFinite( agent.Center.X + agent.Center.Y ) ||
+                MathF.Abs( agent.Heading.LengthSquared( ) - 1 ) > 0.0001f || agent.Motion.Z != 0.28f )
+                throw new InvalidOperationException( $"Invalid compute steering output for ship {i}." );
+        }
+        var (inner, outer) = ComputeTraffic.Belt( solar: true );
+        for ( int i = ComputeTraffic.PrimaryBodies; i < bodies.Length; ++i ) {
+            var rock = bodies[i];
+            float lane = new Vector2( rock.X, rock.Y ).Length( ) / fleet.BoardRadius;
+            if ( rock.Z is < 0.05f or > 0.31f || !float.IsFinite( lane ) || lane < inner - 1e-5f || lane > outer + 1e-5f )
+                throw new InvalidOperationException( $"Debris {i} has radius {rock.Z} and belt distance {lane} outside the configured ranges." );
+        }
+        Span<Vector4> earlier = stackalloc Vector4[1];
+        priorRock.Read<Vector4>( earlier );
+        if ( earlier[0] == bodies[ComputeTraffic.PrimaryBodies] )
+            throw new InvalidOperationException( "Debris did not advance between renders on the same simulation tick." );
+        // Traffic is steered in the board systems, where the game runs it. Sol is at true scale in km and has no traffic:
+        // a freighter's fraction of a kilometre a frame would vanish in float positions about the Sun, a hundred and
+        // fifty million kilometres out.
+        var board = new FleetSimulation( FleetSimulation.DefaultShips, 37 );
+        using var steered = new ComputeTraffic( device, compiler, ships, debris );
+        using var steeringAllocator = device.CreateCommandAllocator( );
+        using var steering = device.CreateCommandList( steeringAllocator );
+        steered.RecordCompute( steering, board, 1f / 60 );
+        steered.Finish( steering );
+        CopyFrom( steering, steered.Instances, shipResults, strideBytes, 0 );
+        for ( int i = 0; i < 30; ++i ) board.Step( );
+        steered.RecordCompute( steering, board, 1f / 60, interpolation: 0.75f );
+        steered.Finish( steering );
+        CopyFrom( steering, steered.Instances, shipResults, strideBytes, strideBytes );
+        steering.Close( );
+        queue.Wait( queue.Submit( steering ) );
+        shipResults.Read<ShipInstance>( a );
+        shipResults.Read<ShipInstance>( b, strideBytes );
         int moving = 0;
         for ( int i = 0; i < b.Length; ++i ) {
             var agent = b[i];
@@ -306,20 +344,15 @@ internal static unsafe class MeshQualification {
                 throw new InvalidOperationException( $"Invalid compute steering output for ship {i}." );
             if ( Vector2.DistanceSquared( a[i].Center, agent.Center ) > 1e-7f ) ++moving;
         }
-        var (inner, outer) = ComputeTraffic.Belt( solar: true );
-        for ( int i = ComputeTraffic.PrimaryBodies; i < bodies.Length; ++i ) {
-            var rock = bodies[i];
-            float lane = new Vector2( rock.X, rock.Y ).Length( ) / fleet.BoardRadius;
-            if ( rock.Z is < 0.09f or > 0.62f || !float.IsFinite( lane ) || lane < inner - 1e-5f || lane > outer + 1e-5f )
-                throw new InvalidOperationException( $"Debris {i} left the main asteroid belt." );
-        }
-        Span<Vector4> earlier = stackalloc Vector4[1];
-        priorRock.Read<Vector4>( earlier );
-        if ( earlier[0] == bodies[ComputeTraffic.PrimaryBodies] )
-            throw new InvalidOperationException( "Debris did not advance between renders on the same simulation tick." );
         if ( moving < ships * 0.98 || a[^1].Center == b[^1].Center )
             throw new InvalidOperationException( $"Compute steering moved only {moving} ships." );
         Console.WriteLine( $"PASS: compute orbit field and steering moved {moving} of {ships} ships around {debris} debris bodies." );
+
+        static void CopyFrom( GraphicsCommandList list, GpuResource source, GpuResource destination, ulong size, ulong offset ) {
+            list.Transition( source, ResourceState.Common, ResourceState.CopySource );
+            list.CopyBuffer( source, destination, size, destinationOffset: offset );
+            list.Transition( source, ResourceState.CopySource, ResourceState.Common );
+        }
 
         void Copy( GpuResource source, GpuResource destination, ulong size, ulong offset = 0 ) {
             commands.Transition( source, ResourceState.Common, ResourceState.CopySource );
@@ -328,19 +361,67 @@ internal static unsafe class MeshQualification {
         }
     }
 
+    // The GPU tactical solver must give exactly the CPU's counts: the AI reads whichever answers first.
+    private static void VerifyComputeTactics( GraphicsDevice device, ShaderCompiler compiler ) {
+        const int contacts = 3_001, probes = 257;
+        var random = new Random( 5 );
+        var gpu = new TacticalRequest( contacts, probes );
+        var cpu = new TacticalRequest( contacts, probes );
+        for ( int i = 0; i < probes; ++i )
+            gpu.Probes[i] = new( ) { X = random.Next( -4_000, 4_000 ), Y = random.Next( -4_000, 4_000 ), Reach = i % 9 == 0 ? 0 : random.Next( 1, TacticalFrame.MaxReach ) };
+        for ( int i = 0; i < contacts; ++i ) {
+            // Every fourth contact sits exactly on, or one step past, the edge of a probe's reach.
+            ref readonly var probe = ref gpu.Probes[i % probes];
+            gpu.Contacts[i] = (i & 3) == 0
+                ? new( ) { X = probe.X + probe.Reach + (i >> 2 & 1), Y = probe.Y, Faction = i % 8, Power = 1 + i % 500 }
+                : new( ) { X = random.Next( -6_000, 6_000 ), Y = random.Next( -6_000, 6_000 ), Faction = random.Next( 8 ), Power = random.Next( 1, 2_000 ) };
+        }
+        gpu.ContactCount = cpu.ContactCount = contacts;
+        gpu.ProbeCount = cpu.ProbeCount = probes;
+        gpu.Contacts.CopyTo( cpu.Contacts, 0 );
+        gpu.Probes.CopyTo( cpu.Probes, 0 );
+        CpuTacticalSolver.Solve( cpu, InlineWorkScheduler.Instance );
+
+        using var tactics = new ComputeTactics( device, compiler );
+        using var queue = device.CreateCommandQueue( );
+        using var allocator = device.CreateCommandAllocator( );
+        using var commands = device.CreateCommandList( allocator );
+        gpu.Generation = 1;
+        tactics.Submit( gpu );
+        tactics.Record( commands, 0 );
+        commands.Close( );
+        queue.Wait( queue.Submit( commands ) );
+        if ( gpu.Solved ) throw new InvalidOperationException( "The GPU tactical picture was marked solved before its frame slot came back." );
+        // Coming back to the slot reads the result; nothing new is queued, so nothing is recorded.
+        using var nextAllocator = device.CreateCommandAllocator( );
+        using var next = device.CreateCommandList( nextAllocator );
+        tactics.Record( next, 0 );
+        next.Close( );
+        if ( !gpu.Solved || tactics.Solved != 1 ) throw new InvalidOperationException( "The GPU tactical picture never came back." );
+        var expected = MemoryMarshal.Cast<ForceReading, int>( cpu.Readings.AsSpan( 0, probes ) );
+        var actual = MemoryMarshal.Cast<ForceReading, int>( gpu.Readings.AsSpan( 0, probes ) );
+        for ( int i = 0; i < expected.Length; ++i )
+            if ( actual[i] != expected[i] )
+                throw new InvalidOperationException( $"GPU tactical reading {i / 8} faction {i % 8} is {actual[i]}, the CPU counts {expected[i]}." );
+        long total = 0;
+        foreach ( int power in expected ) total += power;
+        if ( total == 0 ) throw new InvalidOperationException( "The tactical test request covered no contacts." );
+        Console.WriteLine( $"PASS: GPU tactical picture matches the CPU across {probes} probes and {contacts} contacts." );
+    }
+
     private static void RenderSystem( GraphicsDevice device, ShaderCompiler compiler ) {
         const uint width = 640, height = 400;
         var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, battle: true );
         using var queue = device.CreateCommandQueue( );
         using var allocator = device.CreateCommandAllocator( );
         using var commands = device.CreateCommandList( allocator );
-        using var traffic = new ComputeTraffic( device, compiler, ComputeTraffic.DefaultAgents, ComputeTraffic.DefaultDebris );
+        using var traffic = new ComputeTraffic( device, compiler, 32, ComputeTraffic.DefaultDebris );
         using var corvettes = Upload( "Corvette.gltf", 0.05f );
         using var scouts = Upload( "SurveyScout.gltf", 0.083f );
         using var freighters = Upload( "Freighter.gltf", 0.05f );
         using var relay = Upload( "MiningRelay.gltf", 0.12f );
         using var fleetRoot = device.CreateTextureRootSignature( FleetDraw.MaterialConstants, linearWrap: true );
-        using var thrustRoot = device.CreateGraphicsConstantsRootSignature( 20 );
+        using var thrustRoot = device.CreateGraphicsConstantsRootSignature( FleetDraw.ThrusterConstants );
         using var thrust = FleetDraw.CreateThrusters( device, thrustRoot, compiler );
         using var battleRoot = device.CreateGraphicsConstantsRootSignature( BattleDraw.ConstantCount );
         using var effects = BattleDraw.CreateEffects( device, battleRoot, compiler );
@@ -348,12 +429,12 @@ internal static unsafe class MeshQualification {
         using var effectData = device.CreateBuffer( FleetSimulation.EffectCapacity * BattleDraw.EffectStride, BufferMemory.Upload );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var moon = device.CreateSampledTexture2D( commands, 2, 1, [180, 170, 155, 255, 135, 140, 160, 255], srgb: true );
-        using var hudRoot = device.CreateTextureRootSignature( 4, linearWrap: true );
+        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: true );
         using var atlas = FleetHud.LoadAtlas( device, commands );
         using var fleetPipeline = FleetDraw.CreatePipeline( device, fleetRoot, compiler, depthEnabled: true );
         using var skyPipeline = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
-        using var hudPipeline = FleetHud.CreatePipeline( device, hudRoot, compiler );
-        using var glyphs = device.CreateBuffer( FleetHud.BufferBytes, BufferMemory.Upload );
+        using var hudPipeline = HudRenderer.CreatePipeline( device, hudRoot, compiler );
+        using var glyphs = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var instances = device.CreateBuffer( (uint)(fleet.Count + 1) * FleetDraw.InstanceStride, BufferMemory.Upload );
         fleet.Move( 0, fleet.Site + new Vector2( -5, 0 ) );
         fleet.Move( 6, fleet.Site + new Vector2( 5, 0 ) );
@@ -366,7 +447,7 @@ internal static unsafe class MeshQualification {
         uint active = (uint)fleet.ActiveCount;
         var ships = new ShipInstance[active + 1];
         uint corvetteCount = (uint)fleet.FillInstances( ships.AsSpan( 0, (int)active ), new( 0 ), groupHulls: true );
-        ships[active] = new( fleet.Site, Vector2.UnitX, Vector4.One );
+        ships[active] = new( fleet.Site.ToVector2( ), Vector2.UnitX, Vector4.One );
         instances.Write<ShipInstance>( ships );
         using var target = CreateTarget( device, width, height );
         using var heap = device.CreateRenderTargetHeap( 1 );
@@ -390,7 +471,7 @@ internal static unsafe class MeshQualification {
         traffic.RecordDebris( commands, matrix, (int)width, (int)height, halfHeight );
         traffic.RecordFreighters( commands, fleetPipeline, freighters, matrix, height / (2 * halfHeight) );
         traffic.Finish( commands );
-        FleetDraw.RecordThrusters( commands, thrust, instances, active, matrix, (float)(fleet.Tick * FleetSimulation.StepSeconds) );
+        FleetDraw.RecordThrusters( commands, thrust, instances, active, matrix, (float)(fleet.Tick * FleetSimulation.StepSeconds), 0, [new( new( .45f, 0, 1.2f ), Vector3.UnitZ, .12f )] );
         FleetDraw.Record( commands, fleetPipeline, relay, instances, 1, matrix, active );
         FleetDraw.Record( commands, fleetPipeline, corvettes, instances, corvetteCount, matrix );
         FleetDraw.Record( commands, fleetPipeline, scouts, instances, active - corvetteCount, matrix, corvetteCount );
@@ -398,10 +479,12 @@ internal static unsafe class MeshQualification {
         BattleDraw.Record( commands, effects, effectData, (uint)pulseCount, matrix, (int)width, (int)height, halfHeight, effects: true );
         Span<Vector4> bodyLabels = stackalloc Vector4[fleet.Bodies.Length];
         for ( int i = 0; i < bodyLabels.Length; ++i )
-            bodyLabels[i] = CelestialSystem.Project( fleet.Bodies[i], radius, matrix, (int)width, (int)height, halfHeight );
-        new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, fleet, new( 1 ), (int)width, (int)height, false, bodyLabels,
-            selectionCount: fleet.ShipCount( 1 ), planet: 1, beacon: CommandSelection.Project( fleet.Site, matrix, new( width, height ) ),
-            surveyUnit: new FleetSelection( 1 ), menu: new BodyMenu( new( 287, 255 ), 1 ) );
+            bodyLabels[i] = CelestialSystem.Project( fleet.Bodies[i], default, radius, matrix, (int)width, (int)height, halfHeight );
+        new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, new FlightHudFrame {
+            Fleet = fleet, Selected = new( 1 ), Width = (int)width, Height = (int)height, Bodies = bodyLabels,
+            SelectionCount = fleet.ShipCount( 1 ), Planet = 1, Beacon = CommandSelection.Project( fleet.Site, default, matrix, new( width, height ) ),
+            SurveyUnit = new FleetSelection( 1 )
+        }, new HudPanels { Menu = new BodyMenu( new( 287, 255 ), 1 ) } );
         commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
         CopyPixels( commands, target, readback, footprint );
         commands.Close( );
@@ -487,6 +570,60 @@ internal static unsafe class MeshQualification {
         if ( ceramic < 60 || signal < 15 )
             throw new InvalidOperationException( $"Receiver rendering is incomplete: {ceramic} reflector and {signal} signal pixels." );
         Console.WriteLine( $"PASS: Proxima receiver rendered {ceramic} reflector and {signal} signal pixels." );
+    }
+
+    // A survey's scanner cone through the additive glow pipeline: it must brighten a grey backdrop inside the cone, leave
+    // it untouched outside, and draw from an instance offset, as the system view draws glows after the solid effects.
+    private static void RenderScannerCone( GraphicsDevice device, ShaderCompiler compiler ) {
+        const uint width = 160, height = 120;
+        using var queue = device.CreateCommandQueue( );
+        using var allocator = device.CreateCommandAllocator( );
+        using var commands = device.CreateCommandList( allocator );
+        using var root = device.CreateGraphicsConstantsRootSignature( BattleDraw.ConstantCount );
+        using var glows = BattleDraw.CreateGlows( device, root, compiler );
+        using var effects = device.CreateBuffer( 2 * BattleDraw.EffectStride, BufferMemory.Upload );
+        using var target = CreateTarget( device, width, height );
+        using var heap = device.CreateRenderTargetHeap( 1 );
+        using var depth = device.CreateDepthTarget( width, height );
+        var view = device.CreateRenderTargetView( target, heap, 0 );
+        var description = target.Native.Interface.GetDesc( );
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
+        ulong bytes;
+        device.Native.Interface.GetCopyableFootprints( &description, 0, 1, 0, &footprint, null, null, &bytes );
+        using var readback = device.CreateBuffer( bytes, BufferMemory.Readback );
+
+        // The first slot stands in for the solid effects the glow draw must skip.
+        effects.Write<BattleEffect>( [BattleDraw.ReceiverSignal( new( 2.2f, -1.4f ), 65, 1 ),
+            BattleDraw.ScannerCone( new( -2, 0 ), new( 1.5f, 0 ), 0.8f, 0, 1 )] );
+        var matrix = Matrix4x4.CreateLookAt( new( 0, 4, 4 ), Vector3.Zero, Vector3.UnitY ) *
+            Matrix4x4.CreateOrthographic( 5.6f, 4.2f, 0.1f, 14 );
+        commands.SetViewport( width, height );
+        commands.Clear( view, 0.2f, 0.2f, 0.2f );
+        commands.SetRenderTarget( view, depth, clearDepth: true );
+        BattleDraw.Record( commands, glows, effects, 1, matrix, (int)width, (int)height, 2.1f, effects: true, first: 1 );
+        commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
+        CopyPixels( commands, target, readback, footprint );
+        commands.Close( );
+        queue.Wait( queue.Submit( commands ) );
+
+        var pixels = new byte[checked((int)bytes)];
+        readback.Read<byte>( pixels );
+        int lit = 0, darkened = 0;
+        for ( uint y = 0; y < height; ++y ) {
+            for ( uint x = 0; x < width; ++x ) {
+                int offset = checked((int)(footprint.Offset + y * footprint.Footprint.RowPitch + x * 4));
+                byte r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
+                if ( b > 51 + 25 && b > r ) ++lit;
+                if ( r < 50 || g < 50 || b < 50 ) ++darkened;
+            }
+        }
+        // The cone's axis at (0.5, 0) is lit; the corner and the skipped first slot's place at (2.2, -1.4) are not.
+        ulong start = footprint.Offset, pitch = footprint.Footprint.RowPitch;
+        int Blue( uint x, uint y ) => pixels[checked((int)(start + y * pitch + x * 4 + 2))];
+        int axis = Blue( 94, 60 ), corner = Blue( 4, 4 ), skipped = Blue( 143, 32 );
+        if ( lit < 150 || darkened != 0 || axis < 51 + 40 || Math.Abs( corner - 51 ) > 2 || Math.Abs( skipped - 51 ) > 2 )
+            throw new InvalidOperationException( $"Scanner cone rendering is wrong: {lit} lit and {darkened} darkened pixels, blue {axis} on the axis, {corner} in the corner and {skipped} where the skipped slot sits." );
+        Console.WriteLine( $"PASS: scanner cone added light to {lit} pixels and darkened none." );
     }
 
     private static GpuResource CreateTarget( GraphicsDevice device, uint width = Width, uint height = Height ) {

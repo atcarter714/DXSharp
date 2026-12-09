@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "about": "How campaign hulls turn. A hull's turn value in hulls.json scales the spin rate and spin acceleration below, and Attitude Jets research adds a quarter. Ships spin up, coast at the rate and spin down to stop on the new heading, so turns ease in and out. Skirmish boards keep their arcade steering.",
+  "attitude": [
+    { "id": "spin-rate", "degreesPerSecond": 160, "note": "Top spin rate for a hull with turn 1, the same as the old fixed turn rate. A corvette at turn 0.65 turns at 104 degrees a second." },
+    { "id": "spin-acceleration", "degreesPerSecondSquared": 240, "note": "How fast a hull with turn 1 spins up and down. A corvette takes about one and a half seconds for a quarter turn from rest, and two and a half for a half turn." },
+    { "id": "face-burn-start", "share": 0.1, "note": "A ship starts swinging its nose toward a burn above this share of full thrust, and keeps its resting heading below it." },
+    { "id": "face-burn-full", "share": 0.3, "note": "Above this share of full thrust a ship faces the burn fully. Between the two it aims part way, so the target heading never flips." },
+    { "id": "formation-spin", "factor": 0.5, "note": "How fast a squad's formation swings round, as a share of its hulls' spin rate and acceleration, so slots move slower than the ships that fill them." }
+  ]
+}

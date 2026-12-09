@@ -13,11 +13,10 @@ internal sealed partial class FleetSimulation {
     }
 
     internal const int FrontierRepairCapacity = FrontierCapacity;
-    private readonly ShipDesign[] _refitDesigns;
     internal int CompletedServices { get; private set; }
 
     internal bool RepairingAtYard( int ship ) => Alive( ship ) &&
-        _shipOrders[ship] is { Service: ServiceOrder.Repair, Transfer.End: 0 };
+        _ships.Orders[ship] is { Service: ServiceOrder.Repair, Transfer.End: 0 };
 
     internal ServiceOrder Service( FleetSelection unit ) => EffectiveOrder( unit ).Service;
 
@@ -42,15 +41,15 @@ internal sealed partial class FleetSimulation {
     internal bool NeedsRepair( int ship ) {
         var design = Loadout( ship );
         var role = Role( SquadronOf( ship ) );
-        return _hull[ship] < MaxHull( role ) || IsWarship( role ) && _armor[ship] < design.Armor;
+        return _ships.Hull[ship] < MaxHull( role ) || IsWarship( role ) && _ships.Armor[ship] < design.Armor;
     }
 
-    private int FindServiceYard( FleetSelection unit, Vector2 from ) {
+    private int FindServiceYard( FleetSelection unit, WorldPoint from ) {
         int result = -1;
         float distance = float.PositiveInfinity;
-        for ( int body = 1; body < _bodies.Length; ++body ) {
-            if ( YardAt( body ) != 0 || !CanReach( unit, body ) ) continue;
-            float candidate = Vector2.DistanceSquared( from, YardAtPosition( body ) );
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+            if ( YardAt( body ) != 0 || SiteIntegrity( body, PlanetFacility.Yard ) < 50 || !CanReach( unit, body ) ) continue;
+            float candidate = WorldPoint.DistanceSquared( from, YardAtPosition( body ) );
             if ( candidate >= distance ) continue;
             result = body;
             distance = candidate;
@@ -66,7 +65,7 @@ internal sealed partial class FleetSimulation {
         if ( service == ServiceOrder.Refit && (!IsWarship( Role( squad ) ) || _squads[squad].Count != 1 || !blueprint.Valid || blueprint == Loadout( ship )) )
             return false;
         var unit = new FleetSelection( squad, ship );
-        int yard = FindServiceYard( unit, _positions[ship] );
+        int yard = FindServiceYard( unit, _ships.Positions[ship] );
         if ( service == ServiceOrder.Retreat ) {
             if ( yard < 0 && !Established ) return false;
             int host = yard < 0 ? Homeworld : yard;
@@ -80,11 +79,11 @@ internal sealed partial class FleetSimulation {
             return true;
         }
         if ( yard < 0 ) return false;
-        var orbit = Construction( yard, PlanetFacility.Yard ).Orbit;
+        var orbit = FacilityOrbit( yard, PlanetFacility.Yard );
         var order = PlotTransfer( unit, yard, false, fixedBerth: new( orbit.X, orbit.Y + 0.14f ) );
         order.Service = service;
         order.ServiceTicks = 0;
-        if ( service == ServiceOrder.Refit ) _refitDesigns[ship] = blueprint;
+        if ( service == ServiceOrder.Refit ) _ships.RefitDesigns[ship] = blueprint;
         SetOrder( unit, order );
         return true;
     }
@@ -93,29 +92,29 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier ) return;
         for ( int ship = 0; ship < Count; ++ship ) {
             if ( !Alive( ship ) ) continue;
-            ref var order = ref _shipOrders[ship];
+            ref var order = ref _ships.Orders[ship];
             if ( order.Service == ServiceOrder.None || order.Transfer.End != 0 ) continue;
             if ( order.Service == ServiceOrder.Retreat ) { order.Service = ServiceOrder.None; continue; }
-            if ( Tick - _lastHit[ship] < 60 || YardAt( order.Body - 1 ) != 0 ) continue;
+            if ( Tick - _ships.LastHit[ship] < 60 || YardAt( order.Body - 1 ) != 0 || SiteIntegrity( order.Body - 1, PlanetFacility.Yard ) < 50 ) continue;
             int period = order.Service == ServiceOrder.Refit ? 180 : 60;
             if ( order.ServiceTicks < period ) ++order.ServiceTicks;
             if ( order.ServiceTicks < period ) continue;
             if ( order.Service == ServiceOrder.Refit ) {
-                var design = _refitDesigns[ship];
+                var design = _ships.RefitDesigns[ship];
                 var cost = new ResourceCost( 10 + design.ExtraOre, 4 + design.ExtraEnergy );
                 if ( !CanAfford( cost ) ) continue;
                 Spend( cost );
                 ref var squad = ref _squads[SquadronOf( ship )];
-                if ( design.Plating != squad.Design.Plating ) _armor[ship] = (byte)design.Armor;
+                if ( design.Plating != squad.Design.Plating ) _ships.Armor[ship] = (byte)design.Armor;
                 squad.Design = design;
-                _shield[ship] = (byte)Math.Min( _shield[ship], design.Shield );
+                _ships.Shield[ship] = (byte)Math.Min( _ships.Shield[ship], design.Shield );
             } else {
                 if ( Energy == 0 ) continue;
                 --Energy;
                 var design = Loadout( ship );
-                _hull[ship] = (byte)Math.Min( MaxHull( Role( SquadronOf( ship ) ) ), _hull[ship] + 12 );
+                _ships.Hull[ship] = (byte)Math.Min( MaxHull( Role( SquadronOf( ship ) ) ), _ships.Hull[ship] + 12 );
                 if ( IsWarship( Role( SquadronOf( ship ) ) ) )
-                    _armor[ship] = (byte)Math.Min( design.Armor, _armor[ship] + 8 );
+                    _ships.Armor[ship] = (byte)Math.Min( design.Armor, _ships.Armor[ship] + 8 );
                 order.ServiceTicks = 0;
                 if ( NeedsRepair( ship ) ) continue;
             }

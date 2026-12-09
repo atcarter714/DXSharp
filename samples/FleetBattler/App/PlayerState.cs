@@ -1,0 +1,512 @@
+using System.Numerics;
+
+namespace FleetBattler;
+
+// One player's view of a campaign: the system they are looking at, what they have selected, which panels are open, the
+// briefings waiting on them, recent notices and the game clock. Its methods turn player commands into simulation orders
+// and the simulation's reports into notices and sound cues.
+//
+// It knows nothing of windows, input devices or the GPU. Menus, input and drawing read and call it, and tests drive it
+// directly. Fields hold plain panel state that input and qualification set directly; properties change only through
+// the methods here.
+internal sealed class PlayerState {
+    private readonly IAudioCues _cues;
+
+    internal FleetSimulation Home { get; private set; }
+    internal FleetCampaign Campaign { get; private set; }
+    // The system on screen.
+    internal FleetSimulation Fleet { get; private set; }
+    internal readonly CommandSelection?[] Selections = new CommandSelection?[CelestialSystem.Systems.Length];
+    internal CommandSelection Selection { get; private set; }
+    internal readonly FleetClock Clock = new( );
+    internal readonly SystemAlerts Alerts;
+    internal bool Paused;
+    internal float Speed;
+
+    internal readonly MinorNotice[] Notices = new MinorNotice[4];
+    internal readonly Queue<(Briefing Text, Action? Accept, Action? Dismiss)> Briefings = new( );
+    internal List<StoryEvent> PendingStories { get; private set; }
+    internal string FactionName { get; set; }
+
+    // System view panels.
+    internal int Planet;
+    internal readonly HudPanels Panels = new( );
+    internal bool OreShort;
+    internal ShipDesigner Designer { get; private set; } = new( );
+    internal ResearchDesk ResearchDesk { get; private set; } = new( );
+
+    // Galaxy chart.
+    internal bool Galaxy, GalaxyRoster;
+    internal int RosterPage, RouteTarget = FleetSimulation.Proxima;
+    internal string? RouteNotice;
+    internal GalaxyView GalaxyView = GalaxyView.Overview;
+    internal readonly int[] GalaxyHulls = new int[CelestialSystem.Systems.Length];
+
+    // Raised after Enter switches systems, so the presentation can reset its camera and gestures.
+    internal event Action? SystemEntered;
+    // Raised after ToggleGalaxy, so input can drop a drag that started in the other view.
+    internal event Action? GalaxyToggled;
+
+    // The scenario being played, or null for a skirmish.
+    internal FleetScenario? Scenario { get; private set; }
+
+    internal PlayerState( FleetSimulation home, FleetCampaign campaign, FleetScenario? scenario, IAudioCues cues, bool galaxy ) {
+        Scenario = scenario;
+        _cues = cues;
+        Home = Fleet = home;
+        Campaign = campaign;
+        Selection = Selections[0] = new CommandSelection( home.Capacity );
+        Selection.Squadron( home, home.FirstPlayerSquad( ), SelectionMode.Replace );
+        Planet = home.Frontier ? FleetSimulation.Homeworld : -1;
+        Speed = home.Frontier ? FleetClock.DefaultSpeed : 1;
+        Galaxy = galaxy;
+        PendingStories = scenario?.Events.ToList( ) ?? [];
+        FactionName = home.PlayerFaction.Name;
+        Alerts = new SystemAlerts( this, cues );
+    }
+
+    internal Briefing? CurrentBriefing( ) => Briefings.TryPeek( out var next ) ? next.Text : null;
+
+    // Starts a new campaign from the title menu.
+    internal void Restart( FleetSimulation home, FleetCampaign campaign, FleetScenario? scenario ) {
+        Scenario = scenario;
+        Home = home;
+        Campaign = campaign;
+        Array.Clear( Selections );
+        Array.Clear( Notices );
+        Briefings.Clear( );
+        PendingStories = scenario?.Events.ToList( ) ?? [];
+        Designer = new ShipDesigner( );
+        ResearchDesk = new ResearchDesk( );
+        Clock.Reset( );
+        Paused = false;
+        Speed = home.Frontier ? FleetClock.DefaultSpeed : 1;
+        GalaxyView = GalaxyView.Overview;
+        RouteTarget = FleetSimulation.Proxima;
+        RouteNotice = null;
+        RosterPage = Panels.YardPage = 0;
+        Enter( 0 );
+        Designer.Open( Fleet, HullBlueprint.Corvette );
+    }
+
+    internal void ToggleGalaxy( ) {
+        Designer.Release( default );
+        Galaxy = !Galaxy;
+        GalaxyRoster = Galaxy && Fleet.CyanCount > 0;
+        RouteNotice = null;
+        Panels.Menu = null;
+        GalaxyToggled?.Invoke( );
+    }
+
+    internal void ChangeSpeed( bool increase ) => Speed = FleetClock.Change( Speed, increase );
+
+    internal void QueueWing( ) {
+        if ( Fleet.QueueWing( ) ) {
+            OreShort = false;
+            Notify( $"CORVETTE WING QUEUED / {Fleet.QueuedWings} IN PRODUCTION" );
+            _cues.Cue( SoundCue.Order );
+            return;
+        }
+        OreShort = Fleet.Ore < Fleet.CurrentWingCost;
+        Notify( Fleet.Lost ? "CYAN FLEET LOST" : Fleet.YardRemaining < 0 ? "BUILD AN ORBITAL SHIPYARD FIRST"
+            : Fleet.YardRemaining > 0 ? "SHIPYARD UNDER CONSTRUCTION"
+            : Fleet.WingsBuilt + Fleet.QueuedWings >= FleetSimulation.WingGoal ? "WING PRODUCTION LIMIT REACHED"
+            : $"NEED {Fleet.CurrentWingCost} ORE TO QUEUE A WING" );
+    }
+
+    internal void UpdateGalaxyHulls( ) {
+        for ( int i = 0; i < GalaxyHulls.Length; ++i ) GalaxyHulls[i] = Campaign.HullsAt( i );
+    }
+
+    internal void QueueCampaignBriefings( ) {
+        for ( int i = 0; i < PendingStories.Count; ) {
+            var story = PendingStories[i];
+            var origin = Campaign.OccupiedSystem( story.SystemIndex );
+            if ( origin is null || !origin.MeetsTrigger( story ) ) { ++i; continue; }
+            PendingStories.RemoveAt( i );
+            Briefings.Enqueue( (story.Briefing, () => origin.ClaimDispatch( story.Accept ), () => origin.ClaimDispatch( story.Decline )) );
+        }
+        while ( Campaign.TryTakeEvent( out var entry ) ) {
+            var system = entry.System;
+            switch ( entry.Kind ) {
+                case CampaignEventKind.ResearchComplete:
+                    var tech = FleetSimulation.Tech( entry.Technology );
+                    Briefings.Enqueue( (new( "RESEARCH COMPLETED", tech.Name, tech.Description, tech.Artwork,
+                        "OPEN RESEARCH", "DISMISS", tech.Benefit ), () => {
+                        if ( Fleet != system ) Enter( system.SystemIndex );
+                        Galaxy = false;
+                        Panels.ResearchBranch = ResearchCatalog.Current.PageOf( entry.Technology );
+                        ResearchDesk.Select( entry.Technology );
+                        Panels.YardInspector = -1;
+                        Panels.CommandTab = CommandTab.Research;
+                    }, null) );
+                    _cues.Cue( SoundCue.Launch );
+                    break;
+                case CampaignEventKind.EconomicCharter:
+                    Briefings.Enqueue( (new( "THE FRONTIER CHARTER", $"{system.PlayerFaction.Name} / FIRST SURVEY",
+                        "The first confirmed deposit has unlocked public investment. Set a permanent priority for Sol: extraction grants for new operations or long-term power contracts.",
+                        ContentArt.Mine, "FUND EXTRACTION", "FUND POWER",
+                        "+1 ORE PER ACTIVE EXTRACTION SITE EACH CYCLE", "+1 ENERGY EACH CYCLE IN SOL",
+                        EscapeDismisses: false ), () => {
+                            if ( system.AdoptCharter( EconomicCharter.Extraction ) ) Notify( "SOL ADOPTED THE EXTRACTION CHARTER" );
+                        }, () => {
+                            if ( system.AdoptCharter( EconomicCharter.Power ) ) Notify( "SOL ADOPTED THE POWER CHARTER" );
+                        }) );
+                    break;
+                case CampaignEventKind.Distress:
+                    Briefings.Enqueue( (new( "THE FIRST PIRATES", $"{system.PlayerFaction.Name} / EXTRACTION DISPATCH",
+                        "Unregistered hulls are following our outbound ore shipments. Their transponders went dark as the first convoy left. " +
+                        "The Ceres Combine offers a patrol to hold them off while our own escorts get ready.",
+                        ContentArt.Corvette, "FUND CERES PATROL", "PREPARE OUR OWN FLEET",
+                        "15 ENERGY / +60 SECONDS AT 1X / ONE FEWER RAIDER", "KEEP OUR ENERGY / PREPARE FOR THE FULL RAID",
+                        EscapeDismisses: false ), () => Notify( system.FundPatrol( )
+                            ? "CERES PATROL FUNDED / RAID DELAYED" : "PATROL UNAVAILABLE / PREPARE YOUR FLEET" ), null) );
+                    break;
+                case CampaignEventKind.TravelArrival:
+                    Notify( $"FLEET ARRIVED / {system.SystemName}" );
+                    break;
+                case CampaignEventKind.Arrival:
+                    Briefings.Enqueue( (new( "EXPEDITION ARRIVED", "PROXIMA / FLIGHT OPERATIONS",
+                        "The first crossing is complete. Other star routes are open. Survey Receiver World and send a constructor to establish an orbital lab and restore the transmitter.",
+                        ContentArt.Receiver, "FOCUS ARRIVAL", "KEEP CURRENT VIEW" ), () => Enter( system.SystemIndex ), null) );
+                    _cues.Cue( SoundCue.Launch );
+                    break;
+                case CampaignEventKind.ReceiverDecision:
+                    bool canClaim = system.CanClaimReceiver;
+                    Briefings.Enqueue( (new( "WHO CONTROLS THE RECEIVER?", "PROXIMA / SURVEY CONSORTIUM",
+                        "The receiver is answering. The Consortium wants an open channel so independent crews can study the precursor data. " +
+                        (canClaim ? "Rival Command is approaching and will challenge a sole claim." : "A sole claim requires an expedition escort."),
+                        ContentArt.Receiver, "SHARE WITH CONSORTIUM", canClaim ? "CLAIM FOR SOL" : "SHARE AND CLOSE",
+                        "OPEN ACCESS / +30 SCIENCE", canClaim ? "RIVAL COMMAND WILL INTERCEPT" : "OPEN ACCESS / +30 SCIENCE",
+                        EscapeDismisses: false ), () => system.CommissionReceiver( ReceiverCharter.Shared ),
+                        () => system.CommissionReceiver( canClaim ? ReceiverCharter.Independent : ReceiverCharter.Shared )) );
+                    break;
+                case CampaignEventKind.CrossingComplete:
+                    Briefings.Enqueue( (new( "THE FIRST CROSSING COMPLETE", "PROXIMA / EXPEDITION DISPATCH",
+                        system.Charter == ReceiverCharter.Shared
+                            ? "The Proxima receiver is transmitting. Sol and the Consortium share the link. Independent crews can now read the precursor record."
+                            : "The Proxima receiver is transmitting. With Rival Command driven off, Sol holds the first working interstellar link.",
+                        ContentArt.Receiver, "CONTINUE CAMPAIGN", "CLOSE" ), null, null) );
+                    break;
+            }
+        }
+    }
+
+    internal GalaxyRoute RouteView( ) {
+        int source = Fleet.SystemIndex;
+        if ( source == 0 && RouteTarget == FleetSimulation.Proxima && Campaign.InTransit is { } expedition ) {
+            float progress = (float)(Home.Tick - Campaign.FirstDepartureTick) / (expedition.ArrivalTick - Campaign.FirstDepartureTick);
+            return new( 0, RouteTarget, $"FIRST CROSSING / {expedition.Hulls.Length} HULLS IN TRANSIT",
+                null, 0, InTransit: true, Progress: progress );
+        }
+        foreach ( var flight in Campaign.Transfers ) {
+            if ( flight.Source != source || flight.Destination != RouteTarget || Selection.Count != 0 ) continue;
+            int remaining = Math.Max( 0, flight.Arrival - Home.Tick );
+            return new( source, RouteTarget, $"IN TRANSIT / {flight.Hulls.Length} HULLS / {Math.Ceiling( remaining * FleetSimulation.StepSeconds / Speed )} SEC",
+                null, 0, InTransit: true, Progress: (float)(Home.Tick - flight.Departure) / (flight.Arrival - flight.Departure) );
+        }
+        var block = Campaign.TravelBlock( Fleet, RouteTarget, Selection.Ships, survey: false );
+        bool firstCrossing = Fleet.FrontierProgression && !Campaign.Arrived && source == 0 && RouteTarget == FleetSimulation.Proxima;
+        bool automaticCrew = firstCrossing && block is not null && SuggestedCrewBlock() is null;
+        if ( automaticCrew ) block = null;
+        bool canSurvey = block is null && Campaign.TravelBlock( Fleet, RouteTarget, Selection.Ships, survey: true ) is null;
+        string status = RouteNotice ?? (Campaign.Arrived ? "SELECT A FLEET / RIGHT CLICK A DESTINATION TO MOVE"
+            : Fleet.FrontierProgression ? "FIRST CROSSING / EQUIP A SCOUT AND CONSTRUCTOR FOR PROXIMA"
+            : "FIRST CROSSING / SEND ONE IDLE SCOUT FROM SOL TO PROXIMA");
+        string? quote = source == RouteTarget ? null : $"TRANSIT / {new GameSpan( Campaign.FlightTicks( source, RouteTarget ), Speed, Campaign.Calendar )}";
+        var cost = Fleet.ExpeditionCost;
+        var (scout, builder) = firstCrossing ? Fleet.ReadyExpeditionCrew() : (-1, -1);
+        string? readiness = firstCrossing ? $"CREW {(scout >= 0 ? 1 : 0) + (builder >= 0 ? 1 : 0)}/2 / {Fleet.Ore}/{cost.Ore} ORE / {Fleet.Energy}/{cost.Energy} EN" : null;
+        return new( source, RouteTarget, status, block, automaticCrew ? 2 : Selection.Count, CanSurvey: canSurvey, Quote: quote,
+            RallyCrew: firstCrossing, FusionResearch: firstCrossing && !Fleet.FusionUpgrade, Readiness: readiness );
+    }
+
+    private string? SuggestedCrewBlock() {
+        var (scout, builder) = Fleet.ReadyExpeditionCrew();
+        if ( scout < 0 || builder < 0 ) return "RALLY A SCOUT AND CONSTRUCTOR TO EARTH";
+        Span<bool> crew = stackalloc bool[Fleet.Count];
+        crew.Clear();
+        crew[scout] = crew[builder] = true;
+        return Fleet.LaunchBlock( crew );
+    }
+
+    internal void GalaxyCommand( Vector2 pointer, int width, int height, bool rightClick, int clicks, SelectionMode modifiers ) {
+        Selection.Prune( Fleet );
+        UpdateGalaxyHulls( );
+        var hit = FleetHud.HitGalaxy( pointer, width, height, Fleet.Frontier, GalaxyHulls, RouteView( ),
+            GalaxyRoster ? Fleet : null, RosterPage, GalaxyView );
+        if ( rightClick && hit.Action != GalaxyAction.Star ) return;
+        switch ( hit.Action ) {
+            case GalaxyAction.Return: ToggleGalaxy( ); break;
+            case GalaxyAction.Pause: Paused = !Paused; break;
+            case GalaxyAction.Slower: ChangeSpeed( increase: false ); break;
+            case GalaxyAction.Faster: ChangeSpeed( increase: true ); break;
+            case GalaxyAction.Star:
+                if ( !rightClick && clicks >= 2 || !Fleet.Frontier ) { Enter( hit.System ); break; }
+                RouteTarget = hit.System;
+                RouteNotice = null;
+                if ( rightClick && Selection.Count > 0 ) IssueTravel( survey: false );
+                break;
+            case GalaxyAction.Fleet:
+                if ( clicks >= 2 ) { Enter( hit.System ); break; }
+                if ( Fleet.SystemIndex != hit.System ) Enter( hit.System );
+                Galaxy = GalaxyRoster = true;
+                RosterPage = 0;
+                RouteNotice = "SELECT A FLEET ROW / SHIFT ADD / CTRL TOGGLE";
+                break;
+            case GalaxyAction.RosterRow:
+                Selection.Squadron( Fleet, hit.System, modifiers );
+                RouteNotice = null;
+                break;
+            case GalaxyAction.RosterClose: GalaxyRoster = false; break;
+            case GalaxyAction.RosterPrevious: --RosterPage; break;
+            case GalaxyAction.RosterNext: ++RosterPage; break;
+            case GalaxyAction.FindScout:
+                if ( Fleet.FrontierProgression && !Campaign.Arrived && Fleet.SystemIndex == 0 ) {
+                    RouteNotice = Fleet.SelectExpedition( Selection ) > 0 ? "EXPEDITION CREW SELECTED" :
+                        Fleet.RallyExpedition() ? "CREW ORDERED TO EARTH ORBIT / TRY AGAIN AFTER ARRIVAL" :
+                        "NEEDS AN IDLE SCOUT AND CONSTRUCTOR IN EARTH ORBIT";
+                    break;
+                }
+                int scout = -1;
+                for ( int i = 0; i < Fleet.Count; ++i )
+                    if ( Fleet.TravelReady( i ) && Fleet.Role( Fleet.SquadronOf( i ) ) == HullRole.Scout ) { scout = i; break; }
+                if ( scout >= 0 ) Selection.Click( Fleet, scout, false, SelectionMode.Replace );
+                RouteNotice = scout < 0 ? "NO IDLE SCOUT IN THIS SYSTEM / FINISH OR CANCEL ITS ORDER" : "SCOUT SELECTED / CHOOSE MOVE OR SURVEY";
+                break;
+            case GalaxyAction.View: Enter( RouteTarget ); break;
+            case GalaxyAction.FusionResearch:
+                Galaxy = false;
+                SelectTab( CommandTab.Research );
+                Panels.ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
+                ResearchDesk.Select( ResearchTopic.Fusion );
+                break;
+            case GalaxyAction.Move: IssueTravel( survey: false ); break;
+            case GalaxyAction.Survey: IssueTravel( survey: true ); break;
+        }
+    }
+
+    private void IssueTravel( bool survey ) {
+        RouteNotice = Campaign.TravelBlock( Fleet, RouteTarget, Selection.Ships, survey );
+        if ( RouteNotice is not null && !survey && Fleet.FrontierProgression && Fleet.Solar && !Campaign.Arrived &&
+             RouteTarget == FleetSimulation.Proxima && SuggestedCrewBlock() is null ) {
+            Fleet.SelectExpedition( Selection );
+            RouteNotice = null;
+        }
+        if ( RouteNotice is not null || !Campaign.Travel( Fleet, RouteTarget, Selection.Ships, survey ) ) return;
+        Selection.Prune( Fleet );
+        _cues.Cue( SoundCue.Launch );
+    }
+
+    internal void Enter( int index ) {
+        Fleet = Campaign.System( index );
+        if ( Selections[index] is not { } activeSelection ) {
+            Selections[index] = activeSelection = new CommandSelection( Fleet.Capacity );
+            activeSelection.Squadron( Fleet, Fleet.FirstPlayerSquad( ), SelectionMode.Replace );
+        }
+        Selection = activeSelection;
+        Selection.Prune( Fleet );
+        GalaxyRoster = false;
+        Planet = Fleet.Established ? FleetSimulation.Homeworld : -1;
+        Alerts.Reset( Fleet );
+        Panels.Reset( Math.Max( 0, Alerts.DispatchesSeen - 1 ) );
+        OreShort = Galaxy = false;
+        if ( !Home.Frontier ) Clock.Reset( );
+        SystemEntered?.Invoke( );
+    }
+
+    internal void ResolveBriefing( bool accept ) {
+        if ( !Briefings.TryDequeue( out var next ) ) return;
+        (accept ? next.Accept : next.Dismiss)?.Invoke( );
+    }
+
+    internal bool HasArmedSelection( ) {
+        for ( int i = 0; i < Fleet.Count; ++i )
+            if ( Selection.Ships[i] && Fleet.Alive( i ) && FleetSimulation.IsWarship( Fleet.Role( Fleet.SquadronOf( i ) ) ) ) return true;
+        return false;
+    }
+
+    internal void Command( CommandAction action ) {
+        switch ( action ) {
+            case CommandAction.Toggle:
+                SelectTab( Panels.CommandTab == CommandTab.Hidden ? CommandTab.Economy : Panels.CommandTab );
+                break;
+            case CommandAction.Economy: SelectTab( CommandTab.Economy ); break;
+            case CommandAction.Fleet: SelectTab( CommandTab.Fleet ); break;
+            case CommandAction.Orders: SelectTab( CommandTab.Orders ); break;
+            case CommandAction.Events: SelectTab( CommandTab.Events ); break;
+            case CommandAction.Research: SelectTab( CommandTab.Research ); break;
+            case CommandAction.CancelResearch: CancelOrder( Fleet.CancelResearch( ) ); break;
+            case CommandAction.Earlier: Panels.Dispatch = Math.Max( 0, Panels.Dispatch - 1 ); break;
+            case CommandAction.Later: Panels.Dispatch = Math.Clamp( Panels.Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
+        }
+    }
+
+    internal void SelectTab( CommandTab tab ) {
+        Panels.YardInspector = -1;
+        Panels.CommandTab = Panels.CommandTab == tab ? CommandTab.Hidden : tab;
+        if ( Panels.CommandTab == CommandTab.Fleet ) Designer.Open( Fleet, Designer.Hull );
+    }
+
+    internal void OpenYard( int body ) {
+        if ( !Fleet.CanOpenYard( body ) ) return;
+        Panels.YardInspector = Planet = body;
+        Panels.YardPage = 0;
+        Panels.BuildCatalog = false;
+        Panels.CommandTab = CommandTab.Hidden;
+    }
+
+    internal void CycleStance( ) {
+        if ( Selection.Count == 0 ) return;
+        var next = Fleet.SelectionStance( Selection.Ships ) switch {
+            FleetStance.Normal => FleetStance.Aggressive, FleetStance.Aggressive => FleetStance.Passive, _ => FleetStance.Normal
+        };
+        Fleet.SetStance( Selection.Ships, next );
+        Notify( $"STANCE / {next.ToString().ToUpperInvariant()}" );
+    }
+
+    internal void Service( ServiceOrder order ) {
+        int sent = 0;
+        for ( int ship = 0; ship < Fleet.Count; ++ship )
+            if ( Selection.Ships[ship] && Fleet.OrderService( ship, order ) ) ++sent;
+        if ( sent == 0 ) {
+            Notify( Fleet.YardCount == 0 && order != ServiceOrder.Retreat ? "SERVICE REQUIRES AN ORBITAL SHIPYARD"
+                : order == ServiceOrder.Refit && !Fleet.Design.Valid ? "BLUEPRINT EXCEEDS REACTOR POWER" : "NO ELIGIBLE SHIPS SELECTED" );
+            return;
+        }
+        Notify( $"{sent} SHIP(S) / {order.ToString().ToUpperInvariant()} ORDERED" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void Settle( int body ) {
+        var unit = Fleet.FindColonyShip( body, Selection.Ships );
+        if ( Fleet.ColonyBlock( body, unit ) is { } reason ) { Notify( reason ); return; }
+        if ( unit is { } selected && Fleet.BeginColony( body, selected ) ) {
+            Notify( $"COLONY SHIP DISPATCHED / {Fleet.BodyName( body )}" );
+            _cues.Cue( SoundCue.Order );
+        }
+    }
+
+    internal void OrganizeFleets( bool split ) {
+        bool changed = split ? Fleet.SplitFleets( Selection.Ships ) : Fleet.MergeFleets( Selection.Ships );
+        Notify( split ? changed ? "FLEET SPLIT INTO INDEPENDENT UNITS" : "SELECT SHIPS IN A MERGED FLEET"
+            : changed ? "COMBAT GROUPS MERGED" : "SELECT TWO OR MORE COMBAT GROUPS" );
+        if ( changed ) _cues.Cue( SoundCue.Order );
+    }
+
+    internal void BuildProject( int body, PlanetFacility facility ) {
+        var builder = Selection.SurveyUnit( Fleet );
+        if ( Fleet.ConstructionBlock( body, facility, builder ) is { } reason ) { Notify( reason ); return; }
+        if ( Fleet.BuildFacility( body, facility, builder ) ) {
+            Panels.BuildCatalog = false;
+            string crew = FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface ? "LOCAL CREW WORKING"
+                : $"{UnitName( builder!.Value )} DISPATCHED";
+            Notify( $"{crew} / {FleetHud.SiteName( facility )}" );
+            _cues.Cue( SoundCue.Order );
+        }
+    }
+    internal void CancelOrder( bool canceled ) {
+        if ( !canceled ) return;
+        Notify( "ORDER CANCELED / COST RETURNED" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void Notify( string text ) {
+        if ( string.Equals( Notices[0].Text, text, StringComparison.Ordinal ) ) return;
+        Notices.AsSpan( 0, Notices.Length - 1 ).CopyTo( Notices.AsSpan( 1 ) );
+        Notices[0] = new( text, Environment.TickCount64 );
+    }
+
+    internal string UnitName( FleetSelection unit ) => unit.IsShip ? Fleet.ShipName( unit.Ship ) ?? FleetSimulation.RoleName( Fleet.Role( unit.Squad ) )
+        : Fleet.FleetName( unit.Squad ) ?? Fleet.FirstShipName( unit.Squad ) ?? FleetSimulation.RoleName( Fleet.Role( unit.Squad ) );
+    internal string SelectionName( ) => Selection.SurveyUnit( Fleet ) is { } unit ? UnitName( unit ) : $"{Selection.Count} SHIPS";
+
+    internal void PlanetOrder( PlanetAction action, int body ) {
+        if ( action is PlanetAction.Inspect or PlanetAction.Construction ) {
+            Planet = body;
+            Panels.YardInspector = -1;
+            Panels.BuildCatalog = action == PlanetAction.Construction;
+            Panels.CatalogLayer = SiteLayer.Orbit;
+            return;
+        }
+        if ( action == PlanetAction.Close ) { Planet = -1; Panels.YardInspector = -1; Panels.BuildCatalog = false; return; }
+        if ( Fleet.Frontier && action is PlanetAction.Research or PlanetAction.Industry or PlanetAction.Drive ) {
+            SelectTab( CommandTab.Research );
+            return;
+        }
+        if ( Fleet.Frontier && action is PlanetAction.Yard or PlanetAction.Mine or PlanetAction.Lab or PlanetAction.Depot ) {
+            BuildProject( body, action switch {
+                PlanetAction.Yard => PlanetFacility.Yard,
+                PlanetAction.Mine => body > 0 && Fleet.Colony( body ).Population > 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer,
+                PlanetAction.Lab => PlanetFacility.Lab, _ => PlanetFacility.Depot
+            } );
+            return;
+        }
+        if ( action == PlanetAction.Flyby ) {
+            if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS FOR A FLYBY" ); return; }
+            if ( !Selection.Issue( Fleet, default, flyby: body ) ) { Notify( "NO FLYBY SOLUTION WITH CURRENT DRIVE" ); return; }
+            Notify( $"VIA {Fleet.BodyName( body )} TO {Fleet.BodyName( Fleet.FlybyDestination( body ) )}" );
+            _cues.Cue( SoundCue.Order );
+            return;
+        }
+        if ( action == PlanetAction.Orbit ) {
+            if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS TO ORBIT" ); return; }
+            if ( !Selection.Issue( Fleet, default, orbit: body ) ) { Notify( "OUTER BELT REQUIRES LONG BURN DRIVE" ); return; }
+            Notify( $"{SelectionName( )} TRANSFER TO {Fleet.BodyName( body )}" );
+            _cues.Cue( SoundCue.Order );
+            return;
+        }
+        if ( action == PlanetAction.Research ) {
+            Notify( Fleet.ResearchWeapons( ) ? "WEAPONS UPGRADE ACTIVE" : "WEAPONS RESEARCH NEEDS 30 SCIENCE" );
+            return;
+        }
+        if ( action == PlanetAction.Industry ) {
+            if ( Fleet.IndustryUpgrade ) { Notify( "INDUSTRY UPGRADE ACTIVE" ); return; }
+            if ( !Fleet.ResearchIndustry( ) ) { Notify( "INDUSTRY RESEARCH NEEDS 24 SCIENCE" ); return; }
+            Notify( "INDUSTRY UPGRADED / NEW WINGS 42 ORE" );
+            _cues.Cue( SoundCue.Launch );
+            return;
+        }
+        if ( body <= 0 ) { Notify( "SELECT A PLANET OR MOON" ); return; }
+        Planet = body;
+        var status = Fleet.Planet( body );
+        if ( action == PlanetAction.CancelSurvey ) {
+            if ( Fleet.CancelSurvey( body ) ) {
+                Notify( "SURVEY CANCELED / ORBIT RETAINED" );
+                _cues.Cue( SoundCue.Order );
+            }
+            return;
+        }
+        if ( action == PlanetAction.Survey ) {
+            if ( status.Surveyed ) { Notify( "SURVEY ALREADY COMPLETE" ); return; }
+            if ( Fleet.RequiresDrive( body ) && !Fleet.DriveUpgrade ) { Notify( "OUTER BELT REQUIRES LONG BURN DRIVE" ); return; }
+            if ( status.SurveyUnit is { } assigned ) { Notify( $"{UnitName( assigned )} ALREADY ASSIGNED" ); return; }
+            if ( Selection.SurveyUnit( Fleet ) is not { } unit || !Fleet.BeginSurvey( unit, body ) ) {
+                Notify( Fleet.Frontier ? "SELECT YOUR SCIENCE SCOUT" : "SELECT ONE SHIP OR ONE SQUAD" );
+                return;
+            }
+            Notify( $"{UnitName( unit )} SURVEYING {Fleet.BodyName( body )}" );
+            _cues.Cue( SoundCue.SurveyAssign );
+            return;
+        }
+        if ( action == PlanetAction.Yard ) {
+            if ( Fleet.BuildYard( body ) ) {
+                Notify( "ORBITAL SHIPYARD UNDER CONSTRUCTION" );
+                _cues.Cue( SoundCue.Order );
+            } else Notify( (Fleet.Frontier ? Fleet.YardAt( body ) >= 0 : Fleet.YardBody >= 0) ? "SHIPYARD ALREADY ASSIGNED" : "SHIPYARD NEEDS A SURVEY AND 55 ORE" );
+            return;
+        }
+        var (facility, cost, name) = action switch {
+            PlanetAction.Mine => (PlanetFacility.Mine, FleetSimulation.MineCost, "MINE"),
+            PlanetAction.Depot => (PlanetFacility.Depot, FleetSimulation.DepotCost, "DEPOT"),
+            _ => (PlanetFacility.Lab, FleetSimulation.LabCost, "LAB")
+        };
+        var builder = Selection.SurveyUnit( Fleet );
+        bool started = Fleet.BuildFacility( body, facility, builder );
+        Notify( started ? facility == PlanetFacility.Mine && Fleet.Frontier ? "MINER DISPATCHED TO BUILD" : $"{name} CONSTRUCTION STARTED"
+            : !status.Surveyed ? "SURVEY THIS BODY BEFORE BUILDING"
+            : Fleet.Ore < cost ? $"NEED {cost - Fleet.Ore} ORE / COSTS {cost} ORE"
+            : facility == PlanetFacility.Mine && Fleet.Frontier ? "SELECT AN AVAILABLE MINER AT A DEPOSIT" : "CONSTRUCTION SLOT UNAVAILABLE" );
+        if ( started ) _cues.Cue( SoundCue.Launch );
+    }
+}

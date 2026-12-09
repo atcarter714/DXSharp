@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "about": "Orbital surveys on the frontier, one row per class of body. On the campaign calendar, 'orbits' is how many complete orbits a scan rate of 1 needs to map the body; a scout with a faster scanner divides it and always needs at least one. Sandbox scenarios keep their short timed scans. When a survey completes, one find is drawn by weight and its ore, energy and science are added to stores. Names are at most 24 characters. A content pack can replace a whole row by id.",
+  "surveys": [
+    {
+      "id": "Terrestrial", "orbits": 3,
+      "finds": [
+        { "name": "Exposed metal seam", "ore": 30, "weight": 3 },
+        { "name": "Lava tube network", "science": 20, "weight": 2 },
+        { "name": "Impact glass field", "science": 25, "weight": 2 },
+        { "name": "Quiet crust", "weight": 2 }
+      ]
+    },
+    {
+      "id": "SuperEarth", "orbits": 3,
+      "finds": [
+        { "name": "Rare earth basin", "ore": 40, "weight": 3 },
+        { "name": "Deep mantle plume", "science": 30, "weight": 2 },
+        { "name": "Thick haze", "weight": 2 }
+      ]
+    },
+    {
+      "id": "GasGiant", "orbits": 2,
+      "finds": [
+        { "name": "Helium-3 band", "energy": 40, "weight": 3 },
+        { "name": "Metallic hydrogen eddy", "science": 35, "weight": 2 },
+        { "name": "Superbolt storm", "science": 15, "energy": 15, "weight": 2 },
+        { "name": "Calm bands", "weight": 1 }
+      ]
+    },
+    {
+      "id": "IceGiant", "orbits": 2,
+      "finds": [
+        { "name": "Diamond rain signal", "science": 35, "weight": 2 },
+        { "name": "Deuterium-rich layer", "energy": 35, "weight": 3 },
+        { "name": "Dark ring arc", "ore": 20, "weight": 2 },
+        { "name": "Featureless haze", "weight": 1 }
+      ]
+    },
+    {
+      "id": "Moon", "orbits": 4,
+      "finds": [
+        { "name": "Subsurface ocean echo", "science": 30, "weight": 2 },
+        { "name": "Derelict probe", "ore": 10, "science": 20, "weight": 1 },
+        { "name": "Polar cold trap", "energy": 25, "weight": 3 },
+        { "name": "Old regolith", "weight": 2 }
+      ]
+    },
+    {
+      "id": "SmallBody", "orbits": 3,
+      "finds": [
+        { "name": "Platinum-group core", "ore": 45, "weight": 2 },
+        { "name": "Volatile pocket", "energy": 25, "weight": 3 },
+        { "name": "Organic tar", "science": 15, "weight": 2 },
+        { "name": "Rubble pile", "weight": 2 }
+      ]
+    }
+  ]
+}

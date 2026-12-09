@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "about": "Camera limits for the system view. Tilt is the camera's angle above the orbital plane: 90 looks straight down, 0 looks along the plane, and a negative tilt looks up at the plane from below, from the system's north, where the planets orbit counterclockwise. A content pack can override any row by id.",
+  "camera": [
+    { "id": "tilt-min", "degrees": -89, "note": "Lowest tilt. -89 looks almost straight up at the plane from below; a drag passes through edge-on, where planets line up along the plane, on the way there." },
+    { "id": "tilt-max", "degrees": 89, "note": "Highest tilt. 89 is almost straight down; exactly 90 leaves the camera's heading undefined." },
+    { "id": "tilt-default", "degrees": 61.2, "note": "Tilt on a new game and after Home." },
+    { "id": "tilt-speed", "degreesPerPixel": 0.2865, "note": "How far a Shift + middle-drag tilts the camera for each pixel the mouse moves." }
+  ]
+}

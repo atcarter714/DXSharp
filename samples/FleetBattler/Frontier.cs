@@ -11,11 +11,14 @@ internal sealed partial class FleetSimulation {
     // A one-survivor wing can retain three storage slots while consuming one naval slot.
     private const int FrontierCapacity = 320, MaxWorkers = 5;
     private readonly FrontierEvent[] _dispatches = new FrontierEvent[9];
-    private int _raidTick, _raidsLaunched, _deposits;
+    private int _raidTick, _raidsLaunched;
+    private ulong _deposits;
     private int _surveyedProspects;
     private bool _secured;
     private int _nextPatrol;
     internal const int RaidPreparation = 2400, PatrolInterval = 4200;
+    internal const int FirstRaidEarliest = 7_200;
+    internal int FirstRaidTick => FrontierProgression ? Pacing.Table.FirstRaidTicks : FirstRaidEarliest;
     internal string Objective => !Solar ? !ExpeditionArrived ? "NO SOL SENSOR COVERAGE" : ReceiverSecured ? "FIRST CROSSING COMPLETE"
         : ReceiverOnline ? "DEFEND THE PROXIMA RECEIVER" : "SURVEY RECEIVER WORLD / BUILD AN ORBITAL LAB"
         : RaidWarningTicks > 0 ? "PREPARE ESCORTS FOR THE INBOUND RAID"
@@ -44,7 +47,6 @@ internal sealed partial class FleetSimulation {
     }
     internal bool Frontier { get; }
     internal int DispatchCount { get; private set; }
-    internal int Deposits => _deposits;
     internal int ActiveRaids => _raidsLaunched;
     internal bool Recovering => Established && CyanCount == 0 && !Won;
     private int ActiveScouts( ) {
@@ -55,9 +57,9 @@ internal sealed partial class FleetSimulation {
     }
     internal ShipDesign Design { get; private set; } = new( WeaponKind.Pulse, false );
     internal HullRole Role( int squad ) => _squads[squad].Role;
-    internal ShipDesign Loadout( int ship ) => _squads[_squadOfShip[ship]].Design;
+    internal ShipDesign Loadout( int ship ) => _squads[_ships.SquadOf[ship]].Design;
     internal FrontierEvent Dispatch( int index ) => _dispatches[index];
-    internal bool HasDeposit( int body ) => Frontier && (_deposits & (1 << body)) != 0;
+    internal bool HasDeposit( int body ) => Frontier && (_deposits & (1ul << body)) != 0;
     internal int DepositYield( int body ) => HasDeposit( body ) ? ProspectYield( body ) : 0;
     private int ProspectYield( int body ) => body == CelestialSystem.OuterBelt ? 20 : (body + SystemIndex) % 2 == 0 ? 12 : 8;
 
@@ -65,12 +67,12 @@ internal sealed partial class FleetSimulation {
     internal void SetPlating( bool plating ) => Design = Design with { Plating = plating };
 
     private void OpenFrontier( ) {
-        _survey[Homeworld] = SurveyRequired;
+        _sites.Survey[Homeworld] = SurveyRequired;
         _population[Homeworld] = 8;
         _nextGrowth[Homeworld] = ColonyGrowthInterval;
         Ore = 50;
         Energy = 25;
-        Vector2 home = _bodies[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
+        WorldPoint home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
         Park( AddSquad( 1, 0, home, HullRole.Scout ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, 5 ), HullRole.Miner ), Homeworld );
         Park( AddSquad( 1, 0, home + new Vector2( -5, -5 ), HullRole.Miner ), Homeworld );
@@ -79,7 +81,7 @@ internal sealed partial class FleetSimulation {
 
     private void RevealProspect( int body ) {
         ++_surveyedProspects;
-        _deposits |= 1 << body;
+        _deposits |= 1ul << body;
         if ( _surveyedProspects == 1 ) {
             SendDispatch( FrontierEvent.Prospect );
             SendDispatch( FrontierEvent.MerchantOffer );
@@ -92,52 +94,74 @@ internal sealed partial class FleetSimulation {
             Ore = Math.Min( MineCost, Ore + 2 );
         AdvancePiracy( );
         if ( !_battle ) return;
-        if ( _raidsLaunched == 0 && _raidTick == 0 && HasOperatingMine( ) ) {
-            _raidTick = Tick + RaidPreparation;
+        bool raidReady = !FrontierProgression || Tick >= FirstRaidTick && _surveyedProspects >= 3;
+        if ( _raidsLaunched == 0 && _raidTick == 0 && raidReady && FirstMineBody( beyondHome: FrontierProgression ) != 0 ) {
+            _raidTick = Tick + (FrontierProgression ? RaidDelay() : RaidPreparation);
             SendDispatch( FrontierEvent.Distress );
         }
         if ( _raidsLaunched == 0 && _raidTick != 0 && Tick >= _raidTick ) LaunchRaid( PaidPatrol ? 1 : 2, FrontierEvent.Raid );
         if ( _raidsLaunched == 1 && AmberCount == 0 && CorvettesLaunched > 0 ) LaunchRaid( 3, FrontierEvent.Counterattack );
         if ( !_secured && _raidsLaunched == 2 && AmberCount == 0 ) {
             _secured = true;
-            _nextPatrol = Tick + PatrolInterval;
+            _nextPatrol = Tick + (FrontierProgression ? RaidDelay() : PatrolInterval);
             SendDispatch( FrontierEvent.Secured );
         }
-        if ( _secured && AmberCount == 0 && Tick >= _nextPatrol && HasOperatingMine( ) ) {
+        if ( _secured && AmberCount == 0 && Tick >= _nextPatrol && FirstMineBody( beyondHome: FrontierProgression ) != 0 ) {
             LaunchRaid( 2, FrontierEvent.Interdiction );
-            _nextPatrol = Tick + PatrolInterval;
+            _nextPatrol = Tick + (FrontierProgression ? RaidDelay() : PatrolInterval);
         }
         if ( AmberCount == 0 || Tick % 90 != 0 ) return;
 
+        // Military squads strike the player's most worn ship within 24 units, nearest first among equals, so their fire
+        // finishes ships instead of spreading damage. A badly damaged squad that is outmatched falls back to where it came in.
+        var picture = Tactics( );
         for ( int i = 0; i < SquadCount; ++i ) {
             if ( !IsHostile( (int)FactionId.Sol, _squads[i].Faction ) || ShipCount( i ) == 0 ) continue;
             if ( _squads[i].Faction == (int)FactionId.Raiders ) { PlotPirateRaid( i ); continue; }
+            if ( Outmatched( picture, i ) ) {
+                if ( _squads[i].Order.Enemy != 0 || WorldPoint.DistanceSquared( _squads[i].Order.Target, _squads[i].Home ) > 100 ) {
+                    Move( i, _squads[i].Home );
+                    ++Withdrawals;
+                }
+                continue;
+            }
             var destination = YardBody < 0 ? FirstMinePosition( ) : Shipyard;
-            int target = -1;
+            int target = -1, least = int.MaxValue;
             float distance = 24 * 24;
             for ( int ship = 0; ship < Count; ++ship ) {
                 if ( !Alive( ship ) || SideOf( ship ) != 0 ) continue;
-                float d = Vector2.DistanceSquared( _positions[ship], Center( i ) );
-                if ( d >= distance ) continue;
+                float d = WorldPoint.DistanceSquared( _ships.Positions[ship], Center( i ) );
+                if ( d >= 24 * 24 ) continue;
+                int left = _ships.Hull[ship] + _ships.Shield[ship] + _ships.Armor[ship];
+                if ( left > least || left == least && d >= distance ) continue;
+                least = left;
                 distance = d;
                 target = ship;
             }
-            if ( target >= 0 ) Attack( new( i ), target );
-            else if ( _squads[i].Order.Enemy != 0 || Vector2.DistanceSquared( _squads[i].Order.Target, destination ) > 100 ) Move( i, destination );
+            if ( target >= 0 ) { if ( _squads[i].Order.Enemy != target + 1 ) Attack( new( i ), target ); }
+            else if ( _squads[i].Order.Enemy != 0 || WorldPoint.DistanceSquared( _squads[i].Order.Target, destination ) > 100 ) Move( i, destination );
         }
     }
 
     private bool HasOperatingMine( ) => FirstMineBody( ) != 0;
 
-    private int FirstMineBody( ) {
-        for ( int i = 1; i < _mines.Length; ++i )
-            if ( ExtractionRemaining( i ) == 0 ) return i;
+    private int RaidDelay() {
+        var table = Pacing.Table;
+        uint span = (uint)(table.RaidDelayMaxTicks - table.RaidDelayMinTicks) + 1;
+        return table.RaidDelayMinTicks + (int)((_seed ^ (uint)Tick * 2654435761u) % span);
+    }
+
+    private int FirstMineBody( bool beyondHome = false ) {
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+            if ( (!beyondHome || PirateRaidBody( body )) && ExtractionIncome( body, Tick ) > 0 ) return body;
         return 0;
     }
 
-    private Vector2 FirstMinePosition( ) {
-        int body = FirstMineBody( );
-        return body == 0 ? _bodies[Homeworld].Center : ExtractionPosition( body );
+    private WorldPoint FirstMinePosition( ) {
+        int body = FirstMineBody( beyondHome: FrontierProgression );
+        if ( body == 0 ) return _bodyStore.Poses[Homeworld].Center;
+        var facility = Remaining( _sites[PlanetFacility.Mine][body] ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
+        return SitePositionAt( body, facility, Tick, _bodyStore.Poses[body].Center );
     }
 
     private void LaunchRaid( int count, FrontierEvent incident ) {
@@ -145,7 +169,7 @@ internal sealed partial class FleetSimulation {
         var origin = target + new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 );
         var design = new ShipDesign( incident == FrontierEvent.Counterattack ? WeaponKind.Rail : WeaponKind.Pulse, false );
         int faction = (int)(incident == FrontierEvent.Counterattack ? FactionId.Rival : FactionId.Raiders);
-        int squad = AddSquad( count, faction, Vector2.Clamp( origin, new( -NavigationRadius + 5 ), new( NavigationRadius - 5 ) ), design: design );
+        int squad = AddSquad( count, faction, origin.Clamp( NavigationRadius - 5 ), design: design );
         if ( faction == (int)FactionId.Raiders ) PlotPirateRaid( squad );
         else Move( squad, target );
         ++_raidsLaunched;
