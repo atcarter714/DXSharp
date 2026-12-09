@@ -9,7 +9,21 @@ using PilotPhase = FleetBattler.Orbits.PilotPhase;
 namespace InteropQualification;
 
 internal static class FleetQualification {
+    // The game steps one calendar minute (Pacing.GameMinutesPerTick); VerifyScoutToMars holds Sol to an hour a real
+    // second at 1x, and it, VerifyLunarRoute and the pilot checks fly at that step. Checks that play out over months or years of game time (surveys of the outer
+    // planets, raids, colonies, long chases) instead run at the step of the 1 DAY/S warp in clock.json: 86,400 game
+    // seconds each real second over sixty ticks is 24 calendar minutes a tick. Durations in game days are unchanged; they
+    // take a 24th of the ticks, so the qualification checks what a campaign does over years without stepping every minute.
+    private const int DayWarpMinutes = 24;
+
+    private static void AtDayWarp( Action check ) {
+        using var step = Pacing.Coarse( DayWarpMinutes );
+        check( );
+    }
+
     internal static void Run( ) {
+        Require( Pacing.CalendarMinutesPerTick == Pacing.GameMinutesPerTick && Pacing.TicksPerDay == SolarCatalog.TicksPerDay,
+            "the game steps one calendar minute a tick" );
         var first = Replay( 37, 0 );
         Require( first == Replay( 37, 0 ), "the same seed and orders reproduce all checkpoints" );
         Require( first != Replay( 38, 0 ), "a different seed changes the state" );
@@ -36,27 +50,27 @@ internal static class FleetQualification {
         PilotQualification.Run( );
         VerifyPlanetEconomy( );
         VerifyEconomy( );
-        VerifyFrontier( );
-        VerifyFleetRecovery( );
-        VerifyOrbitalTransfers( );
-        VerifyNewtonianFlight( );
+        AtDayWarp( VerifyFrontier );
+        AtDayWarp( VerifyFleetRecovery );
+        AtDayWarp( VerifyOrbitalTransfers );
+        AtDayWarp( VerifyNewtonianFlight );
         VerifyMovingMoonAvoidance( );
-        VerifyDepartureWindow( );
+        AtDayWarp( VerifyDepartureWindow );
         VerifyProjectCancellation( );
         VerifyMerchantChoices( );
-        VerifyColoniesAndStorage( );
-        VerifyPiracy( );
-        VerifyLongChase( );
-        VerifyHeldOrbit( );
-        VerifySoloRejoin( );
-        VerifyRouteSampling( );
+        AtDayWarp( VerifyColoniesAndStorage );
+        AtDayWarp( VerifyPiracy );
+        AtDayWarp( VerifyLongChase );
+        AtDayWarp( VerifyHeldOrbit );
+        AtDayWarp( VerifySoloRejoin );
+        AtDayWarp( VerifyRouteSampling );
         VerifyFactionAccount( );
-        VerifyExplorationCampaign( );
+        AtDayWarp( VerifyExplorationCampaign );
         VerifyCampaignPacing( );
         VerifySolarPresentation( );
-        VerifySolarScale( );
-        VerifyWorkScheduler( );
-        VerifyTacticalPicture( );
+        AtDayWarp( VerifySolarScale );
+        AtDayWarp( VerifyWorkScheduler );
+        AtDayWarp( VerifyTacticalPicture );
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
         VerifyPlayerState( );
