@@ -17,7 +17,7 @@ internal sealed class PlayerWindow : Window {
     private readonly VideoTextureRenderer _renderer;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private readonly TextBlock _source = new() { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 14 };
-    private readonly Slider _timeline = new() { Minimum = 0, Maximum = 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Slider _timeline = new() { Minimum = 0, Maximum = 1, StepFrequency = .1, SmallChange = 5, LargeChange = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly int _limit;
     private bool _updating, _closing, _closed, _mediaError;
     internal D3D12Viewport Viewport { get; } = new();
@@ -53,7 +53,7 @@ internal sealed class PlayerWindow : Window {
         var restart = new Button { Content = "Restart" }; restart.Click += (_,_) => TryAction(() => { Player.Seek(TimeSpan.Zero); Player.Play(); }); commands.Children.Add(restart);
         var loop = new CheckBox { Content = "Loop" }; loop.Checked += (_,_) => TryAction(() => Player.Loop = true); loop.Unchecked += (_,_) => TryAction(() => Player.Loop = false); commands.Children.Add(loop);
         var mute = new CheckBox { Content = "Mute" }; mute.Checked += (_,_) => TryAction(() => Player.Muted = true); mute.Unchecked += (_,_) => TryAction(() => Player.Muted = false); commands.Children.Add(mute);
-        var volume = new Slider { Minimum = 0, Maximum = 1, Value = .65, Width = 130 }; volume.ValueChanged += (_,e) => TryAction(() => Player.Volume = e.NewValue);
+        var volume = new Slider { Minimum = 0, Maximum = 1, StepFrequency = .01, SmallChange = .05, LargeChange = .25, Value = .65, Width = 130 }; volume.ValueChanged += (_,e) => TryAction(() => Player.Volume = e.NewValue);
         commands.Children.Add(new TextBlock { Text = "Volume", VerticalAlignment = VerticalAlignment.Center }); commands.Children.Add(volume);
         var controlScroll = new ScrollViewer { Content = commands, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled };
         Grid.SetRow(controlScroll,3); root.Children.Add(controlScroll); Grid.SetRow(_status,4); root.Children.Add(_status);
