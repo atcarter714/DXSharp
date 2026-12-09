@@ -41,7 +41,7 @@ internal sealed class CharacterWindow : Window {
         var pause = new CheckBox { Content = "Pause animation" };
         pause.Checked += ( _, _ ) => scene.Player.Paused = true; pause.Unchecked += ( _, _ ) => scene.Player.Paused = false; controls.Children.Add( pause );
         controls.Children.Add( new TextBlock { Text = "Playback speed" } );
-        var speed = new Slider { Minimum = .1, Maximum = 2.5, Value = 1 };
+        var speed = new Slider { Minimum = .1, Maximum = 2.5, StepFrequency = .05, SmallChange = .1, LargeChange = .5, Value = 1 };
         speed.ValueChanged += ( _, args ) => scene.Player.Speed = (float)args.NewValue; controls.Children.Add( speed );
         var reset = new Button { Content = "Reset camera", HorizontalAlignment = HorizontalAlignment.Stretch };
         reset.Click += ( _, _ ) => scene.Camera.Reset( ); controls.Children.Add( reset );
