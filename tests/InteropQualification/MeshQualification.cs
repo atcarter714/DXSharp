@@ -7,7 +7,7 @@ using DXSharp.Interop;
 using DXSharp.Samples;
 using DXSharp.Shaders;
 using FleetBattler;
-using FleetBattler.Engine;
+using DXSharp.Framework.Workloads;
 using Windows.Win32.Graphics.Direct3D12;
 using Windows.Win32.Graphics.Dxgi.Common;
 
