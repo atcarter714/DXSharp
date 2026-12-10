@@ -161,6 +161,7 @@ internal static class Program {
             Check( Native.InvokeCallback( 17 ) == 51, "native-held generated callback survives GC" );
             Native.RetainCallback( 0 );
             Check( Native.Destroyed( ) >= 2004, "native destructor accounting" );
+            DirectStorageAbiQualification.Run( );
             AllocationQualification.Run( );
             AssetQualification.Run( );
             CharacterQualification.RunPortable();
