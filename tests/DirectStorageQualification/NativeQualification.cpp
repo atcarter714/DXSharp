@@ -29,21 +29,21 @@ template<class T> static void Interface(const char* name) {
 
 #define TYPE(T) std::printf("type %s size=%zu align=%zu\n", #T, sizeof(T), alignof(T))
 #define FIELD(T, F) std::printf("field %s.%s offset=%zu\n", #T, #F, offsetof(T, F))
-#define INTERFACE(T) Interface<T>(#T)
+#define STORAGE_INTERFACE(T) Interface<T>(#T)
 
 static void Inventory() {
-    INTERFACE(IDStorageFactory);
-    INTERFACE(IDStorageFactory1);
-    INTERFACE(IDStorageFile);
-    INTERFACE(IDStorageQueue);
-    INTERFACE(IDStorageQueue1);
-    INTERFACE(IDStorageQueue2);
-    INTERFACE(IDStorageQueue3);
-    INTERFACE(IDStorageQueue4);
-    INTERFACE(IDStorageStatusArray);
-    INTERFACE(IDStorageCompressionCodec);
-    INTERFACE(IDStorageCustomDecompressionQueue);
-    INTERFACE(IDStorageCustomDecompressionQueue1);
+    STORAGE_INTERFACE(IDStorageFactory);
+    STORAGE_INTERFACE(IDStorageFactory1);
+    STORAGE_INTERFACE(IDStorageFile);
+    STORAGE_INTERFACE(IDStorageQueue);
+    STORAGE_INTERFACE(IDStorageQueue1);
+    STORAGE_INTERFACE(IDStorageQueue2);
+    STORAGE_INTERFACE(IDStorageQueue3);
+    STORAGE_INTERFACE(IDStorageQueue4);
+    STORAGE_INTERFACE(IDStorageStatusArray);
+    STORAGE_INTERFACE(IDStorageCompressionCodec);
+    STORAGE_INTERFACE(IDStorageCustomDecompressionQueue);
+    STORAGE_INTERFACE(IDStorageCustomDecompressionQueue1);
     TYPE(DSTORAGE_QUEUE_DESC);
     TYPE(DSTORAGE_QUEUE_DESC1);
     TYPE(DSTORAGE_QUEUE_INFO);
@@ -72,7 +72,7 @@ static void Inventory() {
         if (bytes[i] != expected) throw std::runtime_error("Request options ABI differs from managed projection");
     }
     if (offsetof(DSTORAGE_QUEUE_DESC, Capacity) != 8 ||
-        offsetof(DSTORAGE_QUEUE_DESC, Priority) != 12 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Priority) != 10 ||
         offsetof(DSTORAGE_QUEUE_DESC, Name) != 16 ||
         offsetof(DSTORAGE_QUEUE_DESC, Device) != 24)
         throw std::runtime_error("Queue descriptor ABI differs from managed projection");
