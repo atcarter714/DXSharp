@@ -116,6 +116,8 @@ int wmain(int argc, wchar_t** argv) {
         }
         // Destination remains alive until the queue has closed, including exceptional paths.
         std::array<unsigned char, Bytes> actual{};
+        ComPtr<IDStorageFactory> baseFactory;
+        Check(DStorageGetFactory(IID_PPV_ARGS(&baseFactory)), "DStorageGetFactory(base)");
         ComPtr<IDStorageFactory1> factory;
         Check(DStorageGetFactory(IID_PPV_ARGS(&factory)), "DStorageGetFactory");
         ComPtr<IDStorageFile> file;
