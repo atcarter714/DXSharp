@@ -29,21 +29,21 @@ template<class T> static void Interface(const char* name) {
 
 #define TYPE(T) std::printf("type %s size=%zu align=%zu\n", #T, sizeof(T), alignof(T))
 #define FIELD(T, F) std::printf("field %s.%s offset=%zu\n", #T, #F, offsetof(T, F))
-#define INTERFACE(T) Interface<T>(#T)
+#define STORAGE_INTERFACE(T) Interface<T>(#T)
 
 static void Inventory() {
-    INTERFACE(IDStorageFactory);
-    INTERFACE(IDStorageFactory1);
-    INTERFACE(IDStorageFile);
-    INTERFACE(IDStorageQueue);
-    INTERFACE(IDStorageQueue1);
-    INTERFACE(IDStorageQueue2);
-    INTERFACE(IDStorageQueue3);
-    INTERFACE(IDStorageQueue4);
-    INTERFACE(IDStorageStatusArray);
-    INTERFACE(IDStorageCompressionCodec);
-    INTERFACE(IDStorageCustomDecompressionQueue);
-    INTERFACE(IDStorageCustomDecompressionQueue1);
+    STORAGE_INTERFACE(IDStorageFactory);
+    STORAGE_INTERFACE(IDStorageFactory1);
+    STORAGE_INTERFACE(IDStorageFile);
+    STORAGE_INTERFACE(IDStorageQueue);
+    STORAGE_INTERFACE(IDStorageQueue1);
+    STORAGE_INTERFACE(IDStorageQueue2);
+    STORAGE_INTERFACE(IDStorageQueue3);
+    STORAGE_INTERFACE(IDStorageQueue4);
+    STORAGE_INTERFACE(IDStorageStatusArray);
+    STORAGE_INTERFACE(IDStorageCompressionCodec);
+    STORAGE_INTERFACE(IDStorageCustomDecompressionQueue);
+    STORAGE_INTERFACE(IDStorageCustomDecompressionQueue1);
     TYPE(DSTORAGE_QUEUE_DESC);
     TYPE(DSTORAGE_QUEUE_DESC1);
     TYPE(DSTORAGE_QUEUE_INFO);
@@ -56,6 +56,26 @@ static void Inventory() {
     TYPE(DSTORAGE_CONFIGURATION1);
     TYPE(DSTORAGE_CONFIGURATION2);
     TYPE(DSTORAGE_ERROR_RECORD);
+    FIELD(DSTORAGE_QUEUE_DESC, SourceType);
+    FIELD(DSTORAGE_QUEUE_DESC, Capacity);
+    FIELD(DSTORAGE_QUEUE_DESC, Priority);
+    FIELD(DSTORAGE_QUEUE_DESC, Name);
+    FIELD(DSTORAGE_QUEUE_DESC, Device);
+    DSTORAGE_REQUEST_OPTIONS bits{};
+    bits.CompressionFormat = static_cast<DSTORAGE_COMPRESSION_FORMAT>(0x12);
+    bits.GaclTransformType = static_cast<DSTORAGE_GACL_SHUFFLE_TRANSFORM_TYPE>(0x34);
+    bits.SourceType = DSTORAGE_REQUEST_SOURCE_MEMORY;
+    bits.DestinationType = DSTORAGE_REQUEST_DESTINATION_BUFFER;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(&bits);
+    for (size_t i = 0; i < sizeof(bits); ++i) {
+        unsigned char expected = i == 0 ? 0x12 : i == 1 ? 0x34 : i == 8 ? 3 : 0;
+        if (bytes[i] != expected) throw std::runtime_error("Request options ABI differs from managed projection");
+    }
+    if (offsetof(DSTORAGE_QUEUE_DESC, Capacity) != 8 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Priority) != 10 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Name) != 16 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Device) != 24)
+        throw std::runtime_error("Queue descriptor ABI differs from managed projection");
     FIELD(DSTORAGE_REQUEST, Options);
     FIELD(DSTORAGE_REQUEST, Source);
     FIELD(DSTORAGE_REQUEST, Destination);
@@ -96,6 +116,8 @@ int wmain(int argc, wchar_t** argv) {
         }
         // Destination remains alive until the queue has closed, including exceptional paths.
         std::array<unsigned char, Bytes> actual{};
+        ComPtr<IDStorageFactory> baseFactory;
+        Check(DStorageGetFactory(IID_PPV_ARGS(&baseFactory)), "DStorageGetFactory(base)");
         ComPtr<IDStorageFactory1> factory;
         Check(DStorageGetFactory(IID_PPV_ARGS(&factory)), "DStorageGetFactory");
         ComPtr<IDStorageFile> file;
