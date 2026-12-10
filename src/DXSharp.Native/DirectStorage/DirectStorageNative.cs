@@ -116,7 +116,7 @@ public unsafe partial interface IDStorageFile {
 }
 [GeneratedComInterface, Guid("82397587-7CD5-453B-A02E-31379BD64656")]
 public partial interface IDStorageStatusArray {
-    [PreserveSig] int IsComplete(uint index);
+    [PreserveSig] [return: MarshalAs(UnmanagedType.I1)] bool IsComplete(uint index);
     [PreserveSig] int GetHResult(uint index);
 }
 [GeneratedComInterface, Guid("CFDBD83F-9E06-4FDA-8EA5-69042137F49B")]
