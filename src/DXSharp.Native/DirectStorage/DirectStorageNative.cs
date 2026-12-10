@@ -11,7 +11,7 @@ public enum DSTORAGE_REQUEST_DESTINATION_TYPE : ulong {
     DSTORAGE_REQUEST_DESTINATION_TEXTURE_REGION = 2, DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES = 3,
     DSTORAGE_REQUEST_DESTINATION_TILES = 4, DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES_RANGE = 5
 }
-public enum DSTORAGE_PRIORITY : int {
+public enum DSTORAGE_PRIORITY : short {
     DSTORAGE_PRIORITY_LOW = -1, DSTORAGE_PRIORITY_NORMAL = 0, DSTORAGE_PRIORITY_HIGH = 1, DSTORAGE_PRIORITY_REALTIME = 2
 }
 
@@ -19,7 +19,7 @@ public enum DSTORAGE_PRIORITY : int {
 public unsafe struct DSTORAGE_QUEUE_DESC {
     [FieldOffset(0)] public DSTORAGE_REQUEST_SOURCE_TYPE SourceType;
     [FieldOffset(8)] public ushort Capacity;
-    [FieldOffset(12)] public DSTORAGE_PRIORITY Priority;
+    [FieldOffset(10)] public DSTORAGE_PRIORITY Priority;
     [FieldOffset(16)] public byte* Name;
     [FieldOffset(24)] public nint Device;
 }
