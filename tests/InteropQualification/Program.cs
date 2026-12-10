@@ -56,6 +56,10 @@ internal static class Program {
 
     public static unsafe int Main( ) {
         try {
+            if (Environment.GetEnvironmentVariable("DXSHARP_DIRECTSTORAGE_RUNTIME") == "1") {
+                DirectStorageRuntimeQualification.Run();
+                return 0;
+            }
             uint[] dimensions = [1, 2, 3, 4];
             var shape = new TensorShape( dimensions ); dimensions[1] = 99;
             Check( shape.ElementCount == 24 && shape.SizeInBytes == 96 && shape.Dimensions[1] == 2, "immutable dense tensor layout" );
