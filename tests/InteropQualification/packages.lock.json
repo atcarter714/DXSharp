@@ -69,6 +69,9 @@
         "requested": "[2.30.16, 2.30.16]",
         "resolved": "2.30.16",
         "contentHash": "qg1i+NHihXVKLKYacGKrauhSQIGL31eBWcTC4Vc7jnGmBFj87LkRuCdXB5aDZisWMRnB6x2mcfwYXQxMWEG/lw=="
+      },
+      "dxsharp.mathematics": {
+        "type": "Project"
       }
     },
     "net11.0-windows10.0.26100": {
@@ -139,6 +142,9 @@
         "requested": "[2.30.16, 2.30.16]",
         "resolved": "2.30.16",
         "contentHash": "qg1i+NHihXVKLKYacGKrauhSQIGL31eBWcTC4Vc7jnGmBFj87LkRuCdXB5aDZisWMRnB6x2mcfwYXQxMWEG/lw=="
+      },
+      "dxsharp.mathematics": {
+        "type": "Project"
       }
     }
   }

@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-SDK_PACKAGES = ("DXSharp.Native", "DXSharp.Core", "DXSharp.DirectML", "DXSharp.Framework.Desktop", "DXSharp.Framework.Wpf", "DXSharp.Framework.WinUI", "DXSharp.Assets", "DXSharp.Framework", "DXSharp.Media")
+SDK_PACKAGES = ("DXSharp.Mathematics", "DXSharp.Native", "DXSharp.Core", "DXSharp.DirectML", "DXSharp.Framework.Desktop", "DXSharp.Framework.Wpf", "DXSharp.Framework.WinUI", "DXSharp.Assets", "DXSharp.Framework", "DXSharp.Media")
 PUBLIC_PACKAGES = (*SDK_PACKAGES, "DXSharp.Tools.Builds")
 EXCLUDED = {"bin", "obj", "artifacts", ".vs"}
 
@@ -188,7 +188,7 @@ def qualify(configuration, runtime_major, version=None, public_feed=False):
             bytecode = list((consumer / "tools/ShaderConsumer/obj").rglob("Smoke.CS.cs_6_0.dxil"))
             if len(bytecode) != 1 or bytecode[0].read_bytes()[:4] != b"DXBC":
                 raise RuntimeError("The public DXC build-task package did not produce its shader container.")
-            print(f"PASS: NuGet.org-only fresh package cache, all ten SDK package IDs, and public DXC MSBuild task on .NET {runtime_major}.")
+            print(f"PASS: NuGet.org-only fresh package cache, all {len(PUBLIC_PACKAGES)} SDK package IDs, and public DXC MSBuild task on .NET {runtime_major}.")
 
 
 if __name__ == "__main__":
