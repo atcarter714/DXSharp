@@ -1,0 +1,46 @@
+name: DirectStorage qualification
+on:
+  pull_request:
+    paths:
+      - 'tests/DirectStorageQualification/**'
+      - 'build/VerifyDirectStorage.ps1'
+      - '.github/workflows/directstorage.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tests/DirectStorageQualification/**'
+      - 'build/VerifyDirectStorage.ps1'
+      - '.github/workflows/directstorage.yml'
+  workflow_dispatch:
+    inputs:
+      runtime:
+        description: Exercise the real file read as well as the native ABI
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  directstorage:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and record the pinned native ABI
+        shell: pwsh
+        run: ./build/VerifyDirectStorage.ps1
+      - name: Runtime file read
+        if: github.event_name == 'workflow_dispatch' && inputs.runtime
+        shell: pwsh
+        run: ./build/VerifyDirectStorage.ps1 -Runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: directstorage-native-abi
+          path: artifacts/directstorage/1.4.0/native-abi.txt
+          if-no-files-found: warn
