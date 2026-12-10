@@ -131,7 +131,7 @@ public unsafe partial interface IDStorageQueue {
     [PreserveSig] void RetrieveErrorRecord(void* record);
     [PreserveSig] void Query(DSTORAGE_QUEUE_INFO* info);
 }
-public static unsafe class DirectStorageNative {
+public static unsafe partial class DirectStorageNative {
     // Keep the module loaded for the lifetime of all COM objects created by its exports.
     private static readonly Lazy<nint> Module = new(LoadModule);
 
@@ -143,6 +143,21 @@ public static unsafe class DirectStorageNative {
             throw new DllNotFoundException($"DirectStorage redistributable not found: {path}");
         return NativeLibrary.Load(path, typeof(DirectStorageNative).Assembly,
             DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleFileNameW", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint GetModuleFileName(nint module, char* path, uint capacity);
+
+    /// <summary>Reports the actual loaded DirectStorage module, useful when diagnosing runtime initialization.</summary>
+    public static string LoadedModulePath {
+        get {
+            char* buffer = stackalloc char[1024];
+            uint length = GetModuleFileName(Module.Value, buffer, 1024);
+            if (length == 0 || length >= 1024)
+                throw new InvalidOperationException("Unable to resolve the loaded DirectStorage module path.");
+            return new string(buffer, 0, (int)length);
+        }
     }
 
     public static int DStorageGetFactory(Guid* iid, nint* result) {
