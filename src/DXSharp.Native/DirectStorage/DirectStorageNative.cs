@@ -132,6 +132,7 @@ public unsafe partial interface IDStorageQueue {
     [PreserveSig] void Query(DSTORAGE_QUEUE_INFO* info);
 }
 public static unsafe partial class DirectStorageNative {
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.UseDllDirectoryForDependencies)]
     [LibraryImport("dstorage.dll", EntryPoint = "DStorageGetFactory")]
     public static partial int DStorageGetFactory(Guid* iid, nint* result);
 }
