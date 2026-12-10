@@ -45,6 +45,7 @@ internal static unsafe class MeshQualification {
         var vertex = compiler.Compile( Shader, "VS", "vs_6_0" );
         var pixel = compiler.Compile( Shader, "PS", "ps_6_0" );
         ValidateArguments( device, vertex, pixel );
+        VerifyNativePipelineDescriptions( device, compiler );
         ValidateRecordingOwnership( device );
         GpuAllocationQualification.Run( device );
         TextureTransferQualification.Run( device );
@@ -65,6 +66,61 @@ internal static unsafe class MeshQualification {
                 message.Contains( "CheckFeatureSupport is superseded", StringComparison.Ordinal ) ) )
             throw new InvalidOperationException( $"Mesh validation failed: {string.Join( Environment.NewLine, diagnostics.Messages )}" );
         Console.WriteLine( "PASS: indexed mesh pixels, UInt16/UInt32, instance streams, and early owner disposal." );
+    }
+
+    private static void VerifyNativePipelineDescriptions( GraphicsDevice device, ShaderCompiler compiler ) {
+        const string source = """
+            float4 VS(uint id : SV_VertexID) : SV_Position {
+                return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1);
+            }
+            float4 PS() : SV_Target { return float4(1, 0, 0, 1); }
+            [numthreads(1,1,1)] void CS() {}
+            """;
+        var vs = compiler.Compile( source, "VS", "vs_6_0" );
+        var ps = compiler.Compile( source, "PS", "ps_6_0" );
+        var cs = compiler.Compile( source, "CS", "cs_6_0" );
+        vs.RequireSuccess( ); ps.RequireSuccess( ); cs.RequireSuccess( );
+        using var root = device.CreateRootSignature( );
+        fixed ( byte* vertex = vs.Bytecode.Span, pixel = ps.Bytecode.Span, compute = cs.Bytecode.Span ) {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC graphics = default;
+            graphics.VS = new( ) { pShaderBytecode = vertex, BytecodeLength = (nuint)vs.Bytecode.Length };
+            graphics.PS = new( ) { pShaderBytecode = pixel, BytecodeLength = (nuint)ps.Bytecode.Length };
+            graphics.SampleMask = uint.MaxValue;
+            graphics.RasterizerState.FillMode = D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID;
+            graphics.RasterizerState.CullMode = D3D12_CULL_MODE.D3D12_CULL_MODE_BACK;
+            graphics.RasterizerState.DepthClipEnable = true;
+            graphics.BlendState.RenderTarget.AsSpan( )[0] = new( ) {
+                SrcBlend = D3D12_BLEND.D3D12_BLEND_ONE, DestBlend = D3D12_BLEND.D3D12_BLEND_ZERO,
+                BlendOp = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+                SrcBlendAlpha = D3D12_BLEND.D3D12_BLEND_ONE, DestBlendAlpha = D3D12_BLEND.D3D12_BLEND_ZERO,
+                BlendOpAlpha = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+                LogicOp = D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP, RenderTargetWriteMask = 15
+            };
+            graphics.DepthStencilState = new DepthStencilState { DepthEnabled = false,
+                DepthWriteEnabled = false, DepthComparison = ComparisonFunction.Always }.ToNative( );
+            graphics.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            graphics.NumRenderTargets = 1;
+            graphics.RTVFormats.AsSpan( )[0] = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+            graphics.SampleDesc.Count = 1;
+            D3D12_COMPUTE_PIPELINE_STATE_DESC dispatch = new( ) {
+                CS = new( ) { pShaderBytecode = compute, BytecodeLength = (nuint)cs.Bytecode.Length }
+            };
+            using var drawPipeline = device.CreateGraphicsPipeline( root, graphics );
+            using var computePipeline = device.CreateComputePipeline( root, dispatch );
+            if ( graphics.pRootSignature != null || dispatch.pRootSignature != null ||
+                 drawPipeline.IsCompute || !computePipeline.IsCompute )
+                throw new InvalidOperationException( "Native pipeline creation mutated the input or returned the wrong pipeline kind." );
+            root.Dispose( );
+            using var drawRoot = drawPipeline.RootNative.Clone( );
+            using var computeRoot = computePipeline.RootNative.Clone( );
+            using var allocator = device.CreateCommandAllocator( );
+            using var commands = device.CreateCommandList( allocator );
+            commands.SetGraphicsPipeline( drawPipeline );
+            commands.Close( );
+            using var queue = device.CreateCommandQueue( );
+            queue.Wait( queue.Submit( commands ) );
+        }
+        Console.WriteLine( "PASS: native graphics/compute descriptions, independent root ownership and caller description preservation." );
     }
 
     private static void Render( GraphicsDevice device, ShaderCompilation vertex, ShaderCompilation pixel,

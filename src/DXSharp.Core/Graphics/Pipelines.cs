@@ -221,11 +221,9 @@ public sealed unsafe partial class GraphicsDevice {
                     InstanceDataStepRate = element.InstanceStepRate
                 };
             }
-            using var lease = root.Native.Borrow( );
             fixed ( D3D12_INPUT_ELEMENT_DESC* input = elements )
             fixed ( byte* vs = vertex.Bytecode.Span, ps = pixel.Bytecode.Span ) {
                 D3D12_GRAPHICS_PIPELINE_STATE_DESC description = default;
-                description.pRootSignature = (ID3D12RootSignature_unmanaged*)lease.Pointer;
                 description.VS = new( ) { pShaderBytecode = vs, BytecodeLength = (nuint)vertex.Bytecode.Length };
                 description.PS = new( ) { pShaderBytecode = ps, BytecodeLength = (nuint)pixel.Bytecode.Length };
                 description.InputLayout = new( ) { pInputElementDescs = input, NumElements = (uint)elements.Length };
@@ -244,9 +242,7 @@ public sealed unsafe partial class GraphicsDevice {
                     description.DSVFormat = (DXGI_FORMAT)depthStencil.Format;
                 description.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
                 description.NumRenderTargets = 1; description.RTVFormats.AsSpan( )[0] = (DXGI_FORMAT)targetFormat; description.SampleDesc.Count = 1;
-                Guid id = typeof(ID3D12PipelineState).GUID;
-                Results.Check( Native.Interface.CreateGraphicsPipelineState( description, &id, out nint pointer ), "CreateGraphicsPipelineState" );
-                return OwnPipeline( pointer, root, false );
+                return CreateGraphicsPipeline( root, description );
             }
         } finally {
             foreach ( var name in names ) name?.Dispose( );
@@ -257,17 +253,46 @@ public sealed unsafe partial class GraphicsDevice {
     public PipelineState CreateComputePipeline( RootSignature root, ShaderCompilation shader ) {
         RequireSameDevice( root );
         shader.RequireSuccess( ); if ( shader.Bytecode.IsEmpty ) throw new ArgumentException( "A compiled shader object is required." );
-        using var lease = root.Native.Borrow( );
         fixed ( byte* bytes = shader.Bytecode.Span ) {
             D3D12_COMPUTE_PIPELINE_STATE_DESC description = new( ) {
-                pRootSignature = (ID3D12RootSignature_unmanaged*)lease.Pointer,
                 CS = new( ) { pShaderBytecode = bytes, BytecodeLength = (nuint)shader.Bytecode.Length }
             };
-            Guid id = typeof(ID3D12PipelineState).GUID;
-            Results.Check( Native.Interface.CreateComputePipelineState( description, &id, out nint pointer ), "CreateComputePipelineState" );
-            return OwnPipeline( pointer, root, true );
+            return CreateComputePipeline( root, description );
         }
     }
+    /// <summary>Creates an owned graphics pipeline from a native Direct3D 12 pipeline description.</summary>
+    /// <param name="root">The root signature owned independently by the returned pipeline.</param>
+    /// <param name="description">Native pipeline state. Its root-signature pointer is replaced with the supplied root.</param>
+    /// <returns>An independently owned graphics pipeline.</returns>
+    /// <remarks>All shader bytecode, input elements, semantic names and other pointed-to data must remain
+    /// valid until this synchronous call returns. The caller supplies all native pipeline state and defaults.</remarks>
+    public PipelineState CreateGraphicsPipeline( RootSignature root, in D3D12_GRAPHICS_PIPELINE_STATE_DESC description ) {
+        ArgumentNullException.ThrowIfNull( root );
+        RequireSameDevice( root );
+        using var lease = root.Native.Borrow( );
+        var native = description;
+        native.pRootSignature = (ID3D12RootSignature_unmanaged*)lease.Pointer;
+        Guid id = typeof(ID3D12PipelineState).GUID;
+        Results.Check( Native.Interface.CreateGraphicsPipelineState( native, &id, out nint pointer ), "CreateGraphicsPipelineState" );
+        return OwnPipeline( pointer, root, false );
+    }
+
+    /// <summary>Creates an owned compute pipeline from a native Direct3D 12 pipeline description.</summary>
+    /// <param name="root">The root signature owned independently by the returned pipeline.</param>
+    /// <param name="description">Native compute pipeline state. Its root-signature pointer is replaced with the supplied root.</param>
+    /// <returns>An independently owned compute pipeline.</returns>
+    /// <remarks>All pointed-to data must remain valid until this synchronous call returns.</remarks>
+    public PipelineState CreateComputePipeline( RootSignature root, in D3D12_COMPUTE_PIPELINE_STATE_DESC description ) {
+        ArgumentNullException.ThrowIfNull( root );
+        RequireSameDevice( root );
+        using var lease = root.Native.Borrow( );
+        var native = description;
+        native.pRootSignature = (ID3D12RootSignature_unmanaged*)lease.Pointer;
+        Guid id = typeof(ID3D12PipelineState).GUID;
+        Results.Check( Native.Interface.CreateComputePipelineState( native, &id, out nint pointer ), "CreateComputePipelineState" );
+        return OwnPipeline( pointer, root, true );
+    }
+
     private static PipelineState OwnPipeline( nint pointer, RootSignature root, bool compute ) {
         var owner = ComOwner<ID3D12PipelineState>.Adopt( pointer );
         try { return new( owner, root.Native.Clone( ), compute ) { DeviceIdentity = root.DeviceIdentity }; }
