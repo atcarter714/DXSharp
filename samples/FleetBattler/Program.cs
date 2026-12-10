@@ -5,7 +5,7 @@ using DXSharp.Framework.Desktop;
 using DXSharp.Graphics;
 using DXSharp.Shaders;
 using DXSharp.Samples;
-using FleetBattler.Engine;
+using DXSharp.Framework.Workloads;
 
 namespace FleetBattler;
 
