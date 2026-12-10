@@ -50,14 +50,24 @@ jobs:
         run: |
           $project = 'tests/InteropQualification/InteropQualification.csproj'
           $framework = 'net10.0-windows10.0.26100.0'
-          dotnet build $project -c Release -f $framework
+          dotnet build $project -c Release -f $framework -p:UseAppHost=true
           if ($LASTEXITCODE -ne 0) { throw 'Managed storage build failed.' }
           $output = (dotnet msbuild $project -p:Configuration=Release "-p:TargetFramework=$framework" -getProperty:TargetPath -nologo | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $output)) { throw 'Managed storage output missing.' }
           Copy-Item 'artifacts/directstorage/1.4.0/*.dll' (Split-Path $output) -Force
           $env:DXSHARP_DIRECTSTORAGE_RUNTIME = '1'
-          dotnet $output
-          if ($LASTEXITCODE -ne 0) { throw 'Managed storage runtime qualification failed.' }
+          $app = [IO.Path]::ChangeExtension($output, '.exe')
+          if (-not (Test-Path $app)) { throw "Managed apphost missing: $app" }
+          $directory = Split-Path $app
+          Get-ChildItem $directory -Filter 'dstorage*.dll' | ForEach-Object {
+            Write-Host "$($_.FullName) version=$($_.VersionInfo.FileVersion)"
+            Get-FileHash $_.FullName -Algorithm SHA256 | Format-List
+          }
+          Push-Location $directory
+          try {
+            & $app
+            if ($LASTEXITCODE -ne 0) { throw 'Managed storage runtime qualification failed.' }
+          } finally { Pop-Location }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
