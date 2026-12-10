@@ -788,8 +788,14 @@ internal static class FleetQualification {
         AdvanceSurvey( fleet, prospect, "recovery prospect surveyed" );
         // As in the frontier test, only the Long Burn Drive carries a constructor to Jupiter at true scale.
         fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
-        Require( fleet.BuildFacility( prospect, PlanetFacility.Skimmer, new( 1 ) ), "recovery funding" );
-        AdvanceUntil( fleet, () => fleet.Ore >= 235, "mine funds fleet and infrastructure", fleet.RouteTicks( new( 1 ) ) + 3500 );
+        var constructor = new FleetSelection( 1 );
+        var skimmer = PlanetFacility.Skimmer;
+        Require( fleet.BuildFacility( prospect, skimmer, constructor ), "recovery funding" );
+        // The initial forecast ends at the planetary transfer. The constructor still has to rendezvous with the skimmer.
+        int commissioning = fleet.RouteTicks( constructor ) + fleet.ConstructionDuration( skimmer );
+        AdvanceUntil( fleet, () => fleet.SiteRemaining( prospect, skimmer ) == 0, "recovery skimmer commissions",
+            commissioning + Pacing.Ticks( 220 ) );
+        AdvanceUntil( fleet, () => fleet.Ore >= 235, "mine funds fleet and infrastructure", Pacing.Ticks( 60 ) );
         Require( fleet.BuildYard( home, new( 2 ) ) && !fleet.BuildYard( prospect, new( 1 ) ) &&
             !fleet.BuildFacility( home, PlanetFacility.Depot, new( 2 ) ) && fleet.NavalCapacity == 0,
             "uninhabited worlds cannot staff yards, pending yards grant no capacity, and builders cannot double-book" );
