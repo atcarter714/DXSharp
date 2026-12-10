@@ -75,7 +75,7 @@ internal static void Run( ) {
     selected.Squadron( frontier, voyager.Squad, SelectionMode.Replace );
     int mars = SolarCatalog.Find( "mars" );
     if ( !selected.Issue( frontier, default, orbit: mars ) ||
-         frontier.RoutePhase( voyager ) != NavigationPhase.Window )
+         frontier.RoutePhase( voyager ) != NavigationPhase.Window || frontier.ScheduledArrivalTicks( voyager ) <= frontier.DepartureTicks( voyager ) )
         throw new InvalidOperationException( "The scout should be awaiting its Mars departure." );
     var preview = new SolarRoutePreview();
     Span<BattleEffect> effects = stackalloc BattleEffect[BattleDraw.RouteCapacity];
@@ -93,6 +93,9 @@ internal static void Run( ) {
 private static void VerifyCloseCamera( FleetSimulation fleet ) {
     int saturn = SolarCatalog.Find( "saturn" );
     var body = fleet.VisualBody( saturn, 1 );
+    float frameHeight = SystemNavigator.FrameZoom( fleet, saturn ) * fleet.BoardRadius;
+    if ( frameHeight > body.Radius * 39.1f || frameHeight < SolarCatalog.Get( SolarCatalog.Find( "titan" ) ).Axis * fleet.BoardRadius )
+        throw new InvalidOperationException( "Saturn's navigator view must show the planet and Titan without framing distant Phoebe." );
     var camera = new SystemCamera( fleet );
     camera.LookAt( fleet, body.Center );
     camera.Orbit( 0, -camera.Tilt / CameraLimits.Current.TiltPerPixel );

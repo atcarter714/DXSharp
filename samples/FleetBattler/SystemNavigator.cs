@@ -53,13 +53,21 @@ internal static class SystemNavigator {
         return new( current, previous, next, focused, au );
     }
 
-    // Half the view height, in board radii, that frames a body with its moons.
+    // Frame the planet and its nearby moons. Distant satellites remain reachable by zooming out.
     internal static float FrameZoom( FleetSimulation fleet, int body ) {
         if ( fleet.Solar && body == 0 ) return SolarCatalog.Axis( 1.7f ) * 1.15f;
         float extent = fleet.Bodies[body].Radius * 6 / fleet.BoardRadius;
-        if ( fleet.Solar )
-            for ( int moon = 1; moon < CelestialSystem.BodyCount; ++moon )
-                if ( SolarCatalog.Get( moon ).Parent == body ) extent = MathF.Max( extent, SolarCatalog.Get( moon ).Axis * 1.3f );
+        if ( fleet.Solar ) {
+            float nearby = fleet.Bodies[body].Radius * 30 / fleet.BoardRadius;
+            float closest = float.PositiveInfinity;
+            for ( int moon = 1; moon < CelestialSystem.BodyCount; ++moon ) {
+                ref readonly var satellite = ref SolarCatalog.Get( moon );
+                if ( satellite.Parent != body ) continue;
+                closest = MathF.Min( closest, satellite.Axis );
+                if ( satellite.Axis <= nearby ) extent = MathF.Max( extent, satellite.Axis * 1.3f );
+            }
+            if ( closest > nearby && float.IsFinite( closest ) ) extent = MathF.Max( extent, closest * 1.3f );
+        }
         return extent;
     }
 }

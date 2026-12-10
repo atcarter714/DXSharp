@@ -19,9 +19,10 @@ internal sealed partial class FleetHud {
         string heading = single ? fleet.ShipName( unit.Ship ) ?? FleetSimulation.RoleName( role ) : "FLEET READINESS";
         _canvas.FitText( heading, x + 74, y + 10, 210, 1.4f, White );
         var (count, hull, maximum) = MeasureSelection( fleet, selected );
+        var navigation = single ? fleet.RoutePhase( unit ) : NavigationPhase.Parked;
         if ( single ) {
             var order = fleet.Plan( unit );
-            var phase = PhaseName( fleet.RoutePhase( unit ) );
+            var phase = PhaseName( navigation );
             string position = order.Body >= 0 ? fleet.BodyName( order.Body ) : order.Target >= 0 ? "HOSTILE CONTACT" : "OPEN SPACE";
             _canvas.FitText( $"{position} / {phase}", x + 74, y + 31, 212, 1, SpaceDraw.Cyan );
         } else {
@@ -49,11 +50,12 @@ internal sealed partial class FleetHud {
         }
         Icon( HudIcon.Retreat, x + 10, y + 81, 12, EnergyTint );
         _canvas.FitText( line[..length], x + 29, y + 84, 252, 1, Label );
-        int ticks = fleet.RouteTicks( unit );
+        int ticks = fleet.ScheduledArrivalTicks( unit );
         int departure = fleet.DepartureTicks( unit );
-        if ( fleet.RoutePhase( unit ) == NavigationPhase.Stranded ) length = CopyStatus( fleet.StrandedStatus( unit ), line );
+        if ( navigation == NavigationPhase.Stranded ) length = CopyStatus( fleet.StrandedStatus( unit ), line );
         else if ( departure > 0 ) line.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
         else if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
+        else if ( navigation != NavigationPhase.Parked ) length = CopyStatus( PhaseName( navigation ), line );
         else line.TryWrite( $"{FleetSimulation.RoleName( role )} / {fleet.Service( unit )}", out length );
         Icon( HudIcon.Orders, x + 10, y + 99, 12, ScienceTint );
         _canvas.FitText( line[..length], x + 29, y + 102, 256, 1, Label );

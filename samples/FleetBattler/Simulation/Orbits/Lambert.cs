@@ -12,18 +12,21 @@ internal static class Lambert {
 
     // normal is the side the transfer goes round on: a prograde transfer about the Sun passes r1 to r2 counter-clockwise
     // seen from +z, so normal = UnitZ for a prograde transfer and -UnitZ for a retrograde one.
-    internal static Solution Solve( Vector3d r1, Vector3d r2, double seconds, double mu, Vector3d normal, int revolutions = 0, bool upper = false ) {
-        double d1 = r1.Length, d2 = r2.Length;
-        if ( seconds <= 0 || d1 <= 0 || d2 <= 0 ) return default;
+    private static double Geometry( Vector3d r1, Vector3d r2, Vector3d normal, double d1, double d2 ) {
+        if ( d1 <= 0 || d2 <= 0 ) return 0;
         double cos = Math.Clamp( Vector3d.Dot( r1, r2 ) / (d1 * d2), -1, 1 );
         double sweep = Math.Acos( cos );
         if ( Vector3d.Dot( Vector3d.Cross( r1, r2 ), normal ) < 0 ) sweep = Math.Tau - sweep;
         double sin = Math.Sin( sweep );
         // Exactly opposite points leave the plane of the transfer undefined.
-        if ( Math.Abs( sin ) < 1e-9 || 1 - cos < 1e-12 ) return default;
-        double a = sin * Math.Sqrt( d1 * d2 / (1 - cos) );
+        return Math.Abs( sin ) < 1e-9 || 1 - cos < 1e-12 ? 0 : sin * Math.Sqrt( d1 * d2 / (1 - cos) );
+    }
+
+    internal static Solution Solve( Vector3d r1, Vector3d r2, double seconds, double mu, Vector3d normal ) {
+        double d1 = r1.Length, d2 = r2.Length;
+        double a = Geometry( r1, r2, normal, d1, d2 );
+        if ( seconds <= 0 || a == 0 ) return default;
         double rootMu = Math.Sqrt( mu );
-        if ( revolutions > 0 ) return Around( r1, r2, d1, d2, a, seconds, mu, revolutions, upper );
 
         double Y( double z ) {
             var (c, s) = Kepler.Stumpff( z );
@@ -40,7 +43,7 @@ internal static class Lambert {
         // Below some z, y turns negative and the transfer is impossible; move the lower bound up past it.
         if ( a > 0 && Y( low ) < 0 ) {
             double bad = low, good = high;
-            for ( int i = 0; i < 200; ++i ) {
+            for ( int i = 0; i < 64; ++i ) {
                 double mid = (bad + good) / 2;
                 if ( Y( mid ) < 0 ) bad = mid; else good = mid;
             }
@@ -66,12 +69,10 @@ internal static class Lambert {
         return new( (r2 - r1 * f) / g, (r2 * gDot - r1) / g, true );
     }
 
-    private const int Samples = 256;
-
-    // The transfer that goes round revolutions whole times first. Its band of z runs between (2πN)² and (2π(N+1))²,
-    // where the flight time rises without bound at both ends; the shortest time is found by sampling and a golden-section
-    // search, and the time wanted on the low (or high) side of it by bisection.
-    private static Solution Around( Vector3d r1, Vector3d r2, double d1, double d2, double a, double seconds, double mu, int revolutions, bool high ) {
+    // The flight time has one minimum between the poles of a revolution band. Find it once for both branches.
+    internal static (Solution Lower, Solution Upper) Revolutions( Vector3d r1, Vector3d r2, double seconds, double mu, Vector3d normal, int laps ) {
+        double d1 = r1.Length, d2 = r2.Length, a = Geometry( r1, r2, normal, d1, d2 );
+        if ( seconds <= 0 || a == 0 ) return default;
         double rootMu = Math.Sqrt( mu );
         double Y( double z ) {
             var (c, s) = Kepler.Stumpff( z );
@@ -82,43 +83,43 @@ internal static class Lambert {
             if ( !(c > 0) ) return double.PositiveInfinity;
             double y = d1 + d2 + a * (z * s - 1) / Math.Sqrt( c );
             if ( !(y > 0) ) return double.PositiveInfinity;
-            double t = (Math.Pow( y / c, 1.5 ) * s + a * Math.Sqrt( y )) / rootMu;
+            double x = y / c;
+            double t = (x * Math.Sqrt( x ) * s + a * Math.Sqrt( y )) / rootMu;
             return double.IsFinite( t ) ? t : double.PositiveInfinity;
         }
-        double from = Math.Pow( Math.Tau * revolutions, 2 ), to = Math.Pow( Math.Tau * (revolutions + 1), 2 );
-        double step = (to - from) / Samples;
-        int best = -1;
-        double bestTime = double.PositiveInfinity;
-        for ( int i = 1; i < Samples; ++i ) {
-            double t = T( from + step * i );
-            if ( t < bestTime ) (best, bestTime) = (i, t);
-        }
-        if ( best < 0 ) return default;
-        double left = from + step * (best - 1), right = from + step * (best + 1);
+        double from = Math.Pow( Math.Tau * laps, 2 ), to = Math.Pow( Math.Tau * (laps + 1), 2 );
+        double inset = (to - from) * 4e-9;
+        from += inset;
+        to -= inset;
+        double left = from, right = to;
         const double golden = 0.6180339887498949;
-        for ( int i = 0; i < 100 && right - left > 1e-12 * right; ++i ) {
-            double x1 = right - golden * (right - left), x2 = left + golden * (right - left);
-            if ( T( x1 ) < T( x2 ) ) right = x2; else left = x1;
+        double x1 = right - golden * (right - left), x2 = left + golden * (right - left);
+        double t1 = T( x1 ), t2 = T( x2 );
+        while ( right - left > 1e-10 * right ) {
+            if ( t1 < t2 ) {
+                (right, x2, t2) = (x2, x1, t1);
+                x1 = right - golden * (right - left);
+                t1 = T( x1 );
+            } else {
+                (left, x1, t1) = (x1, x2, t2);
+                x2 = left + golden * (right - left);
+                t2 = T( x2 );
+            }
         }
         double bottom = (left + right) / 2;
         if ( !(T( bottom ) <= seconds) ) return default;
-        // Walk out from the bottom to the first sample that takes longer than wanted, then bisect between.
-        int direction = high ? 1 : -1;
-        double inner = bottom, outer = double.NaN;
-        for ( int i = best; i > 0 && i < Samples; i += direction ) {
-            double z = from + step * i;
-            if ( (z - bottom) * direction <= 0 ) continue;
-            if ( T( z ) > seconds ) { outer = z; break; }
-            inner = z;
+        return (Branch( from ), Branch( to ));
+
+        Solution Branch( double outer ) {
+            if ( !(T( outer ) > seconds) ) return default;
+            double inner = bottom;
+            for ( int i = 0; i < 64; ++i ) {
+                double mid = (inner + outer) / 2;
+                if ( T( mid ) > seconds ) outer = mid; else inner = mid;
+                if ( Math.Abs( outer - inner ) < 1e-13 * Math.Max( 1, Math.Abs( mid ) ) ) break;
+            }
+            return Velocities( r1, r2, d1, d2, a, mu, Y( (inner + outer) / 2 ) );
         }
-        if ( double.IsNaN( outer ) ) outer = high ? to - step * 1e-6 : from + step * 1e-6;
-        if ( !(T( outer ) > seconds) ) return default;
-        for ( int i = 0; i < 300; ++i ) {
-            double mid = (inner + outer) / 2;
-            if ( T( mid ) > seconds ) outer = mid; else inner = mid;
-            if ( Math.Abs( outer - inner ) < 1e-13 * Math.Max( 1, Math.Abs( mid ) ) ) break;
-        }
-        return Velocities( r1, r2, d1, d2, a, mu, Y( (inner + outer) / 2 ) );
     }
 }
 

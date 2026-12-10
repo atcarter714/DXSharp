@@ -20,8 +20,8 @@ internal static class SpaceDraw {
         Texture2D<float4> MoonMap : register(t0);
         SamplerState MoonSampler : register(s0);
         cbuffer Scene : register(b0) {
-            // An orthographic inverse: only each row's xyz is ever used, so _14 and _24 carry the render origin's x and y,
-            // the point every position here is relative to.
+            // The orthographic inverse uses xyz only. Its first two w components carry the render origin's x and y,
+            // and its last two carry the Sun's clip depth and projected radius in Sol.
             row_major float4x4 InverseViewProjection;
             float4 Viewport;
             float4 Star;
@@ -34,7 +34,7 @@ internal static class SpaceDraw {
             float4 SiteTint;
             float4 Selected;
             float4 Order;
-            float4 BodySpin; // xyz: spin of the first planets and Moon, w: the Sun's clip depth in Sol
+            float3 BodySpin;
         };
 
         """;
@@ -223,11 +223,11 @@ internal static class SpaceDraw {
             float3 surface = float3(pixel.x, -pixel.y, sphereDepth * body.z);
             bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
             float depthToPixels = solar ? WorldPerDepth() / Viewport.w : 1;
-            float3 star = float3(Star.x, -Star.y, (body.w - (solar ? BodySpin.w : 0)) * depthToPixels);
+            float3 star = float3(Star.x, -Star.y, (body.w - (solar ? InverseViewProjection._34 : 0)) * depthToPixels);
             float3 toStar = star - surface;
             float distance = max(length(toStar), 1);
             toStar /= distance;
-            float starAngle = max(Star.z, 1) / distance;
+            float starAngle = max(solar ? InverseViewProjection._44 : Star.z, 1) / distance;
             return Occlusion(surface, toStar, starAngle, body, Giant, depthToPixels)
                  * Occlusion(surface, toStar, starAngle, body, Rocky, depthToPixels)
                  * Occlusion(surface, toStar, starAngle, body, Moon, depthToPixels);
@@ -265,7 +265,7 @@ internal static class SpaceDraw {
             float2 towardSun = Star.xy - body.xy;
             // The projected star direction supplies the sky-plane components. The third
             // component is the signed projection along the orthographic view direction.
-            float towardEye = solar ? (body.w - BodySpin.w) * WorldPerDepth() / Viewport.w : body.w;
+            float towardEye = solar ? (body.w - InverseViewProjection._34) * WorldPerDepth() / Viewport.w : body.w;
             float3 light = normalize(float3(towardSun.x, -towardSun.y, flatLight ? 0 : towardEye) + float3(0,0,0.00001));
             float4 haze = SurfaceHaze(slot);
             if (haze.w > 0) {
@@ -320,7 +320,7 @@ internal static class SpaceDraw {
             float3 ray = mul(float4(0,0,1,0), InverseViewProjection).xyz;
             float2 world = (nearPoint - ray*(nearPoint.y/ray.y)).xz;
             bool solar = SiteTint.x > 0.99 && SiteTint.w == 0;
-            float bodyDepth = SphereDepth(1, pixel, Star, solar ? BodySpin.w : PlaneDepth(Star.xy));
+            float bodyDepth = SphereDepth(1, pixel, Star, solar ? InverseViewProjection._34 : PlaneDepth(Star.xy));
             bodyDepth = SphereDepth(bodyDepth, pixel, Giant, solar ? Giant.w : PlaneDepth(Giant.xy));
             bodyDepth = SphereDepth(bodyDepth, pixel, Rocky, solar ? Rocky.w : PlaneDepth(Rocky.xy));
             bodyDepth = SphereDepth(bodyDepth, pixel, Moon, solar ? Moon.w : PlaneDepth(Moon.xy));
@@ -435,15 +435,17 @@ internal static class SpaceDraw {
         values[4] = new( width, height, seconds, worldPerPixel );
         var towardEye = -Vector3.Normalize( Vector3.TransformNormal( Vector3.UnitZ, inverse ) );
         var star = fleet.VisualBody( 0, interpolation ).Center;
-        float starDepth = 0;
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
             var pose = fleet.VisualBody( i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
                 minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, i ) );
             // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
             if ( fleet.Solar ) {
+                if ( i == 0 ) {
+                    values[2].W = projected.W;
+                    values[3].W = pose.Radius / worldPerPixel;
+                }
                 if ( projected.W is < 0 or > 1 ) projected.Z = 0;
-                if ( i == 0 ) starDepth = projected.W;
             } else {
                 var direction = WorldPoint.Delta( star, pose.Center );
                 projected.W = (direction.X * towardEye.X + direction.Y * towardEye.Z + direction.Z * towardEye.Y) / worldPerPixel;
@@ -466,11 +468,11 @@ internal static class SpaceDraw {
         }
         var site = fleet.Site - origin;
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
-        if ( fleet.Frontier ) {
-            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, CelestialSystem.OuterBelt ) );
+        if ( fleet.Solar ) values[11] = Vector4.Zero;
+        else if ( fleet.Frontier ) {
+            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight );
             if ( fleet.ChartOnly ) belt.Z = 0;
-            values[11] = belt with { W = (fleet.Solar ? SolarCatalog.Get( CelestialSystem.OuterBelt ).Axis : CelestialSystem.BeltAxis) * r };
+            values[11] = belt with { W = CelestialSystem.BeltAxis * r };
         }
         values[12] = fleet.Solar ? new Vector4( 1, 0, 0, 0 ) : fleet.ChartOnly ? new Vector4( 0, 1, 0, 0 ) : fleet.Frontier ? Vector4.Zero : tint;
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
@@ -480,7 +482,7 @@ internal static class SpaceDraw {
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;
         values[14] = new( target.X, target.Y, orderMode, (float)plan.Order );
-        values[15] = new( fleet.BodySpin( 1, interpolation, 26 ), fleet.BodySpin( 2, interpolation, 12 ), fleet.BodySpin( 3, interpolation, 936 ), starDepth );
+        values[15] = new( fleet.BodySpin( 1, interpolation, 26 ), fleet.BodySpin( 2, interpolation, 12 ), fleet.BodySpin( 3, interpolation, 936 ), 0 );
         Draw( commands, pipeline, moon, values );
     }
 

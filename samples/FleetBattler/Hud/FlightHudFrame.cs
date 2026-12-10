@@ -31,13 +31,6 @@ internal ref struct FlightHudFrame {
     internal Vector4? Drag;
     // Hostile squads the player can see, where the camera put them (MapContacts).
     internal ReadOnlySpan<MapContact> Contacts;
-    // Depth change per pixel of sphere bulge for planet sprites; zero draws them flat.
-    internal float DepthPerPixel;
-    // The camera's axes in world space, for planet sprites' tilt and rings.
-    internal ViewAxes View;
-    // How far between simulation ticks this frame falls, for planet spin.
-    internal float Interpolation = 1;
-
     // The clock.
     internal float Speed = 1;
     internal bool Paused;

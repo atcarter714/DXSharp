@@ -44,6 +44,7 @@ internal sealed partial class FleetHud {
         NavigationPhase.GravityAssist => "GRAVITY ASSIST", NavigationPhase.Burn => "DEPARTURE BURN", NavigationPhase.Coast => "COAST",
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
         NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "AWAITING DEPARTURE",
+        NavigationPhase.Settling => "SETTLING INTO ORBIT", NavigationPhase.Planning => "PLOTTING INTERCEPT",
         NavigationPhase.Stranded => "STRANDED", _ => "PARKED"
     };
 
@@ -65,12 +66,11 @@ internal sealed partial class FleetHud {
             _ => phase == NavigationPhase.Stranded ? fleet.StrandedStatus( unit ) : PhaseName( phase )
         };
         _canvas.Text( status, 23, top + 41, 1, SpaceDraw.Cyan );
-        int remaining = fleet.RouteTicks( unit );
-        if ( remaining == 0 || phase == NavigationPhase.Stranded ) return;
+        int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit );
+        if ( (remaining == 0 && departure == 0) || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
             phase == NavigationPhase.Brake ? EnergyTint : SpaceDraw.Cyan );
         Span<char> text = stackalloc char[24];
-        int departure = fleet.DepartureTicks( unit );
         int length;
         if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
         else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
@@ -80,11 +80,12 @@ internal sealed partial class FleetHud {
     private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog, SiteLayer catalogLayer ) {
         float x = layout.InspectorX, y = InspectorTop, width = layout.InspectorWidth;
         PanelAt( x, y, width, body == 0 ? 60 : layout.InspectorHeight, catalog ? EnergyTint : SpaceDraw.Cyan );
-        _canvas.Text( fleet.BodyName( body ), x + 10, y + 8, 1.6f, White );
+        bool refuel = fleet.RefuelsAt( body );
+        _canvas.FitText( fleet.BodyName( body ), x + 10, y + 8, width - (refuel ? 104 : 45), 1.6f, White );
+        if ( refuel ) _canvas.Text( "REFUEL", x + width - 90, y + 13, 1, EnergyTint );
         Button( x + width - 29, y + 6, 21, "X", true );
         string kind = fleet.BodyClassName( body );
         string bodyInfo = body > 0 && fleet.Planet( body ).Surveyed ? $"{kind} / HAB {fleet.Habitability( body )}%" : kind;
-        if ( fleet.RefuelsAt( body ) ) bodyInfo += " / REFUEL";
         _canvas.FitText( bodyInfo,
             x + 10, y + 28, width - 91, 1.03f, Label );
         if ( body == 0 ) return;
@@ -154,13 +155,16 @@ internal sealed partial class FleetHud {
             _canvas.Text( plan.Name, x + 45, top + 3, 1, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );
+                bool enRoute = fleet.SiteEnRoute( body, facility );
                 int id = worker is { IsShip: true } assigned ? assigned.Ship + 1 : (worker?.Squad ?? -1) + 1;
                 if ( plan.Layer == SiteLayer.Surface ) text.TryWrite( $"LOCAL CREW / {TimeLeft( remaining, speed )}", out length );
-                else if ( fleet.SiteEnRoute( body, facility ) ) text.TryWrite( $"EN ROUTE / UNIT {id:D2}", out length );
+                else if ( enRoute && worker is { } builder && fleet.RoutePhase( builder ) == NavigationPhase.Stranded )
+                    length = CopyStatus( fleet.StrandedStatus( builder ), text );
+                else if ( enRoute ) text.TryWrite( $"EN ROUTE / UNIT {id:D2}", out length );
                 else text.TryWrite( $"UNIT {id:D2} / {TimeLeft( remaining, speed )}", out length );
                 _canvas.Rect( x + width - 28, top + 3, 18, pitch - 7, Well );
                 _canvas.Text( "X", x + width - 23, top + 7, 1, SpaceDraw.Amber );
-                if ( !fleet.SiteEnRoute( body, facility ) )
+                if ( !enRoute )
                     Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ), SpaceDraw.Amber );
             } else if ( online ) {
                 int upgrade = fleet.SiteUpgradeRemaining( body, facility );

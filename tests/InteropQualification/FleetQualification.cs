@@ -518,6 +518,13 @@ internal static class FleetQualification {
         Require( fleet.Tick - before is 3839 or 3840 && SolarCatalog.CalendarDays( 60 ) == 1d / 24 &&
             FleetClock.Change( FleetClock.DefaultSpeed, faster: false ) == .75f && FleetClock.Change( 16, faster: true ) == 32,
             "one real second advances one campaign hour with fractional and high-speed controls" );
+        clock.Reset( );
+        before = fleet.Tick;
+        clock.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false,
+            afterStep: () => Thread.SpinWait( 100 ), workBudget: TimeSpan.FromTicks( 1 ) );
+        Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
+        clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
+        Require( fleet.Tick - before is 31 or 32, "yielding keeps the unprocessed ticks available for the next frame" );
     }
 
     private static void VerifyScoutToMars( ) {
@@ -681,7 +688,7 @@ internal static class FleetQualification {
         var campaign = new FleetCampaign( fleet, 37 );
         _ = campaign.System( FleetSimulation.Proxima );
         int commissioning = fleet.RouteTicks( miner ) + FleetSimulation.Facility( PlanetFacility.Skimmer ).Duration;
-        AdvanceUntil( fleet, () => fleet.Planet( prospect ).MineRemaining == 0, "arrival starts and completes construction", commissioning + 120 );
+        AdvanceUntil( fleet, () => fleet.Planet( prospect ).MineRemaining == 0, "rendezvous starts and completes construction", commissioning + Pacing.Ticks( 220 ) );
         campaign.Advance( );
         Require( campaign.TryTakeEvent( out var distress ) && distress == new CampaignEvent( CampaignEventKind.Distress, fleet ) &&
             !campaign.TryTakeEvent( out _ ), "the raid decision is delivered once, even with a remote chart open" );
@@ -1167,11 +1174,9 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site",
             fleet.RouteTicks( miner ) + Pacing.Ticks( 2 ) );
         var site = fleet.SitePosition( moon, PlanetFacility.Skimmer, 1 );
-        // At true scale the site and its builder share an orbit about the Moon: the same height, a few thousand kilometres
-        // apart on a body that orbits Earth 384,000 km out.
-        float siteHeight = WorldPoint.Distance( site, fleet.Bodies[moon].Center ), builderHeight = WorldPoint.Distance( fleet.Center( miner ), fleet.Bodies[moon].Center );
+        // Reaching the right orbit is only the first leg of the trip. Work starts beside the moving site.
         Require( fleet.SiteWorker( moon, PlanetFacility.Skimmer ) == miner && fleet.SolBody( 1 ) == moon &&
-            MathF.Abs( siteHeight - builderHeight ) < 0.02f * siteHeight && WorldPoint.Distance( site, fleet.Center( miner ) ) <= 2.01f * siteHeight &&
+            WorldPoint.Distance( site, fleet.Center( miner ) ) <= 24 &&
             fleet.CancelSite( moon, PlanetFacility.Skimmer ) && fleet.SiteWorker( moon, PlanetFacility.Skimmer ) is null &&
             fleet.Ore == originalOre && !fleet.CancelSite( moon, PlanetFacility.Skimmer ), "orbital extraction stays near its builder and can be canceled" );
         Require( fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "canceled extraction can be rebuilt" );
@@ -1457,7 +1462,7 @@ internal static class FleetQualification {
         AdvanceSurvey( fleet, body, "survey completes" );
         Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "piracy fixture opens a trade route" );
         int commissioning = Voyage( fleet, new( 1 ) ) + FleetSimulation.Facility( PlanetFacility.Skimmer ).Duration;
-        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining triggers advance warning", commissioning + 120 );
+        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining triggers advance warning", commissioning + Pacing.Ticks( 220 ) );
         // The map shows what each world yields per cycle and which worlds supply the homeworld: the working skimmer's
         // ore at Jupiter, and a link from Jupiter but never from the homeworld to itself.
         Require( fleet.OutputAt( body ).Ore == fleet.ExtractionIncome( body, fleet.Tick ) && fleet.OutputAt( body ).Ore > 0 &&

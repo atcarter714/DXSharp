@@ -12,7 +12,8 @@ internal static class HudRenderer {
     internal const uint Stride = 48;
     // Root constants: the viewport and depth scale, then the camera's three axes.
     internal const uint ConstantCount = 16;
-    internal const uint BufferBytes = HudCanvas.Capacity * Stride;
+    internal const uint WorldSpritesOffset = HudCanvas.Capacity * Stride;
+    internal const uint BufferBytes = WorldSpritesOffset + CelestialSystem.BodyCount * Stride;
 
     // Planet sprites are painted by the shared surface library, from the same style table as the system backdrop.
     private static string Shader( SurfaceCatalog surfaces ) => SpaceMaterials.Hlsl( surfaces ) + Glyphs;
@@ -128,9 +129,10 @@ internal static class HudRenderer {
 
     // Uploads the canvas's glyphs and records their draw; texture is the art atlas or artwork the glyphs sample.
     internal static void Draw( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, HudCanvas canvas,
-        int width, int height, SampledTexture2D texture ) {
+        int width, int height, SampledTexture2D texture, uint offset = 0 ) {
         var glyphs = canvas.Glyphs;
-        upload.Write<HudGlyph>( glyphs );
+        if ( glyphs.IsEmpty ) return;
+        upload.Write<HudGlyph>( glyphs, offset );
         commands.SetGraphicsPipeline( pipeline );
         var axes = canvas.View;
         Span<Vector4> constants = [
@@ -138,7 +140,7 @@ internal static class HudRenderer {
         ];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( constants ) );
         commands.SetGraphicsTexture( texture, 1 );
-        commands.SetVertexBuffer( 0, upload, Stride );
+        commands.SetVertexBuffer( 0, upload, Stride, offset, (uint)glyphs.Length * Stride );
         commands.Draw( 6, (uint)glyphs.Length );
     }
 }

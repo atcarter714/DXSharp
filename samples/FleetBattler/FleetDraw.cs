@@ -9,12 +9,11 @@ namespace FleetBattler;
 internal readonly record struct ThrusterEmitter( Vector3 Position, Vector3 Direction, float Width );
 
 internal static class FleetDraw {
-    internal const uint InstanceStride = 64, MaterialConstants = 28;
+    internal const uint InstanceStride = 64, MaterialConstants = 32;
 
     private const string Shader = """
-        // StarLight: the star's place in the plane (xy), the least scale a hull is drawn at (z, so a ship in Sol stays a few
-        // pixels across however far out the view is), and whether there is a star to light from (w).
-        cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Surface; float4 Emissive; float4 StarLight; };
+        // StarLight holds the 3D star position and a presence flag. HullView holds the eye direction and minimum hull scale.
+        cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Surface; float4 Emissive; float4 StarLight; float4 HullView; };
         Texture2D BaseColor : register(t0);
         SamplerState SurfaceSampler : register(s0);
         struct Input {
@@ -31,16 +30,17 @@ internal static class FleetDraw {
         struct Output { float4 position : SV_Position; float3 color : COLOR; float2 uv : TEXCOORD0; nointerpolation float construction : TEXCOORD1; float3 normal : NORMAL; float3 light : TEXCOORD2; };
         Output VS(Input input) {
             float2 right = float2(-input.heading.y, input.heading.x);
-            float scale = max(input.motion.z > 0 ? input.motion.z : 1, StarLight.z);
+            float scale = max(input.motion.z > 0 ? input.motion.z : 1, HullView.w);
             float2 xz = input.center + (right * input.position.x - input.heading * input.position.z) * scale;
+            float3 world = float3(xz.x, input.position.y * scale + input.place.x, xz.y);
             float2 normalXZ = right * input.normal.x - input.heading * input.normal.z;
             float3 normal = float3(normalXZ.x, input.normal.y, normalXZ.y);
-            float2 towardStar = StarLight.xy - xz;
-            float3 lightDir = StarLight.w > 0 ? normalize(float3(towardStar.x,max(14,length(towardStar)*.31),towardStar.y)) :
+            float3 towardStar = StarLight.xyz - world;
+            float3 lightDir = StarLight.w > 0 ? towardStar * rsqrt(max(dot(towardStar,towardStar),1e-20)) :
                 normalize(float3(-.45,.85,-.35));
             float light = .17 + .83 * saturate(dot(normal,lightDir));
             Output output;
-            output.position = mul(float4(xz.x, input.position.y * scale + input.place.x, xz.y, 1), ViewProjection);
+            output.position = mul(float4(world, 1), ViewProjection);
             output.color = input.color * input.tint.rgb * (light * input.tint.a);
             output.uv = input.uv;
             output.construction = input.motion.w;
@@ -51,8 +51,10 @@ internal static class FleetDraw {
         float4 PS(Output input) : SV_Target {
             if (input.construction < 0) clip(frac((input.position.x+input.position.y)*0.2)-0.42);
             float3 color = input.color * BaseColor.Sample(SurfaceSampler,input.uv).rgb;
-            float3 h = normalize(input.light+float3(0,1,0));
-            float gloss = pow(saturate(dot(normalize(input.normal),h)), lerp(64,4,Surface.y));
+            float3 normal = normalize(input.normal);
+            float3 halfway = input.light + HullView.xyz;
+            float3 h = halfway * rsqrt(max(dot(halfway,halfway),1e-20));
+            float gloss = dot(normal,input.light) > 0 ? pow(saturate(dot(normal,h)), lerp(64,4,Surface.y)) : 0;
             color = color*(1-Surface.x*0.10) + lerp(float3(0.04,0.04,0.04),color,Surface.x)*gloss*0.25 + Emissive.rgb;
             return float4(pow(saturate(color), 1.0 / 2.2), 1);
         }
@@ -153,19 +155,20 @@ internal static class FleetDraw {
     }
 
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, StaticMeshSet meshes,
-        GpuResource instances, uint count, Matrix4x4 viewProjection, uint start = 0, Vector2? star = null, float minScale = 0 ) {
+        GpuResource instances, uint count, Matrix4x4 viewProjection, uint start = 0, Vector3? star = null, float minScale = 0,
+        Vector3? viewToward = null ) {
         if ( count == 0 ) return;
         commands.SetGraphicsPipeline( pipeline );
-        SetScene( commands, viewProjection, star, minScale );
+        SetScene( commands, viewProjection, star, minScale, viewToward );
         commands.SetVertexBuffer( 1, instances, InstanceStride );
         for ( int i = 0; i < meshes.Count; ++i ) meshes.Draw( commands, i, 16, count, start );
     }
 
     // minScale is the least scale a hull is drawn at, in world units per model unit; zero draws every hull at its own.
-    internal static void SetScene( GraphicsCommandList commands, Matrix4x4 viewProjection, Vector2? star, float minScale = 0 ) {
+    private static void SetScene( GraphicsCommandList commands, Matrix4x4 viewProjection, Vector3? star, float minScale, Vector3? viewToward ) {
         ReadOnlySpan<Matrix4x4> constants = [viewProjection];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Matrix4x4, uint>( constants ) );
-        ReadOnlySpan<Vector4> light = [new( star ?? default, minScale, star.HasValue ? 1 : 0 )];
+        ReadOnlySpan<Vector4> light = [new( star ?? default, star.HasValue ? 1 : 0 ), new( viewToward ?? Vector3.UnitY, minScale )];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( light ), destinationOffset: 24 );
     }
 }

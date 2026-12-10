@@ -62,4 +62,9 @@ internal readonly record struct ViewAxes( Vector3 Right, Vector3 Up, Vector3 Tow
     // From a view matrix in System.Numerics' row-vector layout, whose columns are the camera's axes.
     internal static ViewAxes Of( Matrix4x4 view ) =>
         new( new( view.M11, view.M21, view.M31 ), new( view.M12, view.M22, view.M32 ), new( view.M13, view.M23, view.M33 ) );
+
+    internal Vector3 Project( Vector3 world ) {
+        var render = new Vector3( world.X, world.Z, world.Y );
+        return new( Vector3.Dot( render, Right ), Vector3.Dot( render, Up ), Vector3.Dot( render, Toward ) );
+    }
 }

@@ -20,15 +20,49 @@ internal sealed partial class FleetHud {
 
     internal FleetHud( SampledTexture2D atlas ) => _atlas = atlas;
 
+    internal void RecordWorldBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
+        ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
+        float worldPerPixel, float depthPerPixel ) {
+        _canvas.Begin( width, height );
+        _canvas.DepthPerPixel = depthPerPixel;
+        _canvas.View = axes;
+        for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i ) {
+            var center = bodies[i];
+            float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
+            if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
+                 center.Y + radius < 0 || center.Y - radius > height ) continue;
+            ref readonly var world = ref SolarCatalog.Get( i );
+            var position = fleet.VisualBody( i, interpolation ).Center;
+            float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
+            uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
+            // Pack the world-space ray to the Sun in the sphere shader's screen frame.
+            var toStar = Vector3.Normalize( axes.Project( WorldPoint.Delta( star, position ) ) );
+            uint light = (uint)Math.Clamp( (MathF.Atan2( -toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
+                | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
+            var occluder = Vector3.Zero;
+            uint occluderEighths = 0;
+            if ( world.Parent > 0 ) {
+                var parent = fleet.VisualBody( world.Parent, interpolation );
+                float unitKm = unit * worldPerPixel;
+                occluder = axes.Project( WorldPoint.Delta( parent.Center, position ) ) / unitKm;
+                occluder.Y = -occluder.Y;
+                occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
+            }
+            _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
+                new( occluder, center.W ), packedSpin | ((uint)i << 1) | occluderEighths << 23, light, GlyphKind.Body );
+        }
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, HudRenderer.WorldSpritesOffset );
+    }
 
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
-    internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, in FlightHudFrame frame, HudPanels panels ) {
+    internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, in FlightHudFrame frame, HudPanels panels,
+        DepthTarget? sceneDepth = null ) {
         var fleet = frame.Fleet;
         if ( frame.Width < 350 || frame.Height < 240 ) return;
+        // Scene depth is finished. The overlay uses depth independently to order its panels and text.
+        if ( sceneDepth is not null ) commands.ClearDepthStencil( sceneDepth );
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
-        _canvas.DepthPerPixel = frame.DepthPerPixel;
-        _canvas.View = frame.View;
         var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
@@ -124,33 +158,6 @@ internal sealed partial class FleetHud {
         else text.TryWrite( $"WINGS {fleet.WingsBuilt}/{FleetSimulation.WingGoal}  AMBER {fleet.AmberCount}", out length );
         _canvas.FitText( text[..length], right + 9, 120, 153, 1.05f, fleet.BlockadedSites > 0 ? SpaceDraw.Amber : Label );
 
-        if ( fleet.Solar && frame.Bodies.Length == CelestialSystem.BodyCount ) {
-            float depthPerPixel = _canvas.DepthPerPixel;
-            var star = frame.Bodies[0];
-            for ( int i = CelestialSystem.FrontierBodyCount; i < frame.Bodies.Length; ++i ) {
-                var center = frame.Bodies[i];
-                ref readonly var world = ref SolarCatalog.Get( i );
-                float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
-                float spin = fleet.BodySpin( i, frame.Interpolation, world.RotationHours );
-                uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
-                // Light and shadow in the sprite's frame: screen x, screen y down, and depth toward the eye in pixels.
-                var toStar = new Vector3( star.X - center.X, star.Y - center.Y, 0 );
-                toStar.Z = depthPerPixel > 0 ? (center.W - star.W) / depthPerPixel : new Vector2( toStar.X, toStar.Y ).Length( ) * .53f;
-                toStar = toStar.LengthSquared( ) > 1e-6f ? Vector3.Normalize( toStar ) : Vector3.UnitZ;
-                uint light = (uint)Math.Clamp( (MathF.Atan2( toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
-                    | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
-                var occluder = Vector3.Zero;
-                uint occluderEighths = 0;
-                if ( world.Parent > 0 && depthPerPixel > 0 ) {
-                    var parent = frame.Bodies[world.Parent];
-                    occluder = new Vector3( parent.X - center.X, parent.Y - center.Y, (center.W - parent.W) / depthPerPixel ) / unit;
-                    occluderEighths = (uint)Math.Clamp( parent.Z / unit * 8, 0, 511 );
-                }
-                _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                    new( occluder, depthPerPixel > 0 ? center.W : 1 ), packedSpin | ((uint)i << 1) | occluderEighths << 23,
-                    light, GlyphKind.Body );
-            }
-        }
         // Label the most important frame.Bodies first and drop any label that would overlap one already placed,
         // so the crowded inner system at full zoom shows the planets instead of a pile of names.
         bool names = !HasOverlays( fleet ) || (panels.Layers & HudLayers.Names) != 0;
@@ -306,13 +313,14 @@ internal sealed partial class FleetHud {
         }
 
         PanelAt( 14, layout.Bottom, layout.Width - 28, 50, SpaceDraw.Cyan );
-        int routeTicks = frame.SelectionCount > 0 && fleet.Frontier && frame.SurveyUnit is not null ? fleet.RouteTicks( frame.Selected ) : 0;
+        int routeTicks = frame.SelectionCount > 0 && fleet.Frontier && frame.SurveyUnit is not null ? fleet.ScheduledArrivalTicks( frame.Selected ) : 0;
         var phase = frame.SelectionCount > 0 && frame.SurveyUnit is not null ? fleet.RoutePhase( frame.Selected ) : NavigationPhase.Parked;
         int departure = phase == NavigationPhase.Window ? fleet.DepartureTicks( frame.Selected ) : 0;
         string? flightStatus = phase == NavigationPhase.Stranded ? fleet.StrandedStatus( frame.Selected )
-            : departure > 0 ? $"DEPART IN {TimeLeft( departure, frame.Speed )} / ARRIVAL IN {TimeLeft( routeTicks, frame.Speed )}"
-            : phase == NavigationPhase.Window ? PhaseName( phase )
-            : routeTicks > 0 ? $"{PhaseName( phase )} / ETA {TimeLeft( routeTicks, frame.Speed )}" : null;
+            : departure > 0 && routeTicks > 0 ? $"DEPART IN {TimeLeft( departure, frame.Speed )} / ARRIVAL IN {TimeLeft( routeTicks, frame.Speed )}"
+            : departure > 0 ? $"DEPART IN {TimeLeft( departure, frame.Speed )}"
+            : routeTicks > 0 ? $"{PhaseName( phase )} / ETA {TimeLeft( routeTicks, frame.Speed )}"
+            : phase != NavigationPhase.Parked ? PhaseName( phase ) : null;
         string instruction = frame.Notice ?? (fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
             : flightStatus ?? (fleet.Frontier ? fleet.Objective
             : fleet.Lost ? "DEFEAT / CYAN FLEET LOST"

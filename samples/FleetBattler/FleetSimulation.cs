@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using DXSharp.Framework.Workloads;
@@ -29,15 +30,18 @@ internal sealed class FleetClock {
     internal float Interpolation => (float)Math.Clamp( _remaining / FleetSimulation.StepSeconds, 0, 1 );
     internal void Reset( ) => _remaining = 0;
 
-    internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null ) {
+    internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null, TimeSpan workBudget = default ) {
         if ( paused ) return 0;
         double scaled = Math.Clamp( elapsed, 0, 0.125 ) * speed;
         _remaining = Math.Min( _remaining + scaled, 192 * FleetSimulation.StepSeconds );
+        long started = workBudget > TimeSpan.Zero ? Stopwatch.GetTimestamp( ) : 0;
         int steps = 0;
-        for ( ; steps < 96 && _remaining >= FleetSimulation.StepSeconds; ++steps ) {
+        while ( steps < 96 && _remaining >= FleetSimulation.StepSeconds ) {
             fleet.Step( );
             afterStep?.Invoke( );
+            ++steps;
             _remaining -= FleetSimulation.StepSeconds;
+            if ( started != 0 && Stopwatch.GetElapsedTime( started ) >= workBudget ) break;
         }
         return (float)(steps * FleetSimulation.StepSeconds);
     }
