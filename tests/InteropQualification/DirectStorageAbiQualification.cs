@@ -9,6 +9,10 @@ internal static class DirectStorageAbiQualification {
         if (IntPtr.Size != 8) throw new PlatformNotSupportedException("DirectStorage projection requires x64.");
         Size<DSTORAGE_QUEUE_DESC>(32);
         Size<DSTORAGE_QUEUE_INFO>(40);
+        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Capacity), 8);
+        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Priority), 12);
+        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Name), 16);
+        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Device), 24);
         Size<DSTORAGE_REQUEST_OPTIONS>(16);
         Size<DSTORAGE_SOURCE>(24);
         Size<DSTORAGE_DESTINATION>(40);
