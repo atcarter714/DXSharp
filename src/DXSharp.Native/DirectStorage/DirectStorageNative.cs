@@ -131,8 +131,22 @@ public unsafe partial interface IDStorageQueue {
     [PreserveSig] void RetrieveErrorRecord(void* record);
     [PreserveSig] void Query(DSTORAGE_QUEUE_INFO* info);
 }
-public static unsafe partial class DirectStorageNative {
-    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.UseDllDirectoryForDependencies)]
-    [LibraryImport("dstorage.dll", EntryPoint = "DStorageGetFactory")]
-    public static partial int DStorageGetFactory(Guid* iid, nint* result);
+public static unsafe class DirectStorageNative {
+    // Keep the module loaded for the lifetime of all COM objects created by its exports.
+    private static readonly Lazy<nint> Module = new(LoadModule);
+
+    private static nint LoadModule() {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new PlatformNotSupportedException("DirectStorage requires Windows x64.");
+        string path = Path.Combine(AppContext.BaseDirectory, "dstorage.dll");
+        if (!File.Exists(path))
+            throw new DllNotFoundException($"DirectStorage redistributable not found: {path}");
+        return NativeLibrary.Load(path, typeof(DirectStorageNative).Assembly,
+            DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
+    }
+
+    public static int DStorageGetFactory(Guid* iid, nint* result) {
+        nint export = NativeLibrary.GetExport(Module.Value, "DStorageGetFactory");
+        return ((delegate* unmanaged[Stdcall]<Guid*, nint*, int>)export)(iid, result);
+    }
 }
