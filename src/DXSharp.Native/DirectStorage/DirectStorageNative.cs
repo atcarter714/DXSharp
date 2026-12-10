@@ -3,10 +3,10 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 namespace Windows.Win32.Storage.DirectStorage;
 
-public enum DSTORAGE_REQUEST_SOURCE_TYPE : int {
+public enum DSTORAGE_REQUEST_SOURCE_TYPE : ulong {
     DSTORAGE_REQUEST_SOURCE_FILE = 0, DSTORAGE_REQUEST_SOURCE_MEMORY = 1
 }
-public enum DSTORAGE_REQUEST_DESTINATION_TYPE : int {
+public enum DSTORAGE_REQUEST_DESTINATION_TYPE : ulong {
     DSTORAGE_REQUEST_DESTINATION_MEMORY = 0, DSTORAGE_REQUEST_DESTINATION_BUFFER = 1,
     DSTORAGE_REQUEST_DESTINATION_TEXTURE_REGION = 2, DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES = 3,
     DSTORAGE_REQUEST_DESTINATION_TILES = 4, DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES_RANGE = 5
@@ -18,8 +18,8 @@ public enum DSTORAGE_PRIORITY : int {
 [StructLayout(LayoutKind.Explicit, Size = 32)]
 public unsafe struct DSTORAGE_QUEUE_DESC {
     [FieldOffset(0)] public DSTORAGE_REQUEST_SOURCE_TYPE SourceType;
-    [FieldOffset(4)] public ushort Capacity;
-    [FieldOffset(8)] public DSTORAGE_PRIORITY Priority;
+    [FieldOffset(8)] public ushort Capacity;
+    [FieldOffset(12)] public DSTORAGE_PRIORITY Priority;
     [FieldOffset(16)] public byte* Name;
     [FieldOffset(24)] public nint Device;
 }
@@ -116,7 +116,7 @@ public unsafe partial interface IDStorageFile {
 }
 [GeneratedComInterface, Guid("82397587-7CD5-453B-A02E-31379BD64656")]
 public partial interface IDStorageStatusArray {
-    [PreserveSig] [return: MarshalAs(UnmanagedType.I1)] bool IsComplete(uint index);
+    [PreserveSig] int IsComplete(uint index);
     [PreserveSig] int GetHResult(uint index);
 }
 [GeneratedComInterface, Guid("CFDBD83F-9E06-4FDA-8EA5-69042137F49B")]
