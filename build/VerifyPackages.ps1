@@ -17,7 +17,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($version)) {
         throw 'Unable to evaluate the package version.'
     }
-    foreach ($name in @('DXSharp', 'DXSharp.Dxc', 'DXSharp.Framework', 'DXSharp.Framework.Desktop', 'DXSharp.Framework.Wpf', 'DXSharp.Framework.WinUI', 'DXSharp.Media', 'DXSharp.Native', 'DXSharp.Assets', 'DXSharp.Core', 'DXSharp.DirectML')) {
+    foreach ($name in @('DXSharp', 'DXSharp.Dxc', 'DXSharp.Framework', 'DXSharp.Framework.Desktop', 'DXSharp.Framework.Wpf', 'DXSharp.Framework.WinUI', 'DXSharp.Media', 'DXSharp.Native', 'DXSharp.Assets', 'DXSharp.Mathematics', 'DXSharp.Core', 'DXSharp.DirectML')) {
         $path = Join-Path $packageDirectory "$name.$version.nupkg"
         if (-not (Test-Path $path)) { throw "Missing package: $path" }
         $archive = [System.IO.Compression.ZipFile]::OpenRead($path)
@@ -32,16 +32,16 @@ try {
                 ('Microsoft.WindowsDesktop.App.WPF' -notin $frameworkReferences -or 'Microsoft.WindowsDesktop.App.WindowsForms' -in $frameworkReferences)) {
                 throw 'The WPF package must declare WPF without acquiring Windows Forms.'
             }
-            if ($name -in @('DXSharp.Native', 'DXSharp.Core', 'DXSharp.Framework', 'DXSharp.Assets', 'DXSharp.Media') -and
+            if ($name -in @('DXSharp.Native', 'DXSharp.Core', 'DXSharp.Framework', 'DXSharp.Assets', 'DXSharp.Mathematics', 'DXSharp.Media') -and
                 @($frameworkReferences | Where-Object { $_ -like 'Microsoft.WindowsDesktop*' }).Count -gt 0) {
                 throw "Optional desktop framework leaked into $name."
             }
             $assemblies = @($archive.Entries | Where-Object FullName -CLike "lib/*/$name.dll")
             if ($assemblies.Count -eq 0) { throw "No library assembly found in $path" }
-            if ($name -in @('DXSharp.Native', 'DXSharp.Core', 'DXSharp.DirectML', 'DXSharp.Framework.Desktop', 'DXSharp.Framework.Wpf', 'DXSharp.Framework.WinUI', 'DXSharp.Assets', 'DXSharp.Framework', 'DXSharp.Media')) {
+            if ($name -in @('DXSharp.Native', 'DXSharp.Core', 'DXSharp.DirectML', 'DXSharp.Framework.Desktop', 'DXSharp.Framework.Wpf', 'DXSharp.Framework.WinUI', 'DXSharp.Assets', 'DXSharp.Mathematics', 'DXSharp.Framework', 'DXSharp.Media')) {
                 foreach ($major in '10', '11') {
                     # NuGet normalizes the trailing zero of the Windows platform version.
-                    $framework = if ($name -eq 'DXSharp.Assets') { "net$major.0" } else { "net$major.0-windows10.0.26100" }
+                    $framework = if ($name -in @('DXSharp.Assets', 'DXSharp.Mathematics')) { "net$major.0" } else { "net$major.0-windows10.0.26100" }
                     if ($null -eq $archive.GetEntry("lib/$framework/$name.dll")) { throw "Missing $framework asset in $path" }
                 }
             }
@@ -85,6 +85,7 @@ try {
     <PackageReference Include="DXSharp.Framework.Desktop" Version="$version" />
     <PackageReference Include="DXSharp.DirectML" Version="$version" />
     <PackageReference Include="DXSharp.Assets" Version="$version" />
+    <PackageReference Include="DXSharp.Mathematics" Version="$version" />
   </ItemGroup>
 </Project>
 "@ | Set-Content (Join-Path $consumerDirectory 'Consumer.csproj')
@@ -94,7 +95,7 @@ internal static class PackageSurfaces {
     internal static readonly System.Type[] Types = [typeof(DXSharp.Direct3D12.IDevice), typeof(DXSharp.Dxc.ShaderBuilder),
         typeof(DXSharp.Graphics.GraphicsDevice), typeof(Windows.Win32.Graphics.Direct3D12.ID3D12Device16), typeof(Windows.Win32.Graphics.Direct3D12.ID3D12GraphicsCommandList12),
         typeof(Windows.Win32.Graphics.Direct2D.ID2D1DeviceContext), typeof(Windows.Win32.Media.Audio.XAudio2.IXAudio2),
-        typeof(DXSharp.Assets.GltfModel)];
+        typeof(DXSharp.Assets.GltfModel), typeof(DXSharp.Mathematics.Vector3d)];
 }
 '@ | Set-Content (Join-Path $consumerDirectory 'PackageSurfaces.cs')
     @"
