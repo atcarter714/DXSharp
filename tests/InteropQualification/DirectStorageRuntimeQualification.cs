@@ -6,6 +6,10 @@ namespace InteropQualification;
 internal static class DirectStorageRuntimeQualification {
     internal static void Run() {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        Console.WriteLine($"Process: {Environment.ProcessPath}");
+        Console.WriteLine($"Base directory: {AppContext.BaseDirectory}");
+        Console.WriteLine($"Working directory: {Environment.CurrentDirectory}");
+        Console.WriteLine($"DirectStorage module: {Windows.Win32.Storage.DirectStorage.DirectStorageNative.LoadedModulePath}");
         string path = Path.Combine(Path.GetTempPath(), $"dxsharp-storage-{Guid.NewGuid():N}.bin");
         const int count = 65536, offset = 4096;
         byte[] expected = new byte[count + offset];
