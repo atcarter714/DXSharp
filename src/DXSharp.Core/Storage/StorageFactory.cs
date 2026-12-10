@@ -135,7 +135,17 @@ public sealed unsafe class StorageQueue : IDisposable {
         _queue.Interface.EnqueueStatus(lease.Pointer, 0);
         _queue.Interface.Submit();
         // Do not return while native storage can still write into a pinned or borrowed destination.
-        while (status.Interface.IsComplete(0) == 0) Thread.Sleep(1);
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        try {
+            while (!status.Interface.IsComplete(0)) {
+                if (deadline.Elapsed >= TimeSpan.FromSeconds(30)) throw new TimeoutException("DirectStorage read timed out.");
+                Thread.Sleep(1);
+            }
+        } catch {
+            // Close prevents further requests from completing before the caller's destination is released.
+            Dispose();
+            throw;
+        }
         Results.Check(status.Interface.GetHResult(0), "DirectStorage read");
     }
 
