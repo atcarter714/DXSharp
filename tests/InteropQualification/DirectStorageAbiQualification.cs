@@ -10,7 +10,7 @@ internal static class DirectStorageAbiQualification {
         Size<DSTORAGE_QUEUE_DESC>(32);
         Size<DSTORAGE_QUEUE_INFO>(40);
         Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Capacity), 8);
-        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Priority), 12);
+        Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Priority), 10);
         Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Name), 16);
         Offset<DSTORAGE_QUEUE_DESC>(nameof(DSTORAGE_QUEUE_DESC.Device), 24);
         Size<DSTORAGE_REQUEST_OPTIONS>(16);
