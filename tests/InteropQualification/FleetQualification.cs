@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FleetBattler;
-using FleetBattler.Engine;
+using DXSharp.Framework.Workloads;
 using Ephemeris = FleetBattler.Orbits.Ephemeris;
 using PilotPhase = FleetBattler.Orbits.PilotPhase;
 
