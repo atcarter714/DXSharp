@@ -56,6 +56,26 @@ static void Inventory() {
     TYPE(DSTORAGE_CONFIGURATION1);
     TYPE(DSTORAGE_CONFIGURATION2);
     TYPE(DSTORAGE_ERROR_RECORD);
+    FIELD(DSTORAGE_QUEUE_DESC, SourceType);
+    FIELD(DSTORAGE_QUEUE_DESC, Capacity);
+    FIELD(DSTORAGE_QUEUE_DESC, Priority);
+    FIELD(DSTORAGE_QUEUE_DESC, Name);
+    FIELD(DSTORAGE_QUEUE_DESC, Device);
+    DSTORAGE_REQUEST_OPTIONS bits{};
+    bits.CompressionFormat = static_cast<DSTORAGE_COMPRESSION_FORMAT>(0x12);
+    bits.GaclTransformType = static_cast<DSTORAGE_GACL_SHUFFLE_TRANSFORM_TYPE>(0x34);
+    bits.SourceType = DSTORAGE_REQUEST_SOURCE_MEMORY;
+    bits.DestinationType = DSTORAGE_REQUEST_DESTINATION_BUFFER;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(&bits);
+    for (size_t i = 0; i < sizeof(bits); ++i) {
+        unsigned char expected = i == 0 ? 0x12 : i == 1 ? 0x34 : i == 8 ? 3 : 0;
+        if (bytes[i] != expected) throw std::runtime_error("Request options ABI differs from managed projection");
+    }
+    if (offsetof(DSTORAGE_QUEUE_DESC, Capacity) != 8 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Priority) != 12 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Name) != 16 ||
+        offsetof(DSTORAGE_QUEUE_DESC, Device) != 24)
+        throw std::runtime_error("Queue descriptor ABI differs from managed projection");
     FIELD(DSTORAGE_REQUEST, Options);
     FIELD(DSTORAGE_REQUEST, Source);
     FIELD(DSTORAGE_REQUEST, Destination);
