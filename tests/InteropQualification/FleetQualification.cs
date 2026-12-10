@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FleetBattler;
-using FleetBattler.Engine;
+using DXSharp.Framework.Workloads;
 using Ephemeris = FleetBattler.Orbits.Ephemeris;
 using PilotPhase = FleetBattler.Orbits.PilotPhase;
 
@@ -2707,6 +2707,21 @@ internal static class FleetQualification {
         var last = WorkSchedulerExtensions.Batch( batches - 1, Count, 257 );
         Require( batches == 78 && last.End == Count && last.Count == Count - 77 * 257 && WorkSchedulerExtensions.BatchCount( 0, 64 ) == 0,
             "batches are fixed by count and size alone, so every machine splits work the same way" );
+        var extreme = WorkSchedulerExtensions.Batch( 1, int.MaxValue, int.MaxValue - 1 );
+        Require( WorkSchedulerExtensions.BatchCount( int.MaxValue, 2 ) == 1_073_741_824 &&
+            extreme.Start == int.MaxValue - 1 && extreme.End == int.MaxValue && extreme.Count == 1,
+            "batch partition arithmetic does not overflow" );
+        bool badSize = false, badCount = false, badIndex = false;
+        try { WorkSchedulerExtensions.BatchCount( 1, 0 ); } catch ( ArgumentOutOfRangeException ) { badSize = true; }
+        try { WorkSchedulerExtensions.BatchCount( -1, 1 ); } catch ( ArgumentOutOfRangeException ) { badCount = true; }
+        try { WorkSchedulerExtensions.Batch( 2, 2, 1 ); } catch ( ArgumentOutOfRangeException ) { badIndex = true; }
+        Require( badSize && badCount && badIndex, "invalid workload partitions are rejected" );
+        int[] untouched = new int[4];
+        var failed = new WorkHandle( Task.FromException( new InvalidOperationException( "dependency failed" ) ) );
+        bool dependencyFailed = false;
+        try { threaded.Complete( threaded.Schedule( new SquareJob( untouched ), 4, 1, failed ) ); }
+        catch ( InvalidOperationException error ) when ( error.Message == "dependency failed" ) { dependencyFailed = true; }
+        Require( dependencyFailed && untouched.All( value => value == 0 ), "failed dependencies prevent dependent work" );
         int[] source = new int[Count], doubled = new int[Count];
         var first = threaded.Schedule( new SquareJob( source ), Count, 64 );
         threaded.Complete( threaded.Schedule( new DoubleJob( source, doubled ), Count, 64, first ) );
