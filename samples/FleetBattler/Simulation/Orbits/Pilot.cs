@@ -227,11 +227,16 @@ internal static class Pilot {
         }
 
         internal double Standoff => Goal.Ship >= 0 || Goal.HasBerth ? Goal.Standoff : Math.Max( 3 * System.Radius[Goal.Body], 20 );
+        internal bool CircularBerth => Goal.HasBerth && System.SphereOfInfluence[Goal.Body] > 0;
 
         // The ship or moonlet to meet at time t, relative to its frame, with the standoff point behind it. A ship is
         // assumed to coast on its present conic.
         internal (Vector3d Position, Vector3d Velocity) TargetAt( double t ) {
             var goal = Goal;
+            if ( CircularBerth ) {
+                double speed = Math.Sqrt( System.Mu[goal.Body] / goal.Radius );
+                return goal.BerthAt( System, t - Standoff / speed );
+            }
             var (position, velocity) = goal.Ship >= 0
                 ? Kepler.Propagate( Flight.Position[goal.Ship], Flight.Velocity[goal.Ship], System.Mu[Flight.Body[goal.Ship]], t - Now )
                 : goal.HasBerth ? goal.BerthAt( System, t ) : System.Local( goal.Body, t );
@@ -810,7 +815,8 @@ internal static class Pilot {
         if ( (distance < near || beside <= around) && drift < slow ) {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
-            Keep( c, position + velocity.Normalized * c.Standoff, velocity );
+            if ( c.CircularBerth ) KeepBerth( c );
+            else Keep( c, position + velocity.Normalized * c.Standoff, velocity );
             return;
         }
         if ( c.Body != 0 ) {
@@ -846,6 +852,19 @@ internal static class Pilot {
         var dv = targetVelocity.Normalized * Math.Sqrt( speed ) - c.Velocity;
         if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
         c.Flight.Schedule( c.Ship, new( c.Now + 30 + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
+    }
+
+    // At a circular berth, match the target's period using the tangent at the ship's burn position.
+    // Copying a different point's tangent adds radial velocity and can push the ship out of the working berth.
+    private static void KeepBerth( in Context c ) {
+        const double lead = 30;
+        var (position, velocity) = Kepler.Propagate( c.Position, c.Velocity, c.Mu, lead );
+        double speedSquared = c.Mu * (2 / position.Length - 1 / c.Goal.Radius);
+        if ( speedSquared <= 0 ) return;
+        var tangent = new Vector3d( -position.Y, position.X, 0 ).Normalized;
+        var dv = tangent * Math.Sqrt( speedSquared ) - velocity;
+        if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
+        c.Flight.Schedule( c.Ship, new( c.Now + lead + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
     }
 
     // The burn at the leg's arrival that leaves the ship moving with the target, planned once arrival is close.

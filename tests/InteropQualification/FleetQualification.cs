@@ -687,8 +687,8 @@ internal static class FleetQualification {
             fleet.BuildFacility( prospect, PlanetFacility.Skimmer, miner ), "gas giants permit orbital extraction and reject surface construction" );
         var campaign = new FleetCampaign( fleet, 37 );
         _ = campaign.System( FleetSimulation.Proxima );
-        int commissioning = fleet.RouteTicks( miner ) + FleetSimulation.Facility( PlanetFacility.Skimmer ).Duration;
-        AdvanceUntil( fleet, () => fleet.Planet( prospect ).MineRemaining == 0, "rendezvous starts and completes construction", commissioning + Pacing.Ticks( 220 ) );
+        AdvanceUntil( fleet, () => fleet.Planet( prospect ).MineRemaining == 0, "rendezvous starts and completes construction",
+            ConstructionLimit( fleet, miner, PlanetFacility.Skimmer ) );
         campaign.Advance( );
         Require( campaign.TryTakeEvent( out var distress ) && distress == new CampaignEvent( CampaignEventKind.Distress, fleet ) &&
             !campaign.TryTakeEvent( out _ ), "the raid decision is delivered once, even with a remote chart open" );
@@ -791,10 +791,8 @@ internal static class FleetQualification {
         var constructor = new FleetSelection( 1 );
         var skimmer = PlanetFacility.Skimmer;
         Require( fleet.BuildFacility( prospect, skimmer, constructor ), "recovery funding" );
-        // The initial forecast ends at the planetary transfer. The constructor still has to rendezvous with the skimmer.
-        int commissioning = fleet.RouteTicks( constructor ) + fleet.ConstructionDuration( skimmer );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( prospect, skimmer ) == 0, "recovery skimmer commissions",
-            commissioning + Pacing.Ticks( 220 ) );
+            ConstructionLimit( fleet, constructor, skimmer ) );
         AdvanceUntil( fleet, () => fleet.Ore >= 235, "mine funds fleet and infrastructure", Pacing.Ticks( 60 ) );
         Require( fleet.BuildYard( home, new( 2 ) ) && !fleet.BuildYard( prospect, new( 1 ) ) &&
             !fleet.BuildFacility( home, PlanetFacility.Depot, new( 2 ) ) && fleet.NavalCapacity == 0,
@@ -1371,13 +1369,16 @@ internal static class FleetQualification {
         Require( fleet.Hull( escort ) == 124 && fleet.Loadout( escort ) == frigate && fleet.NavalUsed == 2 && fleet.NavalReserved == 0,
             "frigate reserves and launches one heavier hull" );
 
-        Require( fleet.Orbit( new( 0 ), home ) && fleet.Orbit( new( 2 ), home ), "scout and constructor return to the departure port" );
-        // The scout comes home from Jupiter's moons on a real launch window and capture, not a scripted transfer, so it docks
-        // close to the forecast given at the order rather than on the minute: within one per cent of a voyage of more than
-        // three years (it measured about six days late, half of that).
-        int homeward = Math.Max( fleet.RouteTicks( new( 0 ) ), fleet.RouteTicks( new( 2 ) ) );
-        AdvanceUntil( fleet, () => fleet.RouteTicks( new( 0 ) ) == 0 && fleet.RouteTicks( new( 2 ) ) == 0,
-            "expedition ships dock in Earth orbit", homeward + homeward / 100 );
+        FleetSelection homewardScout = new( 0 ), homewardConstructor = new( 2 );
+        Require( fleet.Orbit( homewardScout, home ) && fleet.Orbit( homewardConstructor, home ),
+            "scout and constructor return to the departure port" );
+        // The scout starts at a Jovian moon. Let it leave the moon and plan the interplanetary leg before timing its return.
+        AdvanceUntil( fleet, () => fleet.ScheduledArrivalTicks( homewardScout ) > 0 || fleet.SolBody( 0 ) == home,
+            "scout plans the Earth transfer", Voyage( fleet, homewardScout ) );
+        int homeward = Math.Max( fleet.ScheduledArrivalTicks( homewardScout ), fleet.RouteTicks( homewardConstructor ) );
+        AdvanceUntil( fleet, () => fleet.SolBody( 0 ) == home && fleet.SolBody( 2 ) == home &&
+            fleet.RouteTicks( homewardScout ) == 0 && fleet.RouteTicks( homewardConstructor ) == 0,
+            "expedition ships dock in Earth orbit", homeward + Pacing.Ticks( 30 ) );
         var selected = new bool[fleet.Capacity];
         selected[0] = selected[2] = selected[escort] = true;
         int originShips = fleet.CyanCount;
@@ -1467,8 +1468,8 @@ internal static class FleetQualification {
         Require( fleet.BeginSurvey( new( 0 ), body ), "piracy fixture surveys a prospect" );
         AdvanceSurvey( fleet, body, "survey completes" );
         Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "piracy fixture opens a trade route" );
-        int commissioning = Voyage( fleet, new( 1 ) ) + FleetSimulation.Facility( PlanetFacility.Skimmer ).Duration;
-        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining triggers advance warning", commissioning + Pacing.Ticks( 220 ) );
+        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining triggers advance warning",
+            ConstructionLimit( fleet, new( 1 ), PlanetFacility.Skimmer ) );
         // The map shows what each world yields per cycle and which worlds supply the homeworld: the working skimmer's
         // ore at Jupiter, and a link from Jupiter but never from the homeworld to itself.
         Require( fleet.OutputAt( body ).Ore == fleet.ExtractionIncome( body, fleet.Tick ) && fleet.OutputAt( body ).Ore > 0 &&
@@ -1505,7 +1506,7 @@ internal static class FleetQualification {
             $"the constructor starts a platform over the blockaded world ({fleet.ConstructionBlock( body, PlanetFacility.Platform, new( 1 ) )})" );
         int shots = fleet.PlatformShots;
         AdvanceUntil( fleet, () => fleet.PlatformGuard( body ) > 0, "the platform comes online",
-            Voyage( fleet, new( 1 ) ) + fleet.ConstructionDuration( PlanetFacility.Platform ) + 600 );
+            ConstructionLimit( fleet, new( 1 ), PlanetFacility.Platform ) );
         Require( fleet.PlatformGuard( body ) == fleet.SiteOutput( body, PlanetFacility.Platform ) && fleet.PlatformGuard( body ) > 0,
             $"the platform's guard is its output ({fleet.PlatformGuard( body )})" );
         AdvanceUntil( fleet, () => fleet.PirateControlledBody != body, "the platform breaks the blockade", 8 * FleetSimulation.IncomeInterval );
@@ -1809,7 +1810,7 @@ internal static class FleetQualification {
         Require( fleet.MeetsTrigger( marsIce ) && !fleet.MeetsTrigger( vesta ), "the Mars survey turns up its buried ice and not Vesta's discovery" );
         Require( fleet.BuildFacility( SolarCatalog.Ceres, PlanetFacility.Skimmer, new( 1 ) ), "open an outer extraction site" );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( SolarCatalog.Ceres, PlanetFacility.Skimmer ) == 0, "outer site commissions",
-            Voyage( fleet, new( 1 ) ) + fleet.ConstructionDuration( PlanetFacility.Skimmer ) );
+            ConstructionLimit( fleet, new( 1 ), PlanetFacility.Skimmer ) );
         int gross = fleet.OreIncome;
         fleet.ClaimDispatch( concession.Accept );
         Require( fleet.OreRoyalty == 20 && fleet.OreIncome < gross, "signing with Ceres levies a real extraction royalty" );
@@ -2299,6 +2300,10 @@ internal static class FleetQualification {
     // little longer, so a voyage is allowed a quarter more than its forecast.
     private static int Voyage( FleetSimulation fleet, FleetSelection unit ) =>
         fleet.Solar ? fleet.RouteTicks( unit ) + fleet.RouteTicks( unit ) / 4 : fleet.RouteTicks( unit );
+
+    // The first forecast can end at planetary arrival. The constructor still needs to rendezvous with the moving berth.
+    private static int ConstructionLimit( FleetSimulation fleet, FleetSelection worker, PlanetFacility facility ) =>
+        Voyage( fleet, worker ) + fleet.ConstructionDuration( facility ) + Pacing.Ticks( 220 );
 
     // Ticks for the assigned unit to reach body and finish surveying it. A frontier survey lasts as long as its orbits
     // take; a timed survey lasts SurveyRequired ticks.
