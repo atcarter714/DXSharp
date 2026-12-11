@@ -54,8 +54,8 @@ internal static class GpuWorkQualification {
         Require(rejected,"callback failure propagation");
         var second=gpu.Schedule(commands => {
             commands.Transition(values,ResourceState.Common,ResourceState.UnorderedAccess);
-            var jobs=new ComputeJobBatch(commands,buffers);
-            jobs.DispatchGroups(increment,grid,1,1,parameters);
+            var jobs=new ComputeSequence(commands);
+            jobs.Dispatch(increment,grid,[new ComputeBufferBinding(0,values,ComputeBufferKind.UnorderedAccess,true)],1,parameters);
             commands.Transition(values,ResourceState.UnorderedAccess,ResourceState.CopySource);
             commands.CopyBuffer(values,readback,bytes);
             commands.Transition(values,ResourceState.CopySource,ResourceState.Common);
