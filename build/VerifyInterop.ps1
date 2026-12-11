@@ -3,6 +3,7 @@ param(
     [ValidateSet('Debug', 'Release')] [string] $Configuration = 'Debug',
     [ValidateSet('x64')] [string] $Architecture = 'x64',
     [ValidateSet('10', '11')] [string] $RuntimeMajor = '10',
+    [ValidateSet('All', 'SDK', 'Fleet')] [string] $Suite = 'All',
     [switch] $PublishAot
 )
 $ErrorActionPreference = 'Stop'
@@ -34,13 +35,16 @@ try {
     Invoke-Checked 'dotnet' @('build', $project, '-c', $Configuration, '-f', $framework, '--no-restore', '-m:1', "-p:DXSharpRuntimeMajor=$RuntimeMajor", "-p:DXSharpNativeFixture=$fixture")
     $managed = (& dotnet msbuild $project "-p:Configuration=$Configuration" "-p:TargetFramework=$framework" -getProperty:TargetPath -nologo | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $managed)) { throw 'Unable to locate the built qualification assembly.' }
-    Invoke-Checked 'dotnet' @($managed)
+    $suiteArgs = @()
+    if ($Suite -eq 'SDK') { $suiteArgs = @('--sdk') }
+    if ($Suite -eq 'Fleet') { $suiteArgs = @('--fleet') }
+    Invoke-Checked 'dotnet' (@($managed) + $suiteArgs)
     if ($PublishAot) {
         $publish = Join-Path $repoRoot "artifacts/qualification-aot/net$RuntimeMajor/$rid"
         Invoke-Checked 'dotnet' @('publish', $project, '-m:1', '-c', $Configuration, '-f', $framework, '-r', $rid, '-p:PublishAot=true', "-p:DXSharpRuntimeMajor=$RuntimeMajor",
             "-p:DXSharpNativeFixture=$fixture", '-o', $publish)
         Copy-Item $fixture $publish -Force
         $executable = Join-Path $publish $(if ($IsWindows) { 'InteropQualification.exe' } else { 'InteropQualification' })
-        Invoke-Checked $executable @()
+        Invoke-Checked $executable $suiteArgs
     }
 } finally { Pop-Location }
