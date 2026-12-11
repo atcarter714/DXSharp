@@ -1317,8 +1317,14 @@ internal static class FleetQualification {
         Require( fleet.ConstructionBlock( moon, PlanetFacility.Yard, new( 1 ) ) == "SHIPYARD NEEDS 6 POPULATION" &&
             fleet.ColonyBlock( moon, unit ) == "BUILD A LANDING DEPOT FIRST" &&
             fleet.BuildFacility( moon, PlanetFacility.Depot, new( 1 ) ), "survey alone cannot establish a colony or an orbital shipyard" );
-        AdvanceUntil( fleet, () => fleet.DepotAt( moon ) == 0, "landing depot supplies the colony",
-            ConstructionLimit( fleet, new( 1 ), PlanetFacility.Depot ) );
+        int depotLimit = ConstructionLimit( fleet, new( 1 ), PlanetFacility.Depot );
+        for ( int step = 0; step < depotLimit && fleet.DepotAt( moon ) != 0; ++step ) {
+            if ( step % Math.Max( 1, depotLimit / 16 ) == 0 )
+                Console.WriteLine( "Lunar depot: " + fleet.SiteRendezvousDiagnostic( new( 1 ), moon, PlanetFacility.Depot ) );
+            fleet.Step( );
+        }
+        Require( fleet.DepotAt( moon ) == 0, "landing depot supplies the colony: " +
+            fleet.SiteRendezvousDiagnostic( new( 1 ), moon, PlanetFacility.Depot ) );
         Span<PlanetFacility> catalog = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         int catalogRows = fleet.CatalogSites( moon, SiteLayer.Orbit, catalog );
         Require( fleet.ColonyShipHint( ) is null && fleet.ColonyBlock( moon, null ) == "SELECT A COLONY SHIP" &&
