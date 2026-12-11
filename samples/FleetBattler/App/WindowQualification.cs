@@ -195,6 +195,16 @@ internal sealed class WindowQualification {
                 var labelCenter = new Point( (int)(sunLabel.X + sunLabel.Z / 2), (int)(sunLabel.Y + sunLabel.W / 2) );
                 if ( sunLabel.Z <= 0 || _view.PickBody( _player.Fleet, labelCenter ) != 0 )
                     throw new InvalidOperationException( "The Sun's visible map label must be pickable." );
+                if ( _view.Navigator is not { Next: >= 0 } navigator )
+                    throw new InvalidOperationException( "The system navigator needs an outward destination." );
+                float hudScale = HudCanvas.ScaleFor( _view.Viewport.Width, _view.Viewport.Height );
+                int arrowX = (int)(_view.Viewport.Width / 2f + 105 * hudScale);
+                int arrowY = (int)(_view.Viewport.Height - 38 * hudScale);
+                nint arrow = (arrowY << 16) | (arrowX & 0xffff);
+                SendWindowMessage( window.Handle, LeftDownMessage, 1, arrow );
+                SendWindowMessage( window.Handle, LeftUpMessage, 0, arrow );
+                if ( _camera.TrackedBody != navigator.Next || _player.Planet != navigator.Next )
+                    throw new InvalidOperationException( "Navigator arrows must focus and inspect the same world." );
                 var pick = new FrameView( 0 );
                 int mars = SolarCatalog.Find( "mars" ), deimos = SolarCatalog.Find( "deimos" );
                 pick.ScreenBodies[mars] = new( 400, 400, 3, .5f );

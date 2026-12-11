@@ -10,7 +10,7 @@ internal static class HudFont {
             >= 'A' and <= 'Z' => Font[c - 'A'],
             >= '0' and <= '9' => Font[c - '0' + 26],
             '/' => Font[36], '-' => Font[37],
-            '+' => Plus, '.' => Period, ':' => Colon, '\'' => Apostrophe, ',' => Comma, '?' => Question, '>' => Arrow,
+            '+' => Plus, '.' => Period, ':' => Colon, '\'' => Apostrophe, ',' => Comma, '?' => Question, '>' => Arrow, '%' => Percent,
             _ => null
         };
         return rows is null ? null : Pack( rows );
@@ -25,6 +25,7 @@ internal static class HudFont {
     private static readonly uint[] Period = [0, 0, 0, 0, 0, 4, 4], Colon = [0, 4, 4, 0, 4, 4, 0],
         Apostrophe = [4, 4, 2, 0, 0, 0, 0], Comma = [0, 0, 0, 0, 4, 4, 2], Question = [14, 17, 16, 8, 4, 0, 4], Arrow = [1, 3, 7, 15, 7, 3, 1];
     private static readonly uint[] Plus = [0, 4, 4, 31, 4, 4, 0];
+    private static readonly uint[] Percent = [3, 19, 8, 4, 2, 25, 24];
 
     // Rows are stored with the leftmost pixel in the low bit.
     private static readonly uint[][] Font = [

@@ -3,7 +3,7 @@ using DXSharp.Framework.Workloads;
 
 namespace FleetBattler;
 
-internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist, Window, Stranded }
+internal enum NavigationPhase { Parked, Burn, Coast, Brake, Intercept, Correction, Turnover, GravityAssist, Window, Stranded, Settling, Planning }
 
 internal sealed partial class FleetSimulation {
     internal readonly record struct Transfer( int Start, int End, WorldPoint From, WorldPoint To, Vector2 Departure,

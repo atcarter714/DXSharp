@@ -229,7 +229,10 @@ internal sealed class InputRouter {
                     case HudAction.ToggleLayer: _player.Panels.Layers ^= (HudLayers)hit.Index; break;
                     case HudAction.Navigate when _view.Navigator is { } view:
                         int destination = hit.Index < 0 ? view.Previous : hit.Index > 0 ? view.Next : view.Current;
-                        if ( destination >= 0 ) _camera.FocusBody( _player.Fleet, destination, _view.Interpolation );
+                        if ( destination >= 0 ) {
+                            _camera.FocusBody( _player.Fleet, destination, _view.Interpolation );
+                            _player.PlanetOrder( PlanetAction.Inspect, destination );
+                        }
                         break;
                     case HudAction.Speed: _player.ChangeSpeed( increase: true ); break;
                     case HudAction.Slower: _player.ChangeSpeed( increase: false ); break;

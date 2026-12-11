@@ -14,7 +14,7 @@ internal sealed class Jukebox {
     internal static Jukebox Read( string path ) {
         if ( !File.Exists( path ) ) return new( );
         using var stream = File.OpenRead( path );
-        using var document = JsonDocument.Parse( stream );
+        using var document = JsonDocument.Parse( stream, new JsonDocumentOptions { AllowTrailingCommas = true } );
         return Parse( document.RootElement );
     }
 

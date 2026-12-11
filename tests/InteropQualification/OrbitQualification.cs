@@ -13,9 +13,26 @@ internal static class OrbitQualification {
         VerifySolEphemeris( );
         VerifyCalendar( );
         VerifyLambert( );
+        VerifyLambertRevolutions( );
         VerifyFlyby( );
         VerifySpheres( );
         VerifyLunarSlingshot( );
+    }
+
+    private static void VerifyLambertRevolutions( ) {
+        const double mu = 398600.4418;
+        var from = new Vector3d( 7200, 0, 0 );
+        var to = new Vector3d( 3600, 7700, 0 );
+        for ( int laps = 1; laps <= 3; ++laps ) {
+            double seconds = (laps + 1) * 9200;
+            var (lower, upper) = Lambert.Revolutions( from, to, seconds, mu, Vector3d.UnitZ, laps );
+            Require( lower.Valid && upper.Valid && (lower.Departure - upper.Departure).Length > .01,
+                "a multi-revolution Lambert search finds both distinct branches" );
+            var (lowPosition, _) = Kepler.Propagate( from, lower.Departure, mu, seconds );
+            var (highPosition, _) = Kepler.Propagate( from, upper.Departure, mu, seconds );
+            Require( (lowPosition - to).Length < .01 && (highPosition - to).Length < .01,
+                "both multi-revolution branches propagate to the requested intercept" );
+        }
     }
 
     private static void VerifyConics( ) {

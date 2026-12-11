@@ -183,6 +183,7 @@ internal sealed partial class FleetSimulation {
         if ( Alive( contact ) ) return PilotGoal.Meet( contact, StandOff( ship ) );
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
+            if ( order.Construction != 0 ) return ConstructionBerth( body, (PlanetFacility)(order.Construction - 1) );
             return PilotGoal.Orbit( body, order.Radius > 0 ? order.Radius + slot * Pitch : SolParking( body, slot ) );
         }
         int host = SolHost( order.Target );
@@ -248,8 +249,7 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    // A new order takes effect at once: its ships' pilots take their goals and plan from where they are now, so the
-    // order reads in transit with its real arrival from the moment it is given.
+    // Assign the goal immediately so the order shows up while paused. Moving-target searches wait for a simulation tick.
     private void PlanSol( FleetSelection unit ) {
         ref var squad = ref _squads[unit.Squad];
         var flight = _flight!;
@@ -265,7 +265,7 @@ internal sealed partial class FleetSimulation {
                 pilots.Assign( flight, ship, goal );
                 _assigned![ship] = goal;
             }
-            Pilot.Update( SolSystem, flight, pilots, ship, SolNow );
+            if ( goal.Ship < 0 ) Pilot.Update( SolSystem, flight, pilots, ship, SolNow );
         }
         if ( unit.IsShip ) _ships.Orders[unit.Ship].Transfer = Progress( _ships.Orders[unit.Ship], unit.Squad, unit.Ship );
         else squad.Order.Transfer = Progress( squad.Order, unit.Squad, -1 );
@@ -367,7 +367,8 @@ internal sealed partial class FleetSimulation {
         for ( int ship = only >= 0 ? only : unit.First; ship < (only >= 0 ? only + 1 : unit.First + unit.Count); ++ship ) {
             if ( !Alive( ship ) || only < 0 && _ships.Orders[ship].Detached ) continue;
             var phase = pilots.Phase[ship];
-            if ( phase is PilotPhase.Arrived or PilotPhase.Lost || phase == PilotPhase.Trimming && _flight!.Body[ship] == goal ) continue;
+            if ( phase is PilotPhase.Arrived or PilotPhase.Lost ||
+                order.Construction == 0 && phase == PilotPhase.Trimming && _flight!.Body[ship] == goal ) continue;
             if ( contact >= 0 && _flight!.Body[ship] == goal ) continue;
             moving = true;
             var leg = pilots.Leg[ship];
@@ -381,12 +382,12 @@ internal sealed partial class FleetSimulation {
             // will search for from the orbit the ship is in now, worked out once, and never less than a Hohmann
             // transfer's time from where the ship is, so the forecast is never a tick away while a voyage lies ahead.
             double foreseen = pilots.Foreseen[ship];
-            if ( foreseen == 0 || foreseen <= SolNow ) {
+            if ( contact < 0 && (foreseen == 0 || foreseen <= SolNow) ) {
                 foreseen = Pilot.Forecast( SolSystem, _flight!, pilots, ship, SolNow );
                 pilots.Foreseen[ship] = double.IsNaN( foreseen ) || foreseen <= SolNow ? double.NaN : foreseen;
             }
             double estimate = SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius );
-            arrival = Math.Max( arrival, double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
+            arrival = Math.Max( arrival, contact >= 0 || double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
         }
         if ( !moving ) return default;
         double seconds = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
@@ -527,11 +528,12 @@ internal sealed partial class FleetSimulation {
 
     private NavigationPhase SolRoutePhase( FleetSelection unit ) {
         var order = EffectiveOrder( unit );
-        if ( order.Enemy != 0 && order.Transfer.End <= Tick ) return NavigationPhase.Intercept;
         int ship = RouteShip( unit );
         if ( ship < 0 ) return NavigationPhase.Parked;
         var phase = _pilots!.Phase[ship];
         if ( phase == PilotPhase.Stranded ) return NavigationPhase.Stranded;
+        if ( phase == PilotPhase.Planning ) return NavigationPhase.Planning;
+        if ( order.Enemy != 0 && order.Transfer.End <= Tick ) return NavigationPhase.Intercept;
         if ( order.Transfer.End == 0 ) return NavigationPhase.Parked;
         bool burning = _flight!.Mode[ship] == FlightMode.Burn;
         return phase switch {
@@ -540,7 +542,8 @@ internal sealed partial class FleetSimulation {
                 : SolDeparture( ship ) is not null ? NavigationPhase.Window : NavigationPhase.Coast,
             PilotPhase.Closing when SolDeparture( ship ) is not null => NavigationPhase.Window,
             PilotPhase.Cruising or PilotPhase.Closing => burning ? NavigationPhase.Correction : NavigationPhase.Coast,
-            PilotPhase.Capturing or PilotPhase.Trimming => NavigationPhase.Brake,
+            PilotPhase.Capturing or PilotPhase.Trimming => burning && SolBurnAlignment( ship ) < -.25
+                ? NavigationPhase.Brake : NavigationPhase.Settling,
             _ => NavigationPhase.Parked
         };
     }
@@ -560,6 +563,20 @@ internal sealed partial class FleetSimulation {
 
     internal bool SolRouteBurning( FleetSelection unit ) =>
         RouteShip( unit ) is >= 0 and var ship && _flight!.Mode[ship] == FlightMode.Burn;
+
+    // The HUD only advertises an arrival when the active leg targets the order's destination.
+    internal int ScheduledArrivalTicks( FleetSelection unit ) {
+        if ( !Solar ) return RouteTicks( unit );
+        if ( RouteShip( unit ) is not (>= 0 and var ship) ) return 0;
+        var leg = _pilots!.Leg[ship];
+        if ( leg.State is LegState.None or LegState.Matching || leg.Arrival <= SolNow ||
+             _pilots.Phase[ship] is PilotPhase.Capturing or PilotPhase.Trimming or PilotPhase.Stranded or PilotPhase.Planning ) return 0;
+        var order = EffectiveOrder( unit );
+        var goal = _pilots.Goal[ship];
+        int plannedTarget = goal.Ship >= 0 || goal.HasBerth || order.Body > 0 && SolSystem.SphereOfInfluence[order.Body - 1] <= 0
+            ? PilotLeg.Target : order.Body - 1;
+        return leg.Aim == plannedTarget ? (int)Math.Ceiling( (leg.Arrival - SolNow) / (60 * Pacing.CalendarMinutesPerTick) ) : 0;
+    }
 
     // A short, live tangent to the cached forecast. At hull scale the first cached point can be many screens away.
     internal double SolRouteLead( FleetSelection unit, WorldPoint visual, float halfHeight, Span<WorldPoint> points, bool aboutPlanet = false ) {

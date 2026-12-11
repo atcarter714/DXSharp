@@ -5,6 +5,7 @@ namespace FleetBattler;
 // The flight screen: advances the simulation clock, turns campaign events into briefings, raises alerts, then draws the
 // galaxy chart or hands the frame to SystemView for the system the player is in.
 internal sealed class FlightScreen : IAppScreen {
+    private static readonly TimeSpan SimulationBudget = TimeSpan.FromMilliseconds( 6 );
     private readonly PlayerState _player;
     private readonly FrameView _view;
     private readonly FleetHud _hud;
@@ -27,7 +28,8 @@ internal sealed class FlightScreen : IAppScreen {
 
     public void Draw( DesktopFrame frame ) {
         var fleet = _player.Fleet;
-        float elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed, _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance );
+        float elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed,
+            _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance, SimulationBudget );
         _player.QueueCampaignBriefings( );
         float interpolation = _view.Interpolation = _player.Clock.Interpolation;
         if ( !_player.Galaxy ) SystemsVisited.Add( fleet.SystemIndex );

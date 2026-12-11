@@ -180,10 +180,10 @@ internal sealed class ComputeTraffic : IDisposable {
     }
 
     internal void RecordFreighters( GraphicsCommandList commands, PipelineState materialPipeline, StaticMeshSet mesh,
-        Matrix4x4 viewProjection, float pixelsPerUnit, Vector2? star = null ) {
+        Matrix4x4 viewProjection, float pixelsPerUnit, Vector3? star = null, Vector3? viewToward = null ) {
         if ( ShipCount == 0 ) return;
         if ( ShipCount <= DetailedFreighterLimit && pixelsPerUnit >= 2.2f ) {
-            FleetDraw.Record( commands, materialPipeline, mesh, Instances, ShipCount, viewProjection, star: star );
+            FleetDraw.Record( commands, materialPipeline, mesh, Instances, ShipCount, viewProjection, star: star, viewToward: viewToward );
             return;
         }
         ReadOnlySpan<Matrix4x4> constants = [viewProjection];

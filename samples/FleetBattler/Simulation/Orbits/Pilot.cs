@@ -3,13 +3,27 @@ namespace FleetBattler.Orbits;
 // What a ship has been told to do: orbit Body at Radius km from its centre, or, when Ship is a flight row, close on that
 // ship and hold station Standoff km behind it. A moon too small to have a sphere of influence (Phobos, Deimos and the
 // moonlets) is met the same way as a ship: the pilot matches its orbit about the planet and holds station behind it.
-internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10 ) {
+internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN, double Epoch = 0 ) {
     internal static PilotGoal Orbit( int body, double radius ) => new( body, radius );
     internal static PilotGoal Meet( int ship, double standoff = 10 ) => new( -1, 0, ship, standoff );
+    internal bool HasBerth => double.IsFinite( BerthPhase ) && Radius > 0;
+
+    // A station in a planet's sphere follows a circular orbit. At a moonlet without its own sphere, it follows
+    // the moonlet's orbit about the parent with a small separation along the track.
+    internal (Vector3d Position, Vector3d Velocity) BerthAt( Ephemeris system, double time ) {
+        if ( system.SphereOfInfluence[Body] <= 0 ) {
+            double period = system.Period( Body );
+            double gap = Radius * (1 + BerthPhase / Math.Tau);
+            return system.Local( Body, time - gap / system.Orbits[Body].SemiMajorAxis * period / Math.Tau );
+        }
+        double rate = Math.Sqrt( system.Mu[Body] / (Radius * Radius * Radius) );
+        var (sin, cos) = Math.SinCos( BerthPhase + (time - Epoch) * rate );
+        return (new Vector3d( cos, sin, 0 ) * Radius, new Vector3d( -sin, cos, 0 ) * (Radius * rate));
+    }
 }
 
 // What a pilot is doing, for the player to read.
-internal enum PilotPhase : byte { Idle, Waiting, Departing, Cruising, Capturing, Trimming, Closing, Arrived, Stranded, Lost }
+internal enum PilotPhase : byte { Idle, Waiting, Departing, Cruising, Capturing, Trimming, Closing, Arrived, Stranded, Lost, Planning }
 internal enum PilotFailure : byte { None, NoTransfer, Propellant, TargetLost }
 
 internal enum LegState : byte { None, Window, Departing, Cruise, Matching }
@@ -31,6 +45,7 @@ internal sealed class PilotStore {
     // The arrival the pilot expects at the end of the leg it has yet to plan, worked out once from the ship's present
     // orbit (0 until asked for, NaN when no leg can be foreseen). Cleared with new orders and once a leg is planned.
     internal readonly double[] Foreseen;
+    internal int InterceptSearches { get; set; }
 
     internal PilotStore( int capacity ) {
         Goal = new PilotGoal[capacity];
@@ -45,7 +60,7 @@ internal sealed class PilotStore {
     internal void Assign( FlightStore flight, int ship, in PilotGoal goal ) {
         Goal[ship] = goal;
         Active[ship] = true;
-        Phase[ship] = PilotPhase.Idle;
+        Phase[ship] = goal.Ship >= 0 ? PilotPhase.Planning : PilotPhase.Idle;
         Failure[ship] = PilotFailure.None;
         Leg[ship] = default;
         Foreseen[ship] = 0;
@@ -96,8 +111,11 @@ internal static class Pilot {
 
     // Every piloted ship at time now, after a FlightSystem step.
     internal static void Step( Ephemeris system, FlightStore flight, PilotStore pilots, double now ) {
+        // Fresh moving-target searches are expensive even with the shared Lambert solve. Let at most one
+        // ship start one per tick; pilots with existing burns and coasts continue normally.
+        pilots.InterceptSearches = 1;
         for ( int i = 0; i < flight.Count; ++i ) Update( system, flight, pilots, i, now );
-
+        pilots.InterceptSearches = 0;
     }
 
     internal static void Update( Ephemeris system, FlightStore flight, PilotStore pilots, int ship, double now ) {
@@ -197,7 +215,7 @@ internal static class Pilot {
         internal PilotLeg Leg { get => Pilots.Leg[Ship]; set => Pilots.Leg[Ship] = value; }
 
         // Whether the goal is a ship or moonlet to meet rather than an orbit to settle into.
-        internal bool Meets => Goal.Ship >= 0 || (Goal.Body > 0 && System.SphereOfInfluence[Goal.Body] <= 0);
+        internal bool Meets => Goal.Ship >= 0 || Goal.HasBerth || (Goal.Body > 0 && System.SphereOfInfluence[Goal.Body] <= 0);
 
         // The body whose sphere holds the goal.
         internal int GoalFrame {
@@ -208,15 +226,20 @@ internal static class Pilot {
             }
         }
 
-        internal double Standoff => Goal.Ship >= 0 ? Goal.Standoff : Math.Max( 3 * System.Radius[Goal.Body], 20 );
+        internal double Standoff => Goal.Ship >= 0 || Goal.HasBerth ? Goal.Standoff : Math.Max( 3 * System.Radius[Goal.Body], 20 );
+        internal bool CircularBerth => Goal.HasBerth && System.SphereOfInfluence[Goal.Body] > 0;
 
         // The ship or moonlet to meet at time t, relative to its frame, with the standoff point behind it. A ship is
         // assumed to coast on its present conic.
         internal (Vector3d Position, Vector3d Velocity) TargetAt( double t ) {
             var goal = Goal;
+            if ( CircularBerth ) {
+                double speed = Math.Sqrt( System.Mu[goal.Body] / goal.Radius );
+                return goal.BerthAt( System, t - Standoff / speed );
+            }
             var (position, velocity) = goal.Ship >= 0
                 ? Kepler.Propagate( Flight.Position[goal.Ship], Flight.Velocity[goal.Ship], System.Mu[Flight.Body[goal.Ship]], t - Now )
-                : System.Local( goal.Body, t );
+                : goal.HasBerth ? goal.BerthAt( System, t ) : System.Local( goal.Body, t );
             return (position - velocity.Normalized * Standoff, velocity);
         }
 
@@ -457,6 +480,7 @@ internal static class Pilot {
 
     // A fresh intercept from the ship's own orbit toward aim.
     private static void Depart( in Context c, int aim, double radius ) {
+        if ( !BeginIntercept( c, aim ) ) return;
         double available = c.Flight.DeltaVLeft( c.Ship );
         if ( available < MinBurn ) {
             Strand( c, PilotFailure.Propellant );
@@ -566,14 +590,18 @@ internal static class Pilot {
     private static Lambert.Solution Chase( Vector3d r1, Vector3d v1, Vector3d r2, Vector3d v2, double seconds, double mu, Vector3d normal ) {
         var best = Lambert.Solve( r1, r2, seconds, mu, normal );
         double bestCost = best.Valid ? (best.Departure - v1).Length + (best.Arrival - v2).Length : double.PositiveInfinity;
-        for ( int laps = 1; laps <= Laps; ++laps )
-            for ( int side = 0; side < 2; ++side ) {
-                var solution = Lambert.Solve( r1, r2, seconds, mu, normal, laps, side == 1 );
-                if ( !solution.Valid ) continue;
-                double cost = (solution.Departure - v1).Length + (solution.Arrival - v2).Length;
-                if ( cost < bestCost ) (best, bestCost) = (solution, cost);
-            }
+        for ( int laps = 1; laps <= Laps; ++laps ) {
+            var (lower, upper) = Lambert.Revolutions( r1, r2, seconds, mu, normal, laps );
+            Consider( lower );
+            Consider( upper );
+        }
         return best;
+
+        void Consider( Lambert.Solution solution ) {
+            if ( !solution.Valid ) return;
+            double cost = (solution.Departure - v1).Length + (solution.Arrival - v2).Length;
+            if ( cost < bestCost ) (best, bestCost) = (solution, cost);
+        }
     }
 
     // What arriving costs: the capture into a circular orbit of radius about a body, or the velocity match with a target.
@@ -616,7 +644,7 @@ internal static class Pilot {
             if ( !best.Valid || cost < best.Cost ) best = new( departure, departure + flight, solution.Departure - v1, solution.Arrival - velocity, cost );
             return cost;
         }
-        Search( Try, earliest, span, shortest, longest );
+        Search( Try, earliest, span, shortest, longest, c.Goal.Ship >= 0 );
         if ( !best.Valid ) return best;
         // The best cell again, aimed beside the body.
         var (start, startVelocity) = Kepler.Propagate( r0, v0, mu, best.Departure - c.Now );
@@ -630,6 +658,8 @@ internal static class Pilot {
     private static double AimPeriod( in Context c, int aim ) {
         if ( aim >= 0 ) return c.System.Period( aim );
         var goal = c.Goal;
+        if ( goal.HasBerth && c.System.SphereOfInfluence[goal.Body] > 0 )
+            return Math.Tau * Math.Sqrt( Math.Pow( goal.Radius, 3 ) / c.System.Mu[goal.Body] );
         if ( goal.Ship < 0 ) return c.System.Period( goal.Body );
         var orbit = Kepler.Elements( c.Flight.Position[goal.Ship], c.Flight.Velocity[goal.Ship], c.System.Mu[c.Flight.Body[goal.Ship]], c.Now );
         return orbit.Period( c.System.Mu[c.Flight.Body[goal.Ship]] );
@@ -637,19 +667,20 @@ internal static class Pilot {
 
     // A coarse grid of departures over span from earliest against flight times from shortest to longest, then a finer
     // grid about the cheapest cell. attempt returns a cell's cost (infinity for none) and keeps the best course itself.
-    private static void Search( Func<double, double, double> attempt, double earliest, double span, double shortest, double longest ) {
-        double departureStep = span / Delays, flightStep = (longest - shortest) / (Flights - 1);
+    private static void Search( Func<double, double, double> attempt, double earliest, double span, double shortest, double longest, bool intercept = false ) {
+        int delays = intercept ? 8 : Delays, flights = intercept ? 10 : Flights, fine = intercept ? 5 : Fine;
+        double departureStep = span / delays, flightStep = (longest - shortest) / (flights - 1);
         double bestCost = double.PositiveInfinity, bestDeparture = earliest, bestFlight = shortest;
-        for ( int i = 0; i < Delays; ++i )
-            for ( int j = 0; j < Flights; ++j ) {
+        for ( int i = 0; i < delays; ++i )
+            for ( int j = 0; j < flights; ++j ) {
                 double departure = earliest + departureStep * i, flight = shortest + flightStep * j;
                 double cost = attempt( departure, flight );
                 if ( cost < bestCost ) (bestCost, bestDeparture, bestFlight) = (cost, departure, flight);
             }
         if ( !double.IsFinite( bestCost ) ) return;
-        for ( int i = 0; i < Fine; ++i )
-            for ( int j = 0; j < Fine; ++j )
-                attempt( bestDeparture + departureStep * (2.0 * i / (Fine - 1) - 1), bestFlight + flightStep * (2.0 * j / (Fine - 1) - 1) );
+        for ( int i = 0; i < fine; ++i )
+            for ( int j = 0; j < fine; ++j )
+                attempt( bestDeparture + departureStep * (2.0 * i / (fine - 1) - 1), bestFlight + flightStep * (2.0 * j / (fine - 1) - 1) );
     }
 
     // Tunes an intercept burn for the ship that flies it. A finite burn leaves the ship a little off the impulsive plan,
@@ -781,10 +812,20 @@ internal static class Pilot {
         double near = Math.Max( c.Standoff * .5, 5 ), slow = .005, around = c.Standoff;
         // A held station swings a little about its place, as two orbits a few kilometres apart do, so it holds with slack.
         if ( c.Phase == PilotPhase.Arrived ) (near, slow, around) = (near * 4, slow * 4, around * 3);
-        if ( (distance < near || beside <= around) && drift < slow ) {
+        bool arrived = (distance < near || beside <= around) && drift < slow;
+        if ( c.Goal.HasBerth ) {
+            // Construction and station keeping must agree on the actual berth, not the
+            // offset intercept point. Leave margin inside the construction envelope.
+            var (berthPosition, berthVelocity) = c.Goal.BerthAt( c.System, c.Now );
+            double berthDistance = (c.Position - berthPosition).Length;
+            double berthDrift = (c.Velocity - berthVelocity).Length;
+            arrived = arrived && berthDistance <= c.Goal.Standoff * 1.5 && berthDrift <= .015;
+        }
+        if ( arrived ) {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
-            Keep( c, position + velocity.Normalized * c.Standoff, velocity );
+            if ( c.CircularBerth ) KeepBerth( c );
+            else Keep( c, position + velocity.Normalized * c.Standoff, velocity );
             return;
         }
         if ( c.Body != 0 ) {
@@ -820,6 +861,19 @@ internal static class Pilot {
         var dv = targetVelocity.Normalized * Math.Sqrt( speed ) - c.Velocity;
         if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
         c.Flight.Schedule( c.Ship, new( c.Now + 30 + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
+    }
+
+    // At a circular berth, match the target's period using the tangent at the ship's burn position.
+    // Copying a different point's tangent adds radial velocity and can push the ship out of the working berth.
+    private static void KeepBerth( in Context c ) {
+        const double lead = 30;
+        var (position, velocity) = Kepler.Propagate( c.Position, c.Velocity, c.Mu, lead );
+        double speedSquared = c.Mu * (2 / position.Length - 1 / c.Goal.Radius);
+        if ( speedSquared <= 0 ) return;
+        var tangent = new Vector3d( -position.Y, position.X, 0 ).Normalized;
+        var dv = tangent * Math.Sqrt( speedSquared ) - velocity;
+        if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
+        c.Flight.Schedule( c.Ship, new( c.Now + lead + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
     }
 
     // The burn at the leg's arrival that leaves the ship moving with the target, planned once arrival is close.
@@ -866,6 +920,7 @@ internal static class Pilot {
         if ( planned && c.Now > leg.Departure + Ephemeris.Day ) planned = false;
         double parking = c.Orbit.Period( c.Mu );
         if ( !planned ) {
+            if ( !BeginIntercept( c, aim ) ) return;
             var course = Launch( c, aim, radius, c.Now + parking + 3600 );
             if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) {
                 c.Leg = default;
@@ -993,11 +1048,21 @@ internal static class Pilot {
             if ( !best.Valid || cost < best.Cost ) best = new( departure, departure + flight, Vector3d.Zero, broken ? flat : excess, cost, broken );
             return cost;
         }
-        Search( Try, earliest, span, hohmann * .4, hohmann * 1.6 );
+        Search( Try, earliest, span, hohmann * .4, hohmann * 1.6, c.Goal.Ship >= 0 );
         return best;
     }
 
     // ----- Helpers -----
+
+    private static bool BeginIntercept( in Context c, int aim ) {
+        if ( c.Goal.Ship < 0 && !(c.Goal.HasBerth && aim == PilotLeg.Target) ) return true;
+        if ( c.Pilots.InterceptSearches > 0 ) {
+            --c.Pilots.InterceptSearches;
+            return true;
+        }
+        c.Phase = PilotPhase.Planning;
+        return false;
+    }
 
     // Plans the burn, or strands the ship when its tanks are dry.
     private static void Schedule( in Context c, Maneuver burn ) {

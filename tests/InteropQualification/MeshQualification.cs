@@ -58,6 +58,7 @@ internal static unsafe class MeshQualification {
         VerifyComputeTraffic( device, compiler );
         VerifyComputeTactics( device, compiler );
         RenderSystem( device, compiler );
+        RenderSolarLighting( device, compiler );
         RenderReceiver( device, compiler );
         RenderScannerCone( device, compiler );
         var diagnostics = device.GetDiagnostics( );
@@ -463,6 +464,75 @@ internal static unsafe class MeshQualification {
         foreach ( int power in expected ) total += power;
         if ( total == 0 ) throw new InvalidOperationException( "The tactical test request covered no contacts." );
         Console.WriteLine( $"PASS: GPU tactical picture matches the CPU across {probes} probes and {contacts} contacts." );
+    }
+
+    private static void RenderSolarLighting( GraphicsDevice device, ShaderCompiler compiler ) {
+        const int width = 960, height = 600;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        var sun = fleet.VisualBody( 0, 1 );
+        var earth = fleet.VisualBody( FleetSimulation.Homeworld, 1 );
+        var direction = WorldPoint.Delta( sun.Center, earth.Center );
+        var towardSun = Vector3.Normalize( new( direction.X, direction.Z, direction.Y ) );
+        using var queue = device.CreateCommandQueue( );
+        using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
+        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: false );
+        using var sky = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
+        using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
+        using var glyphs = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
+
+        var day = Render( earth, towardSun, 4 * earth.Radius );
+        var night = Render( earth, -towardSun, 4 * earth.Radius );
+        if ( day.X + day.Y + day.Z < night.X + night.Y + night.Z + .2f )
+            throw new InvalidOperationException( $"Earth's sunward face must be brighter at a fixed simulation time. Day {day}, night {night}." );
+
+        var toward = Vector3.Normalize( new( 0, 1, 1 ) );
+        var foregroundSun = Render( sun, toward, 1.0001f * sun.Radius );
+        var panel = Render( sun, toward, 1.0001f * sun.Radius, designer: true );
+        if ( foregroundSun.X < .8f || panel.X > .2f || panel.Z <= panel.X )
+            throw new InvalidOperationException( $"The designer must cover a foreground Sun. Sun {foregroundSun}, panel {panel}." );
+        Console.WriteLine( "PASS: solar day/night follows the Sun and the ship designer covers a foreground star." );
+
+        Vector3 Render( BodyPose body, Vector3 toward, float eyeDistance, bool designer = false ) {
+            using var allocator = device.CreateCommandAllocator( );
+            using var commands = device.CreateCommandList( allocator );
+            using var atlas = device.CreateSampledTexture2D( commands, 1, 1, [255, 255, 255, 255], srgb: true );
+            using var target = CreateTarget( device, width, height );
+            using var heap = device.CreateRenderTargetHeap( 1 );
+            var view = device.CreateRenderTargetView( target, heap, 0 );
+            using var depth = device.CreateDepthTarget( width, height );
+            var description = target.Native.Interface.GetDesc( );
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
+            ulong readbackBytes;
+            device.Native.Interface.GetCopyableFootprints( &description, 0, 1, 0, &footprint, null, null, &readbackBytes );
+            using var readback = device.CreateBuffer( readbackBytes, BufferMemory.Readback );
+            commands.SetViewport( width, height );
+            commands.SetRenderTarget( view, depth, clearDepth: true );
+            float halfHeight = 2 * body.Radius;
+            var matrix = Matrix4x4.CreateLookAt( toward * eyeDistance, Vector3.Zero, Vector3.UnitY ) *
+                Matrix4x4.CreateOrthographic( 2 * halfHeight * width / height, 2 * halfHeight, 0, 2 * eyeDistance );
+            Matrix4x4.Invert( matrix, out var inverse );
+            SpaceDraw.Record( commands, sky, atlas, false, fleet, new( 0 ), matrix, inverse, width, height, halfHeight,
+                showSelection: false, origin: body.Center );
+            if ( designer )
+                new FleetHud( atlas ).Record( commands, hud, glyphs,
+                    new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Designer = new ShipDesigner( ) },
+                    new HudPanels { CommandTab = CommandTab.Fleet }, depth );
+            commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
+            CopyPixels( commands, target, readback, footprint );
+            commands.Close( );
+            queue.Wait( queue.Submit( commands ) );
+            var pixels = new byte[checked((int)readbackBytes)];
+            readback.Read<byte>( pixels );
+            Vector3 color = default;
+            const int span = 3;
+            for ( int y = height / 2 - span; y < height / 2 + span; ++y ) {
+                for ( int x = width / 2 - span; x < width / 2 + span; ++x ) {
+                    int offset = checked((int)(footprint.Offset + (ulong)y * footprint.Footprint.RowPitch + (ulong)x * 4));
+                    color += new Vector3( pixels[offset], pixels[offset + 1], pixels[offset + 2] );
+                }
+            }
+            return color / (255 * 4 * span * span);
+        }
     }
 
     private static void RenderSystem( GraphicsDevice device, ShaderCompiler compiler ) {

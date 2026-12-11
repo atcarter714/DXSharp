@@ -1,4 +1,5 @@
 using System.Numerics;
+using FleetBattler.Orbits;
 
 namespace FleetBattler;
 
@@ -184,7 +185,41 @@ internal sealed partial class FleetSimulation {
 
     internal FleetSelection? SiteWorker( int body, PlanetFacility facility ) => Construction( body, facility ).Worker;
     internal bool SiteEnRoute( int body, PlanetFacility facility ) =>
-        SiteWorker( body, facility ) is { } worker && !InSurveyRange( worker, body );
+        SiteWorker( body, facility ) is { } worker && !AtConstructionSite( worker, body, facility, SolNow );
+
+    private bool AtConstructionSite( FleetSelection worker, int body, PlanetFacility facility, double time ) {
+        if ( !Solar ) return InSurveyRange( worker, body );
+        return SiteBuilder( worker, body, facility, time ) >= 0;
+    }
+
+    internal int SiteBuilder( FleetSelection worker, int body, PlanetFacility facility ) =>
+        Solar ? SiteBuilder( worker, body, facility, SolNow ) : InSurveyRange( worker, body ) ? RouteShip( worker ) : -1;
+
+    // Diagnostic snapshot of the actual rendezvous gate, not a rendered position.
+    internal string SiteRendezvousDiagnostic( FleetSelection worker, int body, PlanetFacility facility ) {
+        if ( !Solar ) return $"non-solar site remaining={SiteRemaining( body, facility )}";
+        var berth = ConstructionBerth( body, facility );
+        var (position, velocity) = berth.BerthAt( SolSystem, SolNow );
+        int frame = SolSystem.SphereOfInfluence[body] > 0 ? body : SolSystem.Parent[body];
+        int ship = RouteShip( worker );
+        if ( ship < 0 ) return "No live route ship";
+        var flight = _flight!;
+        var pilots = _pilots!;
+        return $"tick={Tick} ship={ship} host={flight.Body[ship]} expectedHost={frame} phase={pilots.Phase[ship]} failure={pilots.Failure[ship]} mode={flight.Mode[ship]} planned={flight.Planned[ship]} deltaV={flight.DeltaVLeft( ship ):G17} radius={flight.Position[ship].Length:G17} berthRadius={berth.Radius:G17} distance={(flight.Position[ship]-position).Length:G17} relativeSpeed={(flight.Velocity[ship]-velocity).Length:G17} remaining={SiteRemaining( body, facility )} started={Construction( body, facility ).Working} leg={pilots.Leg[ship]}";
+    }
+
+    private int SiteBuilder( FleetSelection worker, int body, PlanetFacility facility, double time ) {
+        var berth = ConstructionBerth( body, facility );
+        int frame = SolSystem.SphereOfInfluence[body] > 0 ? body : SolSystem.Parent[body];
+        var (position, velocity) = berth.BerthAt( SolSystem, time );
+        ref readonly var squad = ref _squads[worker.Squad];
+        int first = worker.IsShip ? worker.Ship : squad.First, end = worker.IsShip ? first + 1 : squad.First + squad.Count;
+        for ( int ship = first; ship < end; ++ship )
+            if ( Alive( ship ) && (worker.IsShip || !_ships.Orders[ship].Detached) && _flight!.Body[ship] == frame &&
+                 (_flight.Position[ship] - position).LengthSquared <= 4 * berth.Standoff * berth.Standoff &&
+                 (_flight.Velocity[ship] - velocity).LengthSquared <= .020 * .020 ) return ship;
+        return -1;
+    }
 
     private void AdvanceConstruction( int body, PlanetFacility facility ) {
         ref var site = ref Construction( body, facility );
@@ -195,7 +230,7 @@ internal sealed partial class FleetSimulation {
             return;
         }
         var deadlines = _sites[facility];
-        if ( !InSurveyRange( worker, body ) ) {
+        if ( !AtConstructionSite( worker, body, facility, SolSeconds( WorldTick + 1 ) ) ) {
             ++deadlines[body];
             return;
         }
@@ -217,6 +252,11 @@ internal sealed partial class FleetSimulation {
 
     internal WorldPoint SitePosition( int body, PlanetFacility facility, float interpolation ) =>
         SitePositionAt( body, facility, Math.Max( 0, Tick - 1 + (double)interpolation ), VisualBody( body, interpolation ).Center );
+
+    private PilotGoal ConstructionBerth( int body, PlanetFacility facility ) {
+        var orbit = FacilityOrbit( body, facility );
+        return new( body, orbit.X, Standoff: 12, BerthPhase: orbit.Y, Epoch: SolSeconds( _ephemerisEpoch ) );
+    }
 
     private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {
         var orbit = Construction( body, facility ).Orbit;
@@ -240,6 +280,13 @@ internal sealed partial class FleetSimulation {
             float offset = facility switch { PlanetFacility.Mine => -1.4f, PlanetFacility.Observatory => 1.2f, _ => 2.8f };
             var (surfaceY, surfaceX) = Math.SinCos( offset + 0.003f * tick );
             return center + new Vector2( (float)surfaceX, (float)surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
+        }
+        if ( Solar ) {
+            var berth = ConstructionBerth( body, facility );
+            double time = berth.Epoch + tick * (60 * Pacing.CalendarMinutesPerTick);
+            var offset = berth.BerthAt( SolSystem, time ).Position;
+            if ( SolSystem.SphereOfInfluence[body] <= 0 ) offset -= SolSystem.Local( body, time ).Position;
+            return center.Offset( offset.X, offset.Y, offset.Z );
         }
         var orbit = FacilityOrbit( body, facility );
         var (sin, cos) = Math.SinCos( orbit.Y + tick * OrbitRate( body, orbit.X ) );
