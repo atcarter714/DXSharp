@@ -54,10 +54,16 @@ internal static class Program {
     private static int _checks;
     private static void Check( bool condition, string name ) { if ( !condition ) throw new InvalidOperationException( name ); ++_checks; }
 
-    public static unsafe int Main( ) {
+    public static unsafe int Main( string[] args ) {
         try {
             if (Environment.GetEnvironmentVariable("DXSHARP_DIRECTSTORAGE_RUNTIME") == "1") {
                 DirectStorageRuntimeQualification.Run();
+                return 0;
+            }
+            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet")) )
+                throw new ArgumentException( "Expected --sdk, --fleet, or no arguments (all qualifications)." );
+            if ( args.Length == 1 && args[0] == "--fleet" ) {
+                FleetQualification.Run( );
                 return 0;
             }
             uint[] dimensions = [1, 2, 3, 4];
@@ -170,7 +176,7 @@ internal static class Program {
             AllocationQualification.Run( );
             AssetQualification.Run( );
             CharacterQualification.RunPortable();
-            FleetQualification.Run( );
+            if ( args.Length == 0 ) FleetQualification.Run( );
             if ( OperatingSystem.IsWindows( ) ) { FeatureQueryQualification.Run(); HostShaderQualification.Run(); MeshQualification.Run( ); }
             Console.WriteLine( $"PASS: {_checks} checks; {Native.Destroyed( )} native objects destroyed; no live objects." );
             return 0;
