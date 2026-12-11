@@ -812,7 +812,16 @@ internal static class Pilot {
         double near = Math.Max( c.Standoff * .5, 5 ), slow = .005, around = c.Standoff;
         // A held station swings a little about its place, as two orbits a few kilometres apart do, so it holds with slack.
         if ( c.Phase == PilotPhase.Arrived ) (near, slow, around) = (near * 4, slow * 4, around * 3);
-        if ( (distance < near || beside <= around) && drift < slow ) {
+        bool arrived = (distance < near || beside <= around) && drift < slow;
+        if ( c.Goal.HasBerth ) {
+            // Construction and station keeping must agree on the actual berth, not the
+            // offset intercept point. Leave margin inside the construction envelope.
+            var (berthPosition, berthVelocity) = c.Goal.BerthAt( c.System, c.Now );
+            double berthDistance = (c.Position - berthPosition).Length;
+            double berthDrift = (c.Velocity - berthVelocity).Length;
+            arrived = arrived && berthDistance <= c.Goal.Standoff * 1.5 && berthDrift <= .015;
+        }
+        if ( arrived ) {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
             if ( c.CircularBerth ) KeepBerth( c );
