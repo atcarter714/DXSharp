@@ -1,6 +1,6 @@
 namespace DXSharp.Graphics;
 
-/// <summary>Records ordered one-dimensional compute jobs over a shared set of root UAVs.</summary>
+/// <summary>Records ordered compute jobs over a shared set of root UAVs.</summary>
 /// <remarks>
 /// The caller transitions the buffers into unordered-access state before recording and into the
 /// consumer states afterward. The batch inserts UAV barriers between declared conflicting jobs.
@@ -44,6 +44,21 @@ public ref struct ComputeJobBatch {
         if ( threadsPerGroup is 0 or > 1024 ) throw new ArgumentOutOfRangeException( nameof(threadsPerGroup) );
         uint groups = 1 + (elements - 1) / threadsPerGroup;
         if ( groups > 65_535 ) throw new ArgumentOutOfRangeException( nameof(elements) );
+        DispatchGroups( pipeline, new DispatchGrid( groups ), readSlots, writeSlots, constants );
+    }
+
+    /// <summary>Records an explicit one-, two-, or three-dimensional dispatch.</summary>
+    /// <param name="pipeline">Compute pipeline using the batch root layout.</param>
+    /// <param name="grid">Thread group counts, not element counts.</param>
+    /// <param name="readSlots">Bit mask of slots read.</param>
+    /// <param name="writeSlots">Bit mask of slots written.</param>
+    /// <param name="constants">Inline root constants.</param>
+    public void DispatchGroups( PipelineState pipeline, DispatchGrid grid,
+        uint readSlots, uint writeSlots, scoped ReadOnlySpan<uint> constants ) {
+        if ( _commands is null ) throw new InvalidOperationException( "Initialize the batch before recording jobs." );
+        ArgumentNullException.ThrowIfNull( pipeline );
+        if ( !pipeline.IsCompute ) throw new ArgumentException( "A compute pipeline is required.", nameof(pipeline) );
+        grid.Validate( );
         uint mask = (1u << _buffers.Length) - 1;
         if ( (readSlots & ~mask) != 0 ) throw new ArgumentOutOfRangeException( nameof(readSlots) );
         if ( (writeSlots & ~mask) != 0 ) throw new ArgumentOutOfRangeException( nameof(writeSlots) );
@@ -56,7 +71,7 @@ public ref struct ComputeJobBatch {
         _commands.SetComputePipeline( pipeline );
         for ( int i = 0; i < _buffers.Length; ++i ) _commands.SetComputeBuffer( (uint)i, _buffers[i] );
         _commands.SetComputeConstants( (uint)_buffers.Length, constants );
-        _commands.Dispatch( groups );
+        _commands.Dispatch( grid.X, grid.Y, grid.Z );
         _reads = (_reads & ~hazards) | readSlots;
         _writes = (_writes & ~hazards) | writeSlots;
     }

@@ -289,6 +289,18 @@ public sealed unsafe partial class GraphicsCommandList : GraphicsObject {
     public void SetComputeBuffer( uint parameterIndex, GpuResource buffer ) {
         Recording( ); Track( buffer ); Native.Interface.SetComputeRootUnorderedAccessView( parameterIndex, buffer.GpuAddress );
     }
+    /// <summary>Binds a buffer to a compute root shader resource view.</summary>
+    public void SetComputeShaderBuffer( uint parameterIndex, GpuResource buffer, ulong byteOffset = 0 ) {
+        Recording( ); ArgumentNullException.ThrowIfNull( buffer );
+        if ( byteOffset >= buffer.SizeInBytes || (byteOffset & 3) != 0 ) throw new ArgumentOutOfRangeException( nameof(byteOffset) );
+        Track( buffer ); Native.Interface.SetComputeRootShaderResourceView( parameterIndex, checked(buffer.GpuAddress + byteOffset) );
+    }
+    /// <summary>Binds a 256-byte-aligned compute root constant buffer address.</summary>
+    public void SetComputeConstantBuffer( uint parameterIndex, GpuResource buffer, ulong byteOffset = 0 ) {
+        Recording( ); ArgumentNullException.ThrowIfNull( buffer );
+        if ( byteOffset >= buffer.SizeInBytes || (byteOffset & 255) != 0 ) throw new ArgumentOutOfRangeException( nameof(byteOffset) );
+        Track( buffer ); Native.Interface.SetComputeRootConstantBufferView( parameterIndex, checked(buffer.GpuAddress + byteOffset) );
+    }
     /// <summary>Copies inline values to the specified compute root constant parameter.</summary>
     public void SetComputeConstants( uint parameterIndex, ReadOnlySpan<uint> values ) {
         Recording( );
@@ -301,7 +313,9 @@ public sealed unsafe partial class GraphicsCommandList : GraphicsObject {
     public void Draw( uint vertexCount, uint instanceCount = 1 ) { Recording( ); Native.Interface.DrawInstanced( vertexCount, instanceCount, 0, 0 ); }
     /// <summary>Records a compute dispatch.</summary>
     public void Dispatch( uint x, uint y = 1, uint z = 1 ) {
-        Recording( ); if ( x == 0 || y == 0 || z == 0 ) throw new ArgumentOutOfRangeException( nameof(x) );
+        Recording( ); if ( x is 0 or > 65_535 ) throw new ArgumentOutOfRangeException( nameof(x) );
+        if ( y is 0 or > 65_535 ) throw new ArgumentOutOfRangeException( nameof(y) );
+        if ( z is 0 or > 65_535 ) throw new ArgumentOutOfRangeException( nameof(z) );
         Native.Interface.Dispatch( x, y, z );
     }
 

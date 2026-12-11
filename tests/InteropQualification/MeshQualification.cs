@@ -48,6 +48,7 @@ internal static unsafe class MeshQualification {
         VerifyNativePipelineDescriptions( device, compiler );
         ValidateRecordingOwnership( device );
         GpuAllocationQualification.Run( device );
+        GpuWorkQualification.Run( device, compiler );
         TextureTransferQualification.Run( device );
         CharacterQualification.RunGpu(device);
         Render( device, vertex, pixel, instanceStepRate: 1, splitIndexFormats: true );
