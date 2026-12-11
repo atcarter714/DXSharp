@@ -68,7 +68,7 @@ jobs:
           if-no-files-found: warn
 
   interop-aot:
-    name: Native COM JIT and AOT (.NET ${{ matrix.runtime }}, ${{ matrix.os }})
+    name: SDK ABI and runtime JIT/AOT (.NET ${{ matrix.runtime }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -86,11 +86,11 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
-      - name: Native fixture and managed/AOT ownership qualification
+      - name: SDK native fixture and managed/AOT qualification
         shell: pwsh
         env:
           DXSHARP_FLEET_EVIDENCE: artifacts/sample-results/fleet-system.ppm
-        run: ./build/VerifyInterop.ps1 -Configuration Release -RuntimeMajor ${{ matrix.runtime }} -PublishAot
+        run: ./build/VerifyInterop.ps1 -Configuration Release -RuntimeMajor ${{ matrix.runtime }} -PublishAot -Suite SDK
       - name: Ensure Media Foundation is installed
         if: runner.os == 'Windows'
         shell: pwsh
@@ -109,3 +109,26 @@ jobs:
             artifacts/triangle-resize/**
             artifacts/sample-results/**
           if-no-files-found: warn
+
+  fleet-gameplay:
+    name: Fleet Battler gameplay JIT/AOT (.NET ${{ matrix.runtime }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        runtime: ['10', '11']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.403
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Fleet simulation, orbital mechanics and campaign qualification
+        shell: pwsh
+        run: ./build/VerifyInterop.ps1 -Configuration Release -RuntimeMajor ${{ matrix.runtime }} -PublishAot -Suite Fleet
