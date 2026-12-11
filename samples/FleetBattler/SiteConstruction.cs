@@ -195,6 +195,19 @@ internal sealed partial class FleetSimulation {
     internal int SiteBuilder( FleetSelection worker, int body, PlanetFacility facility ) =>
         Solar ? SiteBuilder( worker, body, facility, SolNow ) : InSurveyRange( worker, body ) ? RouteShip( worker ) : -1;
 
+    // Diagnostic snapshot of the actual rendezvous gate, not a rendered position.
+    internal string SiteRendezvousDiagnostic( FleetSelection worker, int body, PlanetFacility facility ) {
+        if ( !Solar ) return $"non-solar site remaining={SiteRemaining( body, facility )}";
+        var berth = ConstructionBerth( body, facility );
+        var (position, velocity) = berth.BerthAt( SolSystem, SolNow );
+        int frame = SolSystem.SphereOfInfluence[body] > 0 ? body : SolSystem.Parent[body];
+        int ship = RouteShip( worker );
+        if ( ship < 0 ) return "No live route ship";
+        var flight = _flight!;
+        var pilots = _pilots!;
+        return $"tick={Tick} ship={ship} host={flight.Body[ship]} expectedHost={frame} phase={pilots.Phase[ship]} failure={pilots.Failure[ship]} mode={flight.Mode[ship]} planned={flight.Planned[ship]} deltaV={flight.DeltaVLeft( ship ):G17} radius={flight.Position[ship].Length:G17} berthRadius={berth.Radius:G17} distance={(flight.Position[ship]-position).Length:G17} relativeSpeed={(flight.Velocity[ship]-velocity).Length:G17} remaining={SiteRemaining( body, facility )} started={Construction( body, facility ).Working} leg={pilots.Leg[ship]}";
+    }
+
     private int SiteBuilder( FleetSelection worker, int body, PlanetFacility facility, double time ) {
         var berth = ConstructionBerth( body, facility );
         int frame = SolSystem.SphereOfInfluence[body] > 0 ? body : SolSystem.Parent[body];
