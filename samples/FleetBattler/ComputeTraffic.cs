@@ -123,8 +123,9 @@ internal sealed class ComputeTraffic : IDisposable {
         commands.Transition( _totals!, ResourceState.Common, ResourceState.UnorderedAccess );
         var jobs = new ComputeJobBatch( commands, _jobBuffers );
         const uint agents = 1 << 0, instances = 1 << 1, bodies = 1 << 2;
-        jobs.Dispatch( _orbits!, (uint)_bodyCount, GroupSize, 0, bodies, constants );
-        jobs.Dispatch( _steering!, ShipCount, GroupSize, agents | bodies, agents | instances, constants );
+        jobs.DispatchGroups( _orbits!, DispatchGrid.ForElements( (uint)_bodyCount, 1, 1, GroupSize ), 0, bodies, constants );
+        if ( ShipCount > 0 ) jobs.DispatchGroups( _steering!, DispatchGrid.ForElements( ShipCount, 1, 1, GroupSize ),
+            agents | bodies, agents | instances, constants );
         if ( _lastSystem != fleet.SystemIndex ) MeanSpeed = null;
         if ( retiredSlot >= 0 && ShipCount > 0 ) {
             var staging = _readbacks[retiredSlot]!;
@@ -139,7 +140,7 @@ internal sealed class ComputeTraffic : IDisposable {
             }
             _pendingSystem[retiredSlot] = -1;
             if ( _lastSystem != fleet.SystemIndex || fleet.Tick - _lastSample >= 30 ) {
-                jobs.Dispatch( _summarize!, ShipCount, GroupSize, agents, 8, constants );
+                jobs.DispatchGroups( _summarize!, DispatchGrid.ForElements( ShipCount, 1, 1, GroupSize ), agents, 8, constants );
                 commands.Transition( _totals!, ResourceState.UnorderedAccess, ResourceState.CopySource );
                 commands.CopyBuffer( _totals!, staging, staging.SizeInBytes );
                 commands.Transition( _totals!, ResourceState.CopySource, ResourceState.UnorderedAccess );
