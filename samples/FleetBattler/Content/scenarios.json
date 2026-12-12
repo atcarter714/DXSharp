@@ -96,6 +96,32 @@
         "Lab"
       ],
       "frontierProgression": true
+    },
+    {
+      "id": "lunar-larder",
+      "name": "Lunar Larder",
+      "description": "Three settlers hold a landing depot at Luna with four weeks of food. Run Earth's surplus out on the freighter, build orbital hydroponics with your constructors, and keep the colony fed while it grows.",
+      "ore": 160,
+      "energy": 90,
+      "science": 40,
+      "raids": false,
+      "startingSites": [
+        "Lab",
+        "Yard",
+        "Solar"
+      ],
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering",
+        "Habitation",
+        "ClosedEcology"
+      ],
+      "colonies": [
+        { "body": "moon", "population": 3, "food": 12, "sites": [ "Depot" ] }
+      ],
+      "hulls": [ "Freighter" ],
+      "events": [],
+      "frontierProgression": true
     }
   ]
 }

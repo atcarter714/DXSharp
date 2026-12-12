@@ -17,7 +17,8 @@ internal sealed partial class FleetSimulation {
     internal static ReadOnlySpan<PlanetFacility> Facilities => [
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
-        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver
+        PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver,
+        PlanetFacility.Hydroponics
     ];
     internal SiteOrder LastStartedSite { get; private set; }
 
@@ -36,8 +37,10 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int SiteIntegrity( int body, PlanetFacility facility ) => 100 - _sites.Damage[SiteStore.Slot( body, facility )];
+    // A staffed, fed colony lab earns its crew bonus on top (see ColonyFood); a rig's crew bonus is in ExtractionIncome.
     internal int SiteOutput( int body, PlanetFacility facility ) =>
-        (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100;
+        (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100 +
+        (facility == PlanetFacility.Lab ? CrewBonus( body, facility ) : 0);
 
     private void DamageSite( int body, PlanetFacility facility, int damage ) {
         ref byte state = ref _sites.Damage[SiteStore.Slot( body, facility )];

@@ -77,7 +77,8 @@ internal sealed partial class FleetHud {
         _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
     }
 
-    private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog, SiteLayer catalogLayer ) {
+    private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog,
+        SiteLayer catalogLayer, bool colonyView = false ) {
         float x = layout.InspectorX, y = InspectorTop, width = layout.InspectorWidth;
         PanelAt( x, y, width, body == 0 ? 60 : layout.InspectorHeight, catalog ? EnergyTint : SpaceDraw.Cyan );
         bool refuel = fleet.RefuelsAt( body );
@@ -94,10 +95,16 @@ internal sealed partial class FleetHud {
         Span<char> text = stackalloc char[58];
         int length;
         var colony = fleet.Colony( body );
+        bool warn = false;
         var colonyUnit = status.Surveyed && colony.Population == 0 ? fleet.FindColonyShip( body, selectedShips ) : null;
         if ( colony.Ship is not null ) {
             text.TryWrite( $"{(fleet.Settling( body ) ? "SETTLING" : "COLONY SHIP EN ROUTE")} / {TimeLeft( colony.WorkRemaining, speed )}", out length );
             Progress( new( x + 10, y + 56 ), width - 20, 1 - (float)colony.WorkRemaining / fleet.ColonyLandingTicks, SpaceDraw.Cyan );
+        } else if ( colony.Population > 0 && fleet.FoodActive && body != FleetSimulation.Homeworld ) {
+            int cover = fleet.FoodCoverTenths( body );
+            warn = fleet.FoodWarning( body );
+            if ( fleet.FoodShortageWeeks( body ) > 0 ) text.TryWrite( $"POP {colony.Population}/{colony.Housing} / FOOD SHORTAGE", out length );
+            else text.TryWrite( $"POP {colony.Population}/{colony.Housing} / FOOD {cover / 10}.{cover % 10} WK", out length );
         } else if ( colony.Population > 0 )
             text.TryWrite( $"POP {colony.Population}/{colony.Housing} / {(fleet.ColonySupplied( body ) ? "SUPPLIED" : "NEEDS POWER OR DEPOT")}", out length );
         else if ( status.Surveyed ) {
@@ -112,7 +119,7 @@ internal sealed partial class FleetHud {
         } else length = CopyStatus( fleet.RequiresDrive( body ) && !fleet.DriveUpgrade ? "OUT OF RANGE / RESEARCH DRIVE" : "UNSURVEYED / ASSIGN SCOUT", text );
         if ( fleet.IsPirateControlled( body ) )
             _canvas.FitText( "BLOCKADE / LOST ORE AND POWER / SITE DAMAGE", x + 10, y + 45, width - 20, 1, SpaceDraw.Amber );
-        else _canvas.Text( text[..length], x + 10, y + 45, 1, status.Surveyed ? SpaceDraw.Cyan : Label );
+        else _canvas.Text( text[..length], x + 10, y + 45, 1, warn ? SpaceDraw.Amber : status.Surveyed ? SpaceDraw.Cyan : Label );
         if ( status.SurveyUnit is not null || !status.Surveyed && unit is { } selected && fleet.CanSurvey( selected, body ) )
             Button( x + width - 66, y + 24, 57, status.SurveyUnit is null ? "SCAN" : "CANCEL", true );
         if ( status.Surveyed && fleet.Colonizable( body ) && colony.Population == 0 )
@@ -127,14 +134,22 @@ internal sealed partial class FleetHud {
             int remaining = fleet.ClimateRemaining( body );
             Button( x + 9, y + 61, 104, remaining > 0 ? $"CLIMATE {TimeLeft( remaining, speed ):c}" :
                 remaining == 0 ? "CLIMATE +20" : "CONDITION WORLD", remaining < 0 );
-        } else {
+        } else if ( !ShowsColonyPage( fleet, body ) ) {
             text.TryWrite( $"S {surface}/{fleet.SurfaceWorkLimit( body )}  O {orbital}/{slots.Orbit}", out length );
             _canvas.Text( text[..length], x + 10, y + 68, 1, Label );
         }
+        bool colonyPage = colonyView && !catalog && ShowsColonyPage( fleet, body );
+        if ( !catalog && FoodButton( layout, fleet, body ) is { } food )
+            Button( food, y + 61, 52, colonyPage ? "SITES" : "FOOD", true, colonyPage );
         IconButton( x + width - 66, y + 61, 57, catalog ? HudIcon.Orders : HudIcon.Build, catalog ? "SITES" : "BUILD", true );
         if ( fleet.CanOpenYard( body ) && !catalog )
             IconButton( x + width - 127, y + 61, 57, HudIcon.Yard, "YARD", true );
-        _canvas.Text( catalog ? catalogLayer == SiteLayer.Orbit ? "ORBITAL CONSTRUCTION" : "SURFACE CONSTRUCTION" : "SITE INVENTORY", x + 10, y + 84, 1, catalog ? EnergyTint : SpaceDraw.Cyan );
+        _canvas.Text( catalog ? catalogLayer == SiteLayer.Orbit ? "ORBITAL CONSTRUCTION" : "SURFACE CONSTRUCTION" : colonyPage ? "COLONY SUPPLY" : "SITE INVENTORY",
+            x + 10, y + 84, 1, catalog ? EnergyTint : SpaceDraw.Cyan );
+        if ( colonyPage ) {
+            ColonySupply( layout, fleet, body, unit, speed );
+            return;
+        }
 
         int row = 0;
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
@@ -176,6 +191,7 @@ internal sealed partial class FleetHud {
                     PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
                     PlanetFacility.Platform => (fleet.SiteOutput( body, facility ), "GUARD RATING"),
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
+                    PlanetFacility.Hydroponics => (fleet.SiteOutput( body, facility ), "FOOD / WEEK"),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
@@ -230,10 +246,20 @@ internal sealed partial class FleetHud {
         return count;
     }
 
+    // Where the inspector puts its FOOD button, or null when the body keeps no food account or there is no room: beside the
+    // climate order when that shows, otherwise in its place at the left of the build row.
+    private static float? FoodButton( Layout layout, FleetSimulation fleet, int body ) {
+        if ( !ShowsColonyPage( fleet, body ) ) return null;
+        float x = layout.InspectorX, width = layout.InspectorWidth;
+        float left = ShowClimate( fleet, body ) ? x + 117 : x + 9;
+        float limit = fleet.CanOpenYard( body ) ? x + width - 127 : x + width - 66;
+        return left + 52 <= limit - 4 ? left : null;
+    }
+
     private static bool ShowClimate( FleetSimulation fleet, int body ) => fleet.Researched( ResearchTopic.ClimateEngineering ) &&
         fleet.Planet( body ).Surveyed && fleet.Colonizable( body ) && fleet.NaturalHabitability( body ) is >= 20 and < 70;
 
-    private static HudHit HitInspector( Layout layout, Vector2 point, int body, FleetSimulation fleet, bool catalog, SiteLayer catalogLayer ) {
+    private static HudHit HitInspector( Layout layout, Vector2 point, int body, FleetSimulation fleet, bool catalog, SiteLayer catalogLayer, bool colonyView = false ) {
         float x = layout.InspectorX, width = layout.InspectorWidth;
         if ( !Contains( point, x, InspectorTop, width, body == 0 ? 60 : layout.InspectorHeight ) ) return default;
         if ( Contains( point, x + width - 29, InspectorTop + 6, 21, 21 ) ) return Planet( PlanetAction.Close );
@@ -247,9 +273,15 @@ internal sealed partial class FleetHud {
         if ( !catalog && ShowClimate( fleet, body ) && Contains( point, x + 9, InspectorTop + 61, 104, 21 ) )
             return new( HudAction.Climate, body );
         if ( catalog && Contains( point, x + 9, InspectorTop + 61, 78, 21 ) ) return new( HudAction.BuildLayer );
+        if ( !catalog && FoodButton( layout, fleet, body ) is { } food && Contains( point, food, InspectorTop + 61, 52, 21 ) )
+            return new( HudAction.ToggleColonyView, body );
         if ( Contains( point, x + width - 66, InspectorTop + 61, 57, 21 ) ) return new( HudAction.ToggleBuildCatalog );
         if ( !catalog && fleet.CanOpenYard( body ) && Contains( point, x + width - 127, InspectorTop + 61, 57, 21 ) )
             return new( HudAction.OpenYard, body );
+        if ( colonyView && !catalog && ShowsColonyPage( fleet, body ) ) {
+            var supply = HitColonySupply( layout, point, fleet, body );
+            return supply.Action != HudAction.None ? supply : new( HudAction.Panel );
+        }
         int row = 0;
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         int rowCount = SiteRows( fleet, body, catalog, catalogLayer, sites );

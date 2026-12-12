@@ -131,6 +131,13 @@ internal sealed partial class FleetSimulation {
         IsPlayerSquad( unit.Squad ) && Role( unit.Squad ) == HullRole.Colony &&
         (unit.IsShip ? Alive( unit.Ship ) && SquadronOf( unit.Ship ) == unit.Squad : ShipCount( unit.Squad ) > 0);
 
+    // Settlers come ashore with the ship's provisions. A scenario can also start with a colony already founded.
+    private void FoundColony( int body, int population ) {
+        _population[body] = population;
+        _nextGrowth[body] = Tick + ColonyGrowthInterval;
+        LandProvisions( body );
+    }
+
     private void AdvanceColony( int body ) {
         if ( _colonyShips[body] is { } unit ) {
             var order = EffectiveOrder( unit );
@@ -144,15 +151,18 @@ internal sealed partial class FleetSimulation {
                 _ships.Hull[ship] = 0;
                 _squads.LoseShip( unit.Squad );
                 ReleaseFleetName( unit.Squad );
-                _population[body] = ColonyLandingPopulation;
-                _nextGrowth[body] = Tick + ColonyGrowthInterval;
+                FoundColony( body, ColonyLandingPopulation );
                 ++ColoniesFounded;
                 LastFoundedBody = body;
             }
         }
-        if ( _population[body] > 0 && _population[body] < Colony( body ).Housing && ColonySupplied( body ) && Tick >= _nextGrowth[body] ) {
+        if ( _population[body] > 0 && Tick >= _nextGrowth[body] && GrowthLimit( body ) is null ) {
             ++_population[body];
+            AddDependant( body );
             _nextGrowth[body] = Tick + ColonyGrowthInterval;
         }
     }
+
+    // Ticks until the colony on the body adds its next settler, once nothing limits its growth.
+    internal int GrowthRemaining( int body ) => Math.Max( 0, _nextGrowth[body] - Tick );
 }

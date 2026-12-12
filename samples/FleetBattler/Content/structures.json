@@ -184,6 +184,21 @@
       "upgradeOre": 26,
       "upgradeEnergy": 10,
       "upgradeTicks": 420
+    },
+    {
+      "id": "Hydroponics",
+      "name": "Orbital hydroponics",
+      "layer": "Orbit",
+      "ore": 30,
+      "energy": 16,
+      "ticks": 120,
+      "output": 6,
+      "upgradeBonus": 4,
+      "buildRequires": "ClosedEcology",
+      "requires": "ClosedEcology",
+      "upgradeOre": 18,
+      "upgradeEnergy": 12,
+      "upgradeTicks": 300
     }
   ]
 }

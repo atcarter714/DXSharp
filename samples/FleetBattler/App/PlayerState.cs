@@ -405,6 +405,34 @@ internal sealed class PlayerState {
             _cues.Cue( SoundCue.Order );
         }
     }
+    // The colony page's recovery orders: rations, and a freighter running Earth's surplus out to the colony.
+    internal void ToggleRations( int body ) {
+        bool rationing = !Fleet.Rationing( body );
+        if ( !Fleet.SetRationing( body, rationing ) ) return;
+        Notify( rationing ? $"RATIONS ORDERED / {Fleet.BodyName( body )}" : $"RATIONS LIFTED / {Fleet.BodyName( body )}" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void StartFoodRoute( int body ) {
+        int squad = FleetHud.RouteFreighter( Fleet, Selection.SurveyUnit( Fleet ) );
+        if ( squad < 0 ) { Notify( "BUILD A FREIGHTER AT A YARD" ); return; }
+        if ( Fleet.FoodRouteBlock( squad, FleetSimulation.Homeworld, body ) is { } reason ) { Notify( reason ); return; }
+        if ( !Fleet.SetFoodRoute( squad, FleetSimulation.Homeworld, body ) ) return;
+        Notify( $"FOOD ROUTE / {Fleet.BodyName( FleetSimulation.Homeworld )} TO {Fleet.BodyName( body )} / {UnitName( new( squad ) )}" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void EndFoodRoute( int body ) {
+        var routes = Fleet.FoodRoutes;
+        for ( int i = 0; i < routes.Length; ++i ) {
+            if ( !routes[i].Active || routes[i].Destination != body ) continue;
+            if ( Fleet.CancelFoodRoute( routes[i].Squad ) )
+                Notify( routes[i].Aboard > 0 ? "FOOD ROUTE ENDED / CARGO RETURNING" : "FOOD ROUTE ENDED" );
+            _cues.Cue( SoundCue.Order );
+            return;
+        }
+    }
+
     internal void CancelOrder( bool canceled ) {
         if ( !canceled ) return;
         Notify( "ORDER CANCELED / COST RETURNED" );

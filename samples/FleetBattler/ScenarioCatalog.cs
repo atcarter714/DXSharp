@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 
 namespace FleetBattler;
@@ -5,7 +6,14 @@ namespace FleetBattler;
 internal readonly record struct StoryReward( ResourceCost Stores, ResearchTopic? Unlock = null, int OreRoyalty = 0 );
 internal sealed record StoryEvent( string Id, int SystemIndex, int Tick, int Surveys, ResearchTopic? Requires, Briefing Briefing,
     StoryReward Accept, StoryReward Decline, int Body );
-internal sealed record FleetScenario( string Name, ResourceCost Stores, bool Raids, StoryEvent[] Events, PlanetFacility[] StartingSites, bool FrontierProgression );
+// A colony a scenario starts with: a Sol body, its founders, the food in its store and the sites already built there.
+// A colony that starts founded. Without a food figure it holds what its colony ship would have landed.
+internal readonly record struct ScenarioColony( int Body, int Population, int? Food, PlanetFacility[] Sites );
+internal sealed record FleetScenario( string Name, ResourceCost Stores, bool Raids, StoryEvent[] Events, PlanetFacility[] StartingSites, bool FrontierProgression ) {
+    internal ScenarioColony[] Colonies { get; init; } = [];
+    internal ResearchTopic[] Research { get; init; } = [];
+    internal HullRole[] Hulls { get; init; } = [];
+}
 
 internal static class ScenarioCatalog {
     internal static FleetScenario Load( string scenario ) {
@@ -48,10 +56,23 @@ internal static class ScenarioCatalog {
             var stores = new ResourceCost( CatalogJson.Int( row, "ore", 0, 400 ), CatalogJson.Int( row, "energy", 0, 400 ), CatalogJson.Int( row, "science", 0, 400 ) );
             var definition = new FleetScenario( CatalogJson.Text( row, "name", 60 ), stores, row.GetProperty( "raids" ).GetBoolean( ), sequence,
                 row.TryGetProperty( "startingSites", out var sites ) ? sites.EnumerateArray().Select( CatalogJson.EnumId<PlanetFacility> ).Distinct().ToArray() : [],
-                row.TryGetProperty( "frontierProgression", out var progression ) && progression.GetBoolean() );
+                row.TryGetProperty( "frontierProgression", out var progression ) && progression.GetBoolean() ) {
+                Colonies = row.TryGetProperty( "colonies", out var colonies ) ? colonies.EnumerateArray( ).Select( ReadColony ).ToArray( ) : [],
+                Research = row.TryGetProperty( "research", out var research )
+                    ? research.EnumerateArray( ).Select( node => ResearchCatalog.Current.Resolve( node.GetString( ) ?? "" ) ).Distinct( ).ToArray( ) : [],
+                Hulls = row.TryGetProperty( "hulls", out var hulls ) ? hulls.EnumerateArray( ).Select( CatalogJson.EnumId<HullRole> ).ToArray( ) : []
+            };
             if ( string.Equals( row.GetProperty( "id" ).GetString( ), scenario, StringComparison.OrdinalIgnoreCase ) ) chosen = definition;
         }
         return chosen ?? throw new InvalidDataException( $"Unknown scenario '{scenario}'." );
+    }
+
+    private static ScenarioColony ReadColony( JsonElement row ) {
+        string id = CatalogJson.Text( row, "body", 40 );
+        int body = SolarCatalog.Find( id );
+        if ( body <= 1 ) throw new InvalidDataException( $"Scenario colony names unknown or home body '{id}'." );
+        return new( body, CatalogJson.Int( row, "population", 1, 36 ), row.TryGetProperty( "food", out _ ) ? CatalogJson.Int( row, "food", 0, 10_000 ) : null,
+            row.TryGetProperty( "sites", out var sites ) ? sites.EnumerateArray( ).Select( CatalogJson.EnumId<PlanetFacility> ).Distinct( ).ToArray( ) : [] );
     }
 
     private static StoryReward ReadReward( JsonElement row ) => new( CatalogJson.Cost( row ),
@@ -73,8 +94,20 @@ internal sealed partial class FleetSimulation {
         FrontierProgression = scenario.FrontierProgression;
         (Ore, Energy, Science) = scenario.Stores;
         foreach ( var site in scenario.StartingSites ) _sites[site][Homeworld] = 1;
+        foreach ( var topic in scenario.Research ) PlayerFaction.Unlock( topic );
+        // A seeded colony is surveyed, founded and supplied as if its colony ship had landed, then holds the scenario's food.
+        foreach ( var colony in scenario.Colonies ) {
+            if ( !Solar || !Colonizable( colony.Body ) ) throw new InvalidDataException( $"Scenario colony at body {colony.Body} cannot be settled." );
+            _sites.Survey[colony.Body] = SurveyRequired;
+            foreach ( var site in colony.Sites ) _sites[site][colony.Body] = 1;
+            FoundColony( colony.Body, colony.Population );
+            if ( colony.Food is { } food ) _food.Stock[colony.Body] = food;
+        }
+        WorldPoint home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
+        for ( int i = 0; i < scenario.Hulls.Length; ++i )
+            Park( AddSquad( 1, 0, home + new Vector2( -5, 9 + 4 * i ), scenario.Hulls[i] ), Homeworld );
         // Zero denotes an empty site. Commission starting facilities on the first simulation tick.
-        if ( scenario.StartingSites.Length > 0 ) Step();
+        if ( scenario.StartingSites.Length > 0 || scenario.Colonies.Length > 0 ) Step();
     }
     internal bool MeetsTrigger( StoryEvent story ) => Tick >= story.Tick && _surveyedProspects >= story.Surveys &&
         (story.Body < 0 || Planet( story.Body ).Surveyed) &&

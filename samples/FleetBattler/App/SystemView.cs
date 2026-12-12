@@ -197,6 +197,7 @@ internal sealed class SystemView {
                 PlanetFacility.Lab or PlanetFacility.Observatory => (0.46f, new Vector4( 0.57f, 1.3f, 1.8f, 1 )),
                 PlanetFacility.Solar => (0.52f, new Vector4( 1.25f, 1.54f, 2f, 1 )),
                 PlanetFacility.Platform => (0.58f, new Vector4( 1.95f, 0.72f, 0.55f, 1 )),
+                PlanetFacility.Hydroponics => (0.48f, new Vector4( 0.72f, 1.95f, 0.62f, 1 )),
                 _ => (0.55f, new Vector4( 0.63f, 1.9f, 1.35f, 1 ))
             };
             if ( !fleet.SiteEnRoute( body, facility ) || yard ) {

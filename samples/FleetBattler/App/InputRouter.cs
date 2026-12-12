@@ -266,7 +266,18 @@ internal sealed class InputRouter {
                         }
                         break;
                     case HudAction.CancelShip: _player.CancelOrder( _player.Fleet.CancelShip( _player.Panels.YardInspector, hit.Index ) ); break;
-                    case HudAction.ToggleBuildCatalog: _player.Panels.BuildCatalog = !_player.Panels.BuildCatalog; _player.Panels.CatalogLayer = SiteLayer.Orbit; break;
+                    case HudAction.ToggleBuildCatalog:
+                        _player.Panels.BuildCatalog = !_player.Panels.BuildCatalog;
+                        _player.Panels.CatalogLayer = SiteLayer.Orbit;
+                        _player.Panels.ColonyView = false;
+                        break;
+                    case HudAction.ToggleColonyView:
+                        _player.Panels.ColonyView = !_player.Panels.ColonyView;
+                        _player.Panels.BuildCatalog = false;
+                        break;
+                    case HudAction.Rations: _player.ToggleRations( hit.Index ); break;
+                    case HudAction.FoodRoute: _player.StartFoodRoute( hit.Index ); break;
+                    case HudAction.EndFoodRoute: _player.EndFoodRoute( hit.Index ); break;
                     case HudAction.BuildLayer: _player.Panels.CatalogLayer = _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
                     case HudAction.Colonize: _player.Settle( hit.Index ); break;
                     case HudAction.Climate:

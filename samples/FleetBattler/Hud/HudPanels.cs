@@ -12,6 +12,8 @@ internal sealed class HudPanels {
     internal bool OutlinerCollapsed;
     internal FleetFilter OutlinerFilter;
     internal bool ShipDetails, BuildCatalog;
+    // Whether the planet inspector shows the colony supply page in place of the site list.
+    internal bool ColonyView;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;
     // The map overlays on show. A preference, so entering another system keeps it.
@@ -25,6 +27,7 @@ internal sealed class HudPanels {
         YardInspector = -1;
         CatalogLayer = SiteLayer.Orbit;
         BuildCatalog = false;
+        ColonyView = false;
         ResearchBranch = ResearchBranch.Industry;
         CommandTab = CommandTab.Hidden;
         Dispatch = dispatch;

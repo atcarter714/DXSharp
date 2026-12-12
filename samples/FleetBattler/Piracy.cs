@@ -21,7 +21,7 @@ internal sealed partial class FleetSimulation {
     // A defense platform comes first: raiders have to silence the guns before they can work the other sites.
     private static ReadOnlySpan<PlanetFacility> RaidTargets =>
         [PlanetFacility.Platform, PlanetFacility.Skimmer, PlanetFacility.Mine, PlanetFacility.Depot, PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Solar,
-            PlanetFacility.Habitat, PlanetFacility.Soletta];
+            PlanetFacility.Habitat, PlanetFacility.Soletta, PlanetFacility.Hydroponics];
 
     private void AdvancePiracy( ) {
         if ( !_battle ) return;

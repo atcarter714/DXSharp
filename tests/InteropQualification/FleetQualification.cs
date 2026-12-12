@@ -64,6 +64,8 @@ internal static class FleetQualification {
         VerifyMerchantChoices( );
         AtDayWarp( VerifyColoniesAndStorage );
         AtDayWarp( VerifyPiracy );
+        AtDayWarp( VerifyFoodLoop );
+        VerifyFoundingProvisions( );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1041,7 +1043,7 @@ internal static class FleetQualification {
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
             FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
             "only the separate catalog offers orbital extraction on the belt" );
-        // Nine orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
+        // Ten orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
         // and a click finds each row in the order the list is built.
         Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         var listed = orbital[..fleet.CatalogSites( belt, SiteLayer.Orbit, orbital )].ToArray( );
@@ -1050,8 +1052,8 @@ internal static class FleetQualification {
             if ( FleetHud.Hit( new( 465, y ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) is { Action: HudAction.BuildSite } row &&
                  !clicked.Contains( (PlanetFacility)row.Index ) )
                 clicked.Add( (PlanetFacility)row.Index );
-        Require( listed.Length == 9 && listed[^1] == PlanetFacility.Platform && clicked.SequenceEqual( listed ),
-            $"every orbital type, the defense platform last, gets a row that a click finds ({string.Join( ",", clicked )})" );
+        Require( listed.Length == 10 && listed[^1] == PlanetFacility.Hydroponics && clicked.SequenceEqual( listed ),
+            $"every orbital type, orbital hydroponics last, gets a row that a click finds ({string.Join( ",", clicked )})" );
 
         // Sol's pilots fly true conics, so the scripted pass is refused there; the board systems beyond Sol still fly it.
         Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ), "Sol refuses a scripted flyby" );
@@ -1551,6 +1553,156 @@ internal static class FleetQualification {
             }
             Require( condition( ), name );
         }
+    }
+
+    // The Sol food loop on the Lunar Larder playtest: Luna's settlers eat down their stores, go short, lose a settler
+    // after the grace weeks, and recover on a freighter route from Earth. Every weekly settlement balances per world,
+    // and food in stores, in holds and lost to a destroyed freighter always sums to what was grown less what was eaten
+    // or spoiled, through reroutes, full stores, cancellation and loss.
+    private static void VerifyFoodLoop( ) {
+        var table = FleetSimulation.Food;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" );
+        const int earth = FleetSimulation.Homeworld;
+        int week = Pacing.Table.ProductionCycleTicks;
+        Require( fleet.FoodActive && fleet.Colony( moon ).Population == 3 && fleet.FoodStock( moon ) == 12 && fleet.FoodStock( earth ) == 0 &&
+            fleet.FoodDemand( moon ) == 3 * table.Consumption && fleet.FoodDemand( earth ) == 0 && fleet.FoodProduction( earth ) == table.HomeworldSurplus &&
+            fleet.FoodCapacity( moon ) == table.BaseStorage + table.Storage[(int)PlanetFacility.Depot] &&
+            fleet.FoodCapacity( earth ) == table.HomeworldStorage && fleet.GrowthLimit( moon ) == "NEEDS RELIABLE FOOD",
+            "Lunar Larder starts with a hungry three-settler Luna and an empty Earth export store" );
+
+        int bodies = fleet.Bodies.Length;
+        var settled = new int[bodies];
+        for ( int body = 0; body < bodies; ++body ) settled[body] = fleet.FoodStock( body );
+        long grown = 0, eaten = 0, spoiled = 0;
+        long start = Holdings( );
+        long Holdings( ) {
+            long sum = fleet.FoodInTransit + fleet.FoodLostInTransit;
+            for ( int body = 0; body < bodies; ++body ) sum += fleet.FoodStock( body );
+            return sum;
+        }
+        void Step( ) {
+            fleet.Step( );
+            if ( fleet.Tick % week == 0 ) {
+                for ( int body = 0; body < bodies; ++body ) {
+                    if ( !fleet.FoodAccount( body ) && settled[body] == 0 ) continue;
+                    var ledger = fleet.FoodWeek( body );
+                    int expected = settled[body] + ledger.Produced + ledger.Delivered + ledger.Returned - ledger.Exported - ledger.Consumed - ledger.Overflow;
+                    if ( fleet.FoodStock( body ) != expected || ledger.Consumed + ledger.Shortfall != ledger.Demand || fleet.FoodStock( body ) > fleet.FoodCapacity( body ) )
+                        throw new InvalidOperationException( $"Fleet qualification failed: week ending {fleet.Tick} at {fleet.BodyName( body )} settles {ledger} from {settled[body]} to {fleet.FoodStock( body )}." );
+                    settled[body] = fleet.FoodStock( body );
+                    grown += ledger.Produced;
+                    eaten += ledger.Consumed;
+                    spoiled += ledger.Overflow;
+                }
+            }
+            if ( Holdings( ) != start + grown - eaten - spoiled )
+                throw new InvalidOperationException( $"Fleet qualification failed: food is not conserved at tick {fleet.Tick} ({Holdings( )} held, {start} + {grown} - {eaten} - {spoiled})." );
+        }
+        void Weeks( int count ) {
+            for ( int i = 0; i < count * week; ++i ) Step( );
+        }
+        void Until( Func<bool> condition, string name, int limit ) {
+            for ( int i = 0; i < limit && !condition( ); ++i ) Step( );
+            Require( condition( ), name );
+        }
+
+        // The first week lands on a production boundary: the stores and ledgers settle exactly once.
+        Until( () => fleet.Tick % week == 0, "the campaign reaches its first weekly settlement", week );
+        Require( fleet.FoodWeek( moon ) is { Demand: 3, Consumed: 3, Shortfall: 0, Produced: 0 } && fleet.FoodStock( moon ) == 9 &&
+            fleet.FoodWeek( earth ) is { Produced: var surplus, Consumed: 0 } && surplus == table.HomeworldSurplus && fleet.FoodStock( earth ) == surplus,
+            "the first week feeds Luna from its stores and fills Earth's export store with the surplus" );
+        Require( fleet.FoodWarning( moon ) && fleet.FoodRunway( moon ) == 3 && fleet.FoodCoverTenths( moon ) == 30 &&
+            fleet.FoodWarningsRaised == 1 && fleet.LastFoodWarningBody == moon,
+            "Luna raises one warning of a shortage with three weeks of cover and no route" );
+
+        // Rations stretch the stores and stop growth; lifting them restores the full demand.
+        Require( fleet.SetRationing( moon, true ) && fleet.FoodDemand( moon ) == 2 && fleet.GrowthLimit( moon ) == "ON RATIONS" &&
+            fleet.SetRationing( moon, false ) && fleet.FoodDemand( moon ) == 3 && !fleet.SetRationing( earth, true ),
+            "the recovery order cuts Luna's demand by a quarter and only colonies take it" );
+
+        // With no route the stores run out, the shortage counts up, and the grace weeks pass before anyone leaves.
+        Until( () => fleet.FoodShortageWeeks( moon ) > 0, "Luna runs short", 6 * week );
+        Require( fleet.FoodStock( moon ) == 0 && fleet.FoodWeek( moon ).Shortfall > 0 && fleet.GrowthLimit( moon ) == "FOOD SHORTAGE" &&
+            fleet.Colony( moon ).Population == 3, "an empty store leaves Luna unfed and stops its growth" );
+        Weeks( table.GraceWeeks - 1 );
+        Require( fleet.FoodShortageWeeks( moon ) == table.GraceWeeks && fleet.Colony( moon ).Population == 3 && fleet.ColonistsDeparted == 0,
+            "nobody leaves during the grace weeks" );
+        Weeks( 1 );
+        Require( fleet.Colony( moon ).Population == 2 && fleet.ColonistsDeparted == 1 && fleet.LastDepartureBody == moon && fleet.FoodWarningsRaised == 1,
+            "one settler leaves Luna each week once the grace weeks run out" );
+
+        // A freighter route from Earth: blocks first, then a recovery order that reserves food at dispatch.
+        int freighter = fleet.IdleFreighter( ), exportStore = fleet.FoodStock( earth );
+        Require( freighter >= 0 && fleet.FoodRouteBlock( 0, earth, moon ) == "NEEDS A FREIGHTER" &&
+            fleet.FoodRouteBlock( freighter, moon, moon ) == "PICK ANOTHER DESTINATION" &&
+            fleet.FoodRouteBlock( freighter, earth, mars ) == "DESTINATION NEEDS A COLONY" &&
+            fleet.FoodRouteBlock( freighter, earth, earth ) == "PICK ANOTHER DESTINATION",
+            "food routes need a freighter and a colony to feed" );
+        Require( fleet.SetFoodRoute( freighter, earth, moon ) && fleet.FoodRouteTo( moon ) >= 0,
+            "the freighter takes a food route from Earth to Luna" );
+        Until( () => fleet.FoodInTransit > 0, "the freighter loads Earth's export store", Pacing.Ticks( 2 ) );
+        int aboard = fleet.FoodInTransit;
+        Require( aboard == Math.Min( fleet.FoodCargo( freighter ), exportStore ) && fleet.FoodStock( earth ) == exportStore - aboard &&
+            fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Leg == RouteLeg.Outbound,
+            "the hold takes up to its cargo from Earth and sets out for Luna" );
+
+        // Sending the freighter elsewhere holds its cargo; setting the route again sends the same cargo on.
+        Require( fleet.Orbit( new( freighter ), mars ), "the freighter accepts a diversion" );
+        Step( );
+        Require( fleet.FoodRoutes[fleet.FoodRouteOf( freighter )] is { Leg: RouteLeg.Held } held && held.Aboard == aboard &&
+            fleet.FoodRouteTo( moon ) < 0, "a diverted freighter holds its cargo and stops counting as Luna's supply" );
+        Require( fleet.SetFoodRoute( freighter, earth, moon ) && fleet.FoodRoutes[fleet.FoodRouteOf( freighter )] is { Leg: RouteLeg.Outbound } resumed &&
+            resumed.Aboard == aboard, "resetting the route sends the held cargo on to Luna" );
+        Until( () => fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Delivered > 0, "the freighter delivers to Luna", Pacing.Ticks( 20 ) );
+        int population = fleet.Colony( moon ).Population;
+        Until( () => fleet.FoodShortageWeeks( moon ) == 0, "Luna's shortage ends after a delivery", 2 * week );
+        Require( fleet.Colony( moon ).Population == population && fleet.FoodWeek( moon ).Delivered > 0,
+            "a fed colony stops losing settlers" );
+
+        // Luna's store fills; what no longer fits rides home and goes back into Earth's store.
+        Until( () => fleet.FoodWeek( earth ).Returned > 0, "a full Luna sends surplus cargo back to Earth", 30 * week );
+        Require( fleet.FoodFreeSpace( moon ) < fleet.FoodCargo( freighter ) && fleet.GrowthLimit( moon ) is null or "HOUSING FULL",
+            "a well-stocked Luna grows again" );
+
+        // Cancelling with food aboard brings it home; the route closes once it is unloaded.
+        Until( () => fleet.FoodInTransit > 0 && fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Leg == RouteLeg.Outbound,
+            "the freighter sets out loaded again", 4 * week );
+        Require( fleet.CancelFoodRoute( freighter ) && fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Leg == RouteLeg.Returning,
+            "a cancelled route with cargo turns for home" );
+        Until( () => fleet.FoodRouteOf( freighter ) < 0, "the returning freighter unloads and closes its route", Pacing.Ticks( 20 ) );
+        Require( fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == 0, "cancellation returns every unit it carried" );
+
+        // A destroyed freighter loses its cargo, once.
+        Require( fleet.SetFoodRoute( freighter, earth, moon ), "the route restarts" );
+        Until( () => fleet.FoodInTransit > 0, "the restarted route loads", Pacing.Ticks( 20 ) );
+        int lost = fleet.FoodInTransit;
+        fleet.ApplyHullDamage( fleet.FirstShip( freighter ), FleetSimulation.HullCapacity );
+        Step( );
+        Require( fleet.FoodRouteOf( freighter ) < 0 && fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == lost,
+            "a destroyed freighter's cargo is written off exactly once" );
+        Weeks( 1 );
+        Require( fleet.FoodLostInTransit == lost, "lost cargo is not counted again" );
+
+        // With nothing exporting, Earth's store fills and the surplus beyond it is sold on the home market.
+        Until( () => fleet.FoodWeek( earth ).Overflow > 0, "Earth's export store overflows", 30 * week );
+        Require( fleet.FoodStock( earth ) == fleet.FoodCapacity( earth ), "overflow leaves Earth's store exactly full" );
+        Console.WriteLine( $"PASS: food loop on Lunar Larder ({grown} grown, {eaten} eaten, {spoiled} over capacity, {lost} lost, week {week} ticks)." );
+    }
+
+    // A scenario colony with no food figure lands with its colony ship's founding provisions.
+    private static void VerifyFoundingProvisions( ) {
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        var colony = scenario.Colonies[0] with { Food = null };
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [colony] } );
+        Require( fleet.FoodStock( colony.Body ) == FleetSimulation.FoundingProvisions && fleet.Dependants( colony.Body ) == 0,
+            "settlers come ashore with their colony ship's provisions" );
+        var skirmish = new FleetSimulation( 3, 37, frontier: true );
+        skirmish.StartScenario( scenario with { Colonies = [colony], FrontierProgression = false } );
+        Require( !skirmish.FoodActive && skirmish.FoodStock( colony.Body ) == 0 && skirmish.GrowthLimit( colony.Body ) is not "NEEDS RELIABLE FOOD",
+            "outside the campaign colonies keep no food account" );
     }
 
     private static void VerifyPiracy( ) {

@@ -86,7 +86,9 @@ internal sealed partial class FleetSimulation {
     internal int EnergyIncome => (Established ? EarthOutput : 0) + StructureOutput( PlanetFacility.Solar ) +
         StructureOutput( PlanetFacility.Soletta ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (NavalUsed + 1) / 2 +
-        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 -
+        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 +
+        // Grow lights run on power: each hydroponics module draws a unit of energy a week.
+        _sites.OnlineCount( PlanetFacility.Hydroponics, Tick ) -
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
         (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );
@@ -120,6 +122,8 @@ internal sealed partial class FleetSimulation {
         // A mass driver beside a working rig launches its ore to orbit instead of lifting it on rockets, so more of it arrives.
         if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) && _sites.Online( PlanetFacility.MassDriver, body, tick ) )
             sum += SiteOutput( body, PlanetFacility.MassDriver );
+        // A colony rig with its crew aboard and fed works harder than an automated one.
+        if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) ) sum += CrewBonus( body, PlanetFacility.Mine );
         if ( _sites.Online( PlanetFacility.Skimmer, body, tick ) )
             sum += (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
                 SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100;
@@ -230,6 +234,7 @@ internal sealed partial class FleetSimulation {
             GatherBeltOre( );
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
+        AdvanceFood( );
         AdvanceContracts( );
         if ( ActiveResearch is { } topic && (_researchWork -= ResearchRate) <= 0 ) {
             PlayerFaction.Unlock( topic );
@@ -241,7 +246,7 @@ internal sealed partial class FleetSimulation {
         }
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _yardQueues.Size( body ) == 0 ) continue;
-            if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) {
+            if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 || YardHungry( body ) ) {
                 ++_yardQueues.ReadyTick[body];
                 continue;
             }

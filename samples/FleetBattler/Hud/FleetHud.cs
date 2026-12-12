@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -293,7 +293,7 @@ internal sealed partial class FleetHud {
 
         if ( frame.Yard is { } yardPixel ) MapLabel( yardPixel, "YARD", layout, fleet, frame.Planet );
         if ( frame.Planet >= 0 && layout.PlanetVisible ) {
-            if ( fleet.Frontier ) InspectPlanet( layout, fleet, frame.Planet, frame.SurveyUnit, frame.SelectedShips, frame.Speed, panels.BuildCatalog, panels.CatalogLayer );
+            if ( fleet.Frontier ) InspectPlanet( layout, fleet, frame.Planet, frame.SurveyUnit, frame.SelectedShips, frame.Speed, panels.BuildCatalog, panels.CatalogLayer, panels.ColonyView );
             else PlanetPanel( fleet, frame.Planet, right, frame.SurveyUnit );
         }
         else if ( layout.PlanetVisible ) {
@@ -575,7 +575,7 @@ internal sealed partial class FleetHud {
             if ( command.Action != HudAction.None ) return command;
         }
         if ( fleet.Frontier && planet >= 0 && layout.PlanetVisible ) {
-            var inspector = HitInspector( layout, p, planet, fleet, panels.BuildCatalog, panels.CatalogLayer );
+            var inspector = HitInspector( layout, p, planet, fleet, panels.BuildCatalog, panels.CatalogLayer, panels.ColonyView );
             if ( inspector.Action != HudAction.None ) return inspector;
         }
         if ( fleet.Frontier && layout.FleetControls( fleet ) + 21 < layout.Bottom ) {

@@ -8,7 +8,7 @@ internal sealed class SystemAlerts {
     private readonly IAudioCues _cues;
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
     private int _sitesHeard, _buildsHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
-    private int _piracySeen, _coloniesSeen;
+    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen;
     private string? _hostileAlert;
     private long _hostileAlertUntil;
 
@@ -31,6 +31,8 @@ internal sealed class SystemAlerts {
         _scansHeard = fleet.StartedScans;
         _piracySeen = fleet.PiracyCycles;
         _coloniesSeen = fleet.ColoniesFounded;
+        _foodWarningsSeen = fleet.FoodWarningsRaised;
+        _departuresSeen = fleet.ColonistsDeparted;
         _dispatchesSeen = fleet.DispatchCount;
         _hostileAlert = null;
         _shotsHeard = fleet.ShotsFired;
@@ -129,6 +131,17 @@ internal sealed class SystemAlerts {
             _coloniesSeen = fleet.ColoniesFounded;
             _player.Notify( $"COLONY FOUNDED / {fleet.BodyName( fleet.LastFoundedBody )}" );
             _cues.Cue( SoundCue.Launch );
+        }
+        if ( _foodWarningsSeen != fleet.FoodWarningsRaised ) {
+            _foodWarningsSeen = fleet.FoodWarningsRaised;
+            int body = fleet.LastFoodWarningBody;
+            _player.Notify( fleet.FoodShortageWeeks( body ) > 0 ? $"FOOD SHORTAGE / {fleet.BodyName( body )}"
+                : $"FOOD RUNNING LOW / {fleet.BodyName( body )} / {fleet.FoodRunway( body )} WK LEFT" );
+            _cues.Cue( SoundCue.Hostile );
+        }
+        if ( _departuresSeen != fleet.ColonistsDeparted ) {
+            _departuresSeen = fleet.ColonistsDeparted;
+            _player.Notify( $"HUNGRY SETTLERS LEAVING / {fleet.BodyName( fleet.LastDepartureBody )}" );
         }
     }
 }
