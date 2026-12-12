@@ -14,8 +14,8 @@ public interface IStateObjectProperties: IInstantiable, IComIID,
 										 IDisposable, IAsyncDisposable {
 	
 	// ---------------------------------------------------------------------------------
-	public new static Type ComType => typeof(ID3D12StateObjectProperties) ;
-	public new static Guid IID => (ComType.GUID) ;
+	public static Type ComType => typeof(ID3D12StateObjectProperties) ;
+	public static Guid IID => (ComType.GUID) ;
 	static ref readonly Guid IComIID.Guid {
 		[MethodImpl( MethodImplOptions.AggressiveInlining )] get {
 			ReadOnlySpan< byte > data = typeof(ID3D12StateObjectProperties).GUID
@@ -51,7 +51,7 @@ internal class StateObjectProperties: DisposableObject,
 	// ------------------------------------------------------------------------------------------
 	ComPtr< ID3D12StateObjectProperties >? _comPtr ;
 	public virtual ID3D12StateObjectProperties? ComObject => ComPointer?.Interface ;
-	public new ComPtr< ID3D12StateObjectProperties >? ComPointer => 
+	public ComPtr< ID3D12StateObjectProperties >? ComPointer => 
 		_comPtr ??= ComResources?.GetPointer<ID3D12StateObjectProperties>( ) ;
 	// ------------------------------------------------------------------------------------------
 	
