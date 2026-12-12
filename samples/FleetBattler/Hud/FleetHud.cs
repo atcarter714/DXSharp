@@ -634,7 +634,7 @@ internal sealed partial class FleetHud {
                 ? Overlaps( label, InspectorX, 147, InspectorWidth, planet == 0 ? 60 : InspectorHeight )
                 : Overlaps( label, Right, 147, 171, planet > 0 ? 184 : planet == 0 ? 43 : 91 )) ||
             YardVisible && (!fleet.Frontier || planet < 0) && Overlaps( label, Right, Bottom - 71, 171, 63 ) ||
-            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FleetControls( fleet ) + 162 < Bottom ? 156 : 100 ) ||
+            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.Solar ? 97 : 72 ) ||
             fleet.Frontier && selected && details && planet < 0 && PlanetVisible && OverlapsDetails( label ) ||
             Overlaps( label, 14, Bottom, Width - 28, 50 );
 
