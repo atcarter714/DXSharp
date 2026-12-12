@@ -17,6 +17,9 @@ internal sealed class ShipObservation : IDisposable {
     private readonly RenderTargetView _target;
     private readonly DepthTarget _depth;
     private readonly PipelineState _composite;
+    private ShipInstance[] _instances = [];
+    private SystemCamera? _camera;
+    private FleetSimulation? _system;
 
     private const string Shader = """
         Texture2D CameraImage : register(t0);
@@ -50,7 +53,11 @@ internal sealed class ShipObservation : IDisposable {
         float interpolation, Vector4 box ) {
         if ( !unit.IsShip || !fleet.Alive( unit.Ship ) || box.Z <= 0 || box.W <= 0 ) return;
         var commands = frame.Commands;
-        var camera = new SystemCamera( fleet );
+        if ( _camera is null || _system != fleet ) {
+            _camera = new SystemCamera( fleet );
+            _system = fleet;
+        }
+        var camera = _camera;
         camera.TrackUnit( fleet, unit, interpolation, inspect: true );
         var view = camera.Frame( fleet, (float)Width / Height, interpolation );
         commands.Transition( _image, ResourceState.CopyDestination, ResourceState.RenderTarget );
@@ -60,10 +67,10 @@ internal sealed class ShipObservation : IDisposable {
         SpaceDraw.Record( commands, assets.Space, assets.Moon, assets.UseMoonMap, fleet, unit,
             view.ViewProjection, view.InverseViewProjection, (int)Width, (int)Height, view.HalfHeight,
             showSelection: false, interpolation: interpolation, origin: view.Origin );
-        // A separate upload slot is reserved after the designer's slot, so the main view's
-        // instances cannot be overwritten while either pass is in flight.
+        // Independent per-frame uploads keep both cameras' instances alive through submission.
         var upload = assets.ObservationUploads[frame.FrameSlotIndex];
-        var instances = new ShipInstance[fleet.ActiveCount];
+        if ( _instances.Length < fleet.Capacity ) _instances = new ShipInstance[fleet.Capacity];
+        var instances = _instances.AsSpan( 0, fleet.ActiveCount );
         Span<int> counts = stackalloc int[assets.Hulls.RoleCount];
         fleet.FillInstances( instances, unit, interpolation: interpolation, roleCounts: counts, origin: view.Origin );
         upload.Write<ShipInstance>( instances );
