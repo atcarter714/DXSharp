@@ -124,6 +124,30 @@
       "frontierProgression": true
     },
     {
+      "id": "belt-exchange",
+      "name": "Belt Exchange",
+      "description": "The Ceres Combine mines ore and buys its food; the Helix Survey Consortium farms Titan and buys ore. Both claim Vesta. Trade at their exchange, feed the Luna depot from what you buy, and keep the two talking: mediate or take a side when their claim turns into a dispute, and win the standing for a trade pact.",
+      "ore": 120,
+      "energy": 300,
+      "science": 20,
+      "raids": false,
+      "startingSites": [
+        "Lab",
+        "Yard",
+        "Solar"
+      ],
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering"
+      ],
+      "colonies": [
+        { "body": "moon", "population": 3, "food": 12, "sites": [ "Depot" ] }
+      ],
+      "hulls": [ "Freighter" ],
+      "events": [],
+      "frontierProgression": true
+    },
+    {
       "id": "receiver-colony",
       "name": "Receiver Colony",
       "system": "Proxima",

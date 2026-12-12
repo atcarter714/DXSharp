@@ -235,6 +235,7 @@ internal sealed partial class FleetSimulation {
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceFood( );
+        AdvanceOrganizations( );
         AdvanceContracts( );
         if ( ActiveResearch is { } topic && (_researchWork -= ResearchRate) <= 0 ) {
             PlayerFaction.Unlock( topic );

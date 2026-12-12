@@ -107,6 +107,7 @@ internal sealed partial class FleetSimulation {
         _physical = frontier ? SystemCatalog.For( system ) : null;
         _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
+        _campaignSeed = seed;
         _rivalPatrol = rivalPatrol;
         int capacity = frontier ? FrontierCapacity : ships + WingGoal * WingSize;
         _squads = new SquadStore( frontier ? FrontierCapacity : 2 * SquadsPerFaction + WingGoal );
@@ -605,6 +606,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_nextFleetId ); Append( (uint)_raidTick ); Append( (uint)_raidsLaunched );
             Append( (uint)_deposits ); Append( (uint)(_deposits >> 32) ); Append( _secured ? 1u : 0u );
             AppendFood( Append );
+            AppendOrganizations( Append );
             Append( DriveUpgrade ? 1u : 0u ); Append( HabitationUpgrade ? 1u : 0u ); Append( AstrometryUpgrade ? 1u : 0u );
             Append( EscortsUpgrade ? 1u : 0u ); Append( FusionUpgrade ? 1u : 0u );
             Append( (uint)PiracyCycles ); Append( (uint)PirateOreLost ); Append( (uint)PirateEnergyLost );
