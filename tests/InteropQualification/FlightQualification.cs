@@ -59,9 +59,16 @@ internal static class FlightQualification {
         var scout = hulls["Scout"];
         var corvette = hulls["Corvette"];
         var titan = hulls["Titan"];
-        Require( hulls.Count == 12 && Math.Abs( scout.FullDeltaV - 11.46 ) < .01 && Math.Abs( corvette.FullAcceleration * 1000 - 1.8 ) < 1e-9 &&
+        Require( hulls.Count == Enum.GetValues<FleetBattler.HullRole>().Length &&
+            Enum.GetValues<FleetBattler.HullRole>().All( role => hulls.ContainsKey( role.ToString() ) ) && Math.Abs( scout.FullDeltaV - 11.46 ) < .01 && Math.Abs( corvette.FullAcceleration * 1000 - 1.8 ) < 1e-9 &&
             titan.FullDeltaV < corvette.FullDeltaV && titan.FullAcceleration < corvette.FullAcceleration,
             "every hull has a real drive: scouts carry the most delta-v, capital ships the least, and big hulls accelerate slowly" );
+        var tanker = hulls["Tanker"];
+        Require( tanker.CargoCapacity == 4000 && tanker.LoadedTons == 8800 &&
+            Math.Abs( tanker.FullDeltaV - 9 * Math.Log( 8800d / 5200d ) ) < 1e-9 &&
+            Math.Abs( tanker.FullAcceleration - 6000d / 8800d / 1000d ) < 1e-12 &&
+            tanker.FullDeltaV < scout.FullDeltaV,
+            "a loaded tanker includes cargo in its acceleration and rocket equation without burning its payload" );
         double tons = corvette.FullTons, flow = Drive.Flow( corvette.ThrustKn, corvette.ExhaustKmS );
         Require( Math.Abs( Drive.BurnSeconds( tons, corvette.FullDeltaV, corvette.ThrustKn, corvette.ExhaustKmS ) - corvette.PropellantTons / flow ) < 1e-6 &&
             Math.Abs( flow - .2 ) < 1e-12,
