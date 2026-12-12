@@ -12,6 +12,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int CompletedFuelDeliveries { get; private set; }
+    internal double DeliveredPropellantTons { get; private set; }
 
     // Early recovery capability: ordinary ships can donate compatible drive propellant.
     // Dedicated cargo tankers can later use the same rendezvous protocol.
@@ -70,6 +71,7 @@ internal sealed partial class FleetSimulation {
                         continue;
                     }
                     ++CompletedFuelDeliveries;
+                    DeliveredPropellantTons += amount;
                     if ( pilots.Phase[recipient] == PilotPhase.Stranded )
                         pilots.Assign( flight, recipient, pilots.Goal[recipient] );
                 }
