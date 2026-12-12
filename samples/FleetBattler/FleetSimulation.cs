@@ -18,8 +18,8 @@ internal enum FlightOrder { Idle, Move, Orbit, Survey, Attack }
 internal readonly record struct FlightPlan( FlightOrder Order, WorldPoint Destination, int Body, int Target );
 
 internal sealed class FleetClock {
-    internal const float DefaultSpeed = 1, MinSpeed = .125f, MaxSpeed = 32;
-    private static ReadOnlySpan<float> Speeds => [MinSpeed, .25f, .5f, .75f, DefaultSpeed, 1.5f, 2, 3, 4, 8, 16, MaxSpeed];
+    internal const float DefaultSpeed = 1, MinSpeed = .125f, MaxSpeed = 256;
+    private static ReadOnlySpan<float> Speeds => [MinSpeed, .25f, .5f, .75f, DefaultSpeed, 1.5f, 2, 3, 4, 8, 16, 32, 64, 128, MaxSpeed];
 
     internal static float Change( float current, bool faster ) {
         int index = Speeds.IndexOf( current );
@@ -33,10 +33,10 @@ internal sealed class FleetClock {
     internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null, TimeSpan workBudget = default ) {
         if ( paused ) return 0;
         double scaled = Math.Clamp( elapsed, 0, 0.125 ) * speed;
-        _remaining = Math.Min( _remaining + scaled, 192 * FleetSimulation.StepSeconds );
+        _remaining = Math.Min( _remaining + scaled, 1536 * FleetSimulation.StepSeconds );
         long started = workBudget > TimeSpan.Zero ? Stopwatch.GetTimestamp( ) : 0;
         int steps = 0;
-        while ( steps < 96 && _remaining >= FleetSimulation.StepSeconds ) {
+        while ( steps < 768 && _remaining >= FleetSimulation.StepSeconds ) {
             fleet.Step( );
             afterStep?.Invoke( );
             ++steps;
