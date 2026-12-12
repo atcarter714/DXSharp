@@ -14,8 +14,8 @@ namespace DXSharp.Direct3D12 ;
 public interface IVersionedRootSignatureDeserializer: IInstantiable, IComIID,
 													  IDisposable, IAsyncDisposable {
 	// ---------------------------------------------------------------------------------
-	public new static Type ComType => typeof(ID3D12VersionedRootSignatureDeserializer) ;
-	public new static Guid IID => (ComType.GUID) ;
+	public static Type ComType => typeof(ID3D12VersionedRootSignatureDeserializer) ;
+	public static Guid IID => (ComType.GUID) ;
 	static ref readonly Guid IComIID.Guid {
 		[MethodImpl( MethodImplOptions.AggressiveInlining )] get {
 			ReadOnlySpan< byte > data = typeof(ID3D12VersionedRootSignatureDeserializer).GUID
@@ -51,7 +51,7 @@ internal class VersionedRootSignatureDeserializer: DisposableObject,
 	// ------------------------------------------------------------------------------------------
 	ComPtr< ID3D12VersionedRootSignatureDeserializer >? _comPtr ;
 	public virtual ID3D12VersionedRootSignatureDeserializer? ComObject => ComPointer?.Interface ;
-	public new ComPtr< ID3D12VersionedRootSignatureDeserializer >? ComPointer => 
+	public ComPtr< ID3D12VersionedRootSignatureDeserializer >? ComPointer => 
 		_comPtr ??= ComResources?.GetPointer<ID3D12VersionedRootSignatureDeserializer>( ) ;
 	// ------------------------------------------------------------------------------------------
 	
