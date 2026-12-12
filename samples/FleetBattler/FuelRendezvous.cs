@@ -1,0 +1,68 @@
+using FleetBattler.Orbits;
+
+namespace FleetBattler;
+
+internal sealed partial class FleetSimulation {
+    // Early recovery capability: ordinary ships can donate compatible drive propellant.
+    // Dedicated cargo tankers can later use the same rendezvous protocol.
+    internal bool OrderFuelRendezvous( int donor, int recipient ) {
+        if ( !Solar || donor == recipient || !Alive( donor ) || !Alive( recipient ) ||
+             SideOf( donor ) != 0 || SideOf( recipient ) != 0 ) return false;
+        var flight = _flight!;
+        if ( flight.Tons[donor] <= flight.DryTons[donor] ||
+             flight.Tons[recipient] >= ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons )
+            return false;
+        SetOrder( new( SquadronOf( donor ), donor ), new Order {
+            Detached = true, FuelTarget = recipient + 1, FuelGeneration = ShipGeneration( recipient ),
+            Body = (byte)(flight.Body[recipient] + 1), Target = _ships.Positions[recipient],
+            Transfer = InTransit( _ships.Positions[donor], _ships.Positions[recipient] )
+        } );
+        return true;
+    }
+
+    // Transfer only when both ships are coasting in the same reference frame, at a safe
+    // rendezvous distance and matched velocity. Keep at least half the donor's current
+    // propellant; this is a conservative sharing policy, not a guaranteed return budget.
+    internal static double SharePropellant( FlightStore flight, int donor, int recipient, double recipientFullTons ) {
+        if ( donor == recipient || (uint)donor >= (uint)flight.Count || (uint)recipient >= (uint)flight.Count ||
+             flight.Mode[donor] != FlightMode.Coast || flight.Mode[recipient] != FlightMode.Coast ||
+             flight.Body[donor] != flight.Body[recipient] ||
+             (flight.Position[donor] - flight.Position[recipient]).Length > 15 ||
+             (flight.Velocity[donor] - flight.Velocity[recipient]).Length > .020 ) return 0;
+        double amount = Math.Min( Math.Max( 0, flight.Tons[donor] - flight.DryTons[donor] ) * .5,
+            Math.Max( 0, recipientFullTons - flight.Tons[recipient] ) );
+        if ( amount <= 0 || !double.IsFinite( amount ) ) return 0;
+        flight.Tons[donor] -= amount;
+        flight.Tons[recipient] += amount;
+        return amount;
+    }
+
+    private void AdvanceFuelRendezvous( ) {
+        if ( !Solar ) return;
+        var flight = _flight!;
+        var pilots = _pilots!;
+        for ( int donor = 0; donor < Count; ++donor ) {
+            if ( !Alive( donor ) ) continue;
+            ref var order = ref _ships.Orders[donor];
+            if ( order.FuelTarget == 0 ) continue;
+            int recipient = order.FuelTarget - 1;
+            bool valid = Alive( recipient ) && ShipGeneration( recipient ) == order.FuelGeneration &&
+                SideOf( donor ) == 0 && SideOf( recipient ) == 0;
+            if ( valid && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
+            if ( valid ) {
+                double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons;
+                if ( flight.Tons[recipient] < full && flight.Tons[donor] > flight.DryTons[donor] ) {
+                    double amount = SharePropellant( flight, donor, recipient, full );
+                    if ( amount <= 0 ) continue;
+                    if ( pilots.Phase[recipient] == PilotPhase.Stranded )
+                        pilots.Assign( flight, recipient, pilots.Goal[recipient] );
+                }
+            }
+            // Preserve actual position and velocity. End the delivery with an orbit order
+            // at the donor's current radius rather than snapping back to its previous squad.
+            int body = flight.Body[donor];
+            order = SolOrder( new( SquadronOf( donor ), donor ), body, false, null, (float)flight.Position[donor].Length );
+            PlanSol( new( SquadronOf( donor ), donor ) );
+        }
+    }
+}
