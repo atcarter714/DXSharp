@@ -276,6 +276,7 @@ internal sealed class InputRouter {
                     case HudAction.CancelColony:
                         if ( _player.Fleet.CancelColony( hit.Index ) ) _player.Notify( "SETTLEMENT ORDER CANCELED" );
                         break;
+                    case HudAction.TransitObjective: _player.Fleet.CycleNavigationObjective( ); _player.Notify( $"NEW TRANSFERS / {_player.Fleet.NavigationObjective.ToString().ToUpperInvariant()}" ); break;
                     case HudAction.Stance: _player.CycleStance( ); break;
                     case HudAction.ShipService: _player.Service( (ServiceOrder)hit.Index ); break;
                     case HudAction.YardPage: _player.Panels.YardPage = hit.Index; break;
