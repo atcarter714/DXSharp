@@ -6,7 +6,7 @@ namespace FleetBattler.Orbits;
 // thrust in kilonewtons, exhaust speed in km/s. 2075 hulls fly nuclear-thermal drives (about 9 km/s exhaust), so a
 // ship carries roughly 6 to 11 km/s of delta-v: enough for Mars and the Belt, a stretch for Jupiter, and short of the
 // outer planets until better drives are researched. That is what makes the system big.
-internal readonly record struct Drive( double DryTons, double PropellantTons, double ThrustKn, double ExhaustKmS ) {
+internal readonly record struct Drive( double DryTons, double PropellantTons, double ThrustKn, double ExhaustKmS, double CargoCapacity = 0 ) {
     internal double FullTons => DryTons + PropellantTons;
 
     // Rocket arithmetic. Thrust over mass: a kilonewton on a tonne is one metre per second squared, so km/s² is that
@@ -41,7 +41,7 @@ internal readonly record struct Drive( double DryTons, double PropellantTons, do
                 double number = value.GetDouble( );
                 return number >= min && number <= max ? number : throw new InvalidDataException( $"hulls.json hull '{id}' has '{key}' outside {min} to {max}." );
             }
-            drives[id] = new( Value( "dryTons", 1, 1e7 ), Value( "propellantTons", 0, 1e7 ), Value( "thrustKn", 0.001, 1e8 ), Value( "exhaustKmS", .1, 10_000 ) );
+            drives[id] = new( Value( "dryTons", 1, 1e7 ), Value( "propellantTons", 0, 1e7 ), Value( "thrustKn", 0.001, 1e8 ), Value( "exhaustKmS", .1, 10_000 ), row.TryGetProperty( "cargoTons", out _ ) ? Value( "cargoTons", 0, 1e7 ) : 0 );
         }
         return drives;
     }
