@@ -23,7 +23,7 @@
     {
       "id": "frontier",
       "name": "First Crossing",
-      "ore": 50,
+      "ore": 85,
       "energy": 25,
       "science": 0,
       "raids": true,
