@@ -175,7 +175,7 @@ internal sealed class InputRouter {
             if ( row >= 0 ) {
                 _flow.FocusRow( row );
                 if ( e.Button == MouseButtons.Left ) _menu.Activate( _window, actions[row],
-                    FleetHud.MenuRightHalf( _view.Viewport.Width, _view.Viewport.Height, e.X ) ? 5 : -5 );
+                    FleetHud.MenuVolumeStep( _view.Viewport.Width, _view.Viewport.Height, e.X ) );
             }
             return;
         }
