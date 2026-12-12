@@ -46,7 +46,7 @@ internal sealed class FleetAudio : IDisposable, IAudioCues {
     internal int MusicPercent => (int)Math.Round( (_music?.Volume ?? 0) * 100 );
 
     internal void AdjustMusic( int amount ) {
-        if ( _music is not null ) _music.Volume = Math.Clamp( (MusicPercent + amount) / 100d, 0, 1 );
+        if ( _music is not null && amount != 0 ) _music.Volume = Math.Clamp( (MusicPercent + (double)amount) / 100d, 0, 1 );
     }
 
     internal void Toggle( ) {
