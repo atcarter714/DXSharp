@@ -8,7 +8,7 @@ internal sealed class SystemAlerts {
     private readonly IAudioCues _cues;
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
     private int _sitesHeard, _buildsHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
-    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen;
+    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _disputesSeen;
     private string? _hostileAlert;
     private long _hostileAlertUntil;
 
@@ -33,6 +33,7 @@ internal sealed class SystemAlerts {
         _coloniesSeen = fleet.ColoniesFounded;
         _foodWarningsSeen = fleet.FoodWarningsRaised;
         _departuresSeen = fleet.ColonistsDeparted;
+        _disputesSeen = fleet.DisputesOpened;
         _dispatchesSeen = fleet.DispatchCount;
         _hostileAlert = null;
         _shotsHeard = fleet.ShotsFired;
@@ -142,6 +143,11 @@ internal sealed class SystemAlerts {
         if ( _departuresSeen != fleet.ColonistsDeparted ) {
             _departuresSeen = fleet.ColonistsDeparted;
             _player.Notify( $"HUNGRY SETTLERS LEAVING / {fleet.BodyName( fleet.LastDepartureBody )}" );
+        }
+        if ( _disputesSeen != fleet.DisputesOpened ) {
+            _disputesSeen = fleet.DisputesOpened;
+            _player.Notify( $"{fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} DISPUTE / BELT TRADE HALTED / MEDIATE OR BACK A SIDE" );
+            _cues.Cue( SoundCue.Hostile );
         }
     }
 }

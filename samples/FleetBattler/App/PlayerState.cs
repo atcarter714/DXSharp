@@ -431,6 +431,40 @@ internal sealed class PlayerState {
         _cues.Cue( SoundCue.Order );
     }
 
+    // Order 0 buys food, 1 sells food, 2 buys ore and 3 sells ore, one lot with org at the belt exchange.
+    internal void Exchange( int org, int order ) {
+        var commodity = order < 2 ? Commodity.Food : Commodity.Ore;
+        bool buy = order % 2 == 0;
+        if ( Fleet.TradeBlock( commodity, org, buy ) is { } reason ) { Notify( reason ); return; }
+        int price = buy ? Fleet.LotAsk( commodity, org ) : Fleet.LotBid( commodity, org );
+        int units = buy ? Fleet.BuyLot( commodity, org ) : Fleet.SellLot( commodity, org );
+        if ( units == 0 ) return;
+        string goods = commodity == Commodity.Food ? "FOOD" : "ORE";
+        Notify( buy ? $"BOUGHT {units} {goods} / {Fleet.OrganizationName( org )} / {price} ENERGY A LOT"
+            : $"SOLD {units} {goods} / {Fleet.OrganizationName( org )} / {price} ENERGY A LOT" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void SignPact( int org ) {
+        if ( Fleet.PactBlock( org ) is { } reason ) { Notify( reason ); return; }
+        if ( !Fleet.ProposePact( org ) ) return;
+        Notify( $"TRADE PACT SIGNED / {Fleet.OrganizationName( org )}" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void Mediate( ) {
+        if ( Fleet.MediationBlock( ) is { } reason ) { Notify( reason ); return; }
+        if ( !Fleet.Mediate( ) ) return;
+        Notify( $"DISPUTE MEDIATED / {Fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} STAYS SHARED" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    internal void BackClaim( int org ) {
+        if ( !Fleet.BackClaim( org ) ) { Notify( "NO DISPUTE" ); return; }
+        Notify( $"{Fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} AWARDED / {Fleet.OrganizationName( org )}" );
+        _cues.Cue( SoundCue.Order );
+    }
+
     internal void EndFoodRoute( int body ) {
         var routes = Fleet.FoodRoutes;
         for ( int i = 0; i < routes.Length; ++i ) {

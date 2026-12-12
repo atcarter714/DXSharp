@@ -139,15 +139,20 @@ internal sealed partial class FleetHud {
             _canvas.Text( text[..length], x + 10, y + 68, 1, Label );
         }
         bool colonyPage = colonyView && !catalog && ShowsColonyPage( fleet, body );
+        bool exchangePage = colonyView && !catalog && !ShowsColonyPage( fleet, body ) && ShowsExchangePage( fleet, body );
         if ( !catalog && FoodButton( layout, fleet, body ) is { } food )
-            Button( food, y + 61, 52, colonyPage ? "SITES" : "FOOD", true, colonyPage );
+            Button( food, y + 61, 52, colonyPage || exchangePage ? "SITES" : ShowsColonyPage( fleet, body ) ? "FOOD" : "TRADE", true, colonyPage || exchangePage );
         IconButton( x + width - 66, y + 61, 57, catalog ? HudIcon.Orders : HudIcon.Build, catalog ? "SITES" : "BUILD", true );
         if ( fleet.CanOpenYard( body ) && !catalog )
             IconButton( x + width - 127, y + 61, 57, HudIcon.Yard, "YARD", true );
-        _canvas.Text( catalog ? catalogLayer == SiteLayer.Orbit ? "ORBITAL CONSTRUCTION" : "SURFACE CONSTRUCTION" : colonyPage ? "COLONY SUPPLY" : "SITE INVENTORY",
+        _canvas.Text( catalog ? catalogLayer == SiteLayer.Orbit ? "ORBITAL CONSTRUCTION" : "SURFACE CONSTRUCTION" : colonyPage ? "COLONY SUPPLY" : exchangePage ? "BELT EXCHANGE" : "SITE INVENTORY",
             x + 10, y + 84, 1, catalog ? EnergyTint : SpaceDraw.Cyan );
         if ( colonyPage ) {
             ColonySupply( layout, fleet, body, unit, speed );
+            return;
+        }
+        if ( exchangePage ) {
+            ExchangePage( layout, fleet, body );
             return;
         }
 
@@ -250,7 +255,7 @@ internal sealed partial class FleetHud {
     // Where the inspector puts its FOOD button, or null when the body keeps no food account or there is no room: beside the
     // climate order when that shows, otherwise in its place at the left of the build row.
     private static float? FoodButton( Layout layout, FleetSimulation fleet, int body ) {
-        if ( !ShowsColonyPage( fleet, body ) ) return null;
+        if ( !ShowsColonyPage( fleet, body ) && !ShowsExchangePage( fleet, body ) ) return null;
         float x = layout.InspectorX, width = layout.InspectorWidth;
         float left = ShowClimate( fleet, body ) ? x + 117 : x + 9;
         float limit = fleet.CanOpenYard( body ) ? x + width - 127 : x + width - 66;
@@ -282,6 +287,10 @@ internal sealed partial class FleetHud {
         if ( colonyView && !catalog && ShowsColonyPage( fleet, body ) ) {
             var supply = HitColonySupply( layout, point, fleet, body );
             return supply.Action != HudAction.None ? supply : new( HudAction.Panel );
+        }
+        if ( colonyView && !catalog && ShowsExchangePage( fleet, body ) ) {
+            var exchange = HitExchange( layout, point, fleet, body );
+            return exchange.Action != HudAction.None ? exchange : new( HudAction.Panel );
         }
         int row = 0;
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
