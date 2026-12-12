@@ -20,6 +20,7 @@ internal sealed class ComputeOrbitTracks : IDisposable {
     private readonly GpuResource?[] _uploads;
     private PipelineState? _pipeline;
     private GpuResource? _input, _output;
+    private readonly GpuResource[] _buffers;
 
     internal ComputeOrbitTracks( GraphicsDevice device, ShaderCompiler compiler, int frameSlots ) {
         _uploads = new GpuResource[frameSlots];
@@ -29,6 +30,7 @@ internal sealed class ComputeOrbitTracks : IDisposable {
             _pipeline = device.CreateComputePipeline( root, compiler.Compile( source, "ExpandOrbits", "cs_6_0" ) );
             _input = device.CreateBuffer( ArcBytes, unorderedAccess: true );
             _output = device.CreateBuffer( OutputBytes, unorderedAccess: true );
+            _buffers = [_input, _output];
             for ( int slot = 0; slot < frameSlots; ++slot ) _uploads[slot] = device.CreateBuffer( ArcBytes, BufferMemory.Upload );
         } catch {
             Dispose( );
@@ -67,9 +69,6 @@ internal sealed class ComputeOrbitTracks : IDisposable {
         commands.CopyBuffer( upload, _input!, ArcBytes );
         commands.Transition( _input!, ResourceState.CopyDestination, ResourceState.UnorderedAccess );
         commands.Transition( _output!, ResourceState.Common, ResourceState.UnorderedAccess );
-        commands.SetComputePipeline( _pipeline! );
-        commands.SetComputeBuffer( 0, _input! );
-        commands.SetComputeBuffer( 1, _output! );
         ReadOnlySpan<Vector4> constants = [
             new( camera.ViewProjection.M11, camera.ViewProjection.M12, camera.ViewProjection.M13, camera.ViewProjection.M14 ),
             new( camera.ViewProjection.M21, camera.ViewProjection.M22, camera.ViewProjection.M23, camera.ViewProjection.M24 ),
@@ -77,8 +76,9 @@ internal sealed class ComputeOrbitTracks : IDisposable {
             new( camera.ViewProjection.M41, camera.ViewProjection.M42, camera.ViewProjection.M43, camera.ViewProjection.M44 ),
             new( width, height, ArcCount, SegmentsPerArc )
         ];
-        commands.SetComputeConstants( 2, MemoryMarshal.Cast<Vector4, uint>( constants ) );
-        commands.Dispatch( (ArcCount + GroupSize - 1) / GroupSize );
+        var jobs = new ComputeJobBatch( commands, _buffers );
+        jobs.DispatchGroups( _pipeline!, DispatchGrid.ForElements( ArcCount, 1, 1, GroupSize ),
+            readSlots: 0b01, writeSlots: 0b10, MemoryMarshal.Cast<Vector4, uint>( constants ) );
         commands.Transition( _input!, ResourceState.UnorderedAccess, ResourceState.Common );
     }
 
