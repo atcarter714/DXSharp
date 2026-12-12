@@ -148,7 +148,7 @@ internal sealed partial class FleetHud {
         var relative = p - new Vector2( x, y );
         if ( tab == CommandTab.Research ) {
             for ( int i = 0; i < (int)ResearchBranch.Count; ++i )
-                if ( Contains( relative, 10 + i % 3 * 110, 39 + i / 3 * 23, 106, 21 ) )
+                if ( Contains( relative, 10 + i % 4 * 82, 39 + i / 4 * 23, 79, 21 ) )
                     return new( HudAction.ResearchPage, i );
             if ( ResearchCatalog.Current.PageCount( researchBranch ) > 1 && Contains( relative, 254, 87, 85, 21 ) )
                 return new( HudAction.ResearchPage, (int)ResearchCatalog.Current.NextPage( researchBranch ) );
