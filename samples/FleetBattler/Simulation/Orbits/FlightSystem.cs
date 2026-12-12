@@ -93,13 +93,13 @@ internal static class FlightSystem {
             var r = store.Position[i];
             var v = store.Velocity[i];
             double toSpend = Drive.BurnSeconds( tons, store.BurnLeft[i], thrust, exhaust );
-            double toDry = (tons - store.DryTons[i]) / flow;
+            double toDry = (tons - store.InertTons( i )) / flow;
             double h = Math.Min( Math.Min( end - now, MaxSubstep( mu, r, v ) ), Math.Min( toSpend, toDry ) );
             Integrate( mu, steer, axis, thrust, tons, flow, h, ref r, ref v );
             double after = tons - flow * h;
             bool spent = h == toSpend, dry = h == toDry;
             store.BurnLeft[i] = spent || dry ? 0 : store.BurnLeft[i] - exhaust * Math.Log( tons / after );
-            store.Tons[i] = dry ? store.DryTons[i] : after;
+            store.Tons[i] = dry ? store.InertTons( i ) : after;
             store.Position[i] = r;
             store.Velocity[i] = v;
             now += h;
