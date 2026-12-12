@@ -22,7 +22,7 @@ internal sealed partial class FleetSimulation {
         if ( !Solar || donor == recipient || !Alive( donor ) || !Alive( recipient ) ||
              SideOf( donor ) != 0 || SideOf( recipient ) != 0 ) return false;
         var flight = _flight!;
-        if ( flight.CargoTons[donor] <= 0 && flight.Tons[donor] <= flight.InertTons( donor ) ||
+        if ( (flight.CargoCapacity[donor] > 0 ? flight.CargoTons[donor] <= 0 : flight.Tons[donor] <= flight.InertTons( donor )) ||
              flight.Tons[recipient] >= ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons + flight.CargoTons[recipient] )
             return false;
         SetOrder( new( SquadronOf( donor ), donor ), new Order {
