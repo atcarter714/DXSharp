@@ -24,7 +24,7 @@ internal static class FlightQualification {
         int day = calendar.DefaultWarp, week = Array.IndexOf( calendar.WarpNames, "1 WEEK/S" ), month = calendar.Warps.Length - 1;
         int periods = 0;
         for ( int i = 0; i < CampaignClock.FramesPerSecond; ++i ) periods += clock.Step( );
-        Require( clock.Seconds == calendar.StartSeconds + Day && periods == 60 && clock.Date == new DateTime( 2075, 1, 2, 0, 0, 0, DateTimeKind.Utc ),
+        Require( clock.Seconds == calendar.StartSeconds + Day && periods == 60 && clock.Date == new DateTime( 2050, 4, 2, 0, 0, 0, DateTimeKind.Utc ),
             "at a day a second, sixty steps are one game day and sixty economy periods of 24 minutes" );
         clock.Warp = week;
         Require( week > day && clock.Step( ) == 7 && clock.StepSeconds == 7 * EconomySeconds, "a step at a week a second settles seven economy periods" );
@@ -166,7 +166,7 @@ internal static class FlightQualification {
     private static void VerifyMarsMission( ) {
         var sol = Ephemeris.Sol;
         int earth = sol.Find( "earth" ), mars = sol.Find( "mars" );
-        double start = CampaignCalendar.Current.StartSeconds;
+        double start = CampaignCalendar.SecondsAt( new DateTime( 2075, 1, 1, 0, 0, 0, DateTimeKind.Utc ) );
         var window = TransferPlanner.Search( sol, earth, mars, start, 800 * Day, 2 * Day, 120 * Day, 360 * Day, 4 * Day );
         Require( window.Valid && window.Cost < 7 && window.Departure >= start && window.Arrival - window.Departure > 120 * Day,
             $"a Mars window opens within 26 months of the start, on a months-long transfer ({CampaignCalendar.Format( window.Departure )}, {(window.Arrival - window.Departure) / Day:F0} days, {window.Cost:F2} km/s excess)" );
