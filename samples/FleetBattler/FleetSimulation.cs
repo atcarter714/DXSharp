@@ -87,6 +87,7 @@ internal sealed partial class FleetSimulation {
         internal int Enemy, ServiceTicks;
         // Friendly fuel rendezvous target plus one; generation guards reused ship slots.
         internal int FuelTarget, FuelGeneration;
+        internal FleetBattler.Orbits.TransitObjective Objective;
         // A contact too far off to chase straight (see FleetCombat.LongChase), plus one. The order flies a planned
         // transfer to the contact's planet and becomes an attack once the contact is within reach (see FollowPursuit).
         internal int Pursuit;
@@ -319,7 +320,7 @@ internal sealed partial class FleetSimulation {
             target += RotateSlot( _ships.Offsets[selected.Ship], _squads[selected.Squad].Direction );
         return new( WorldPoint.DistanceSquared( Center( selected ), target ) > 1 ? FlightOrder.Move : FlightOrder.Idle, target, -1, -1 );
     }
-    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector;
+    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector or HullRole.Tanker;
 
     internal int ActiveFrigates {
         get {
@@ -421,6 +422,7 @@ internal sealed partial class FleetSimulation {
         if ( (uint)selected.Squad >= (uint)SquadCount ||
              selected.IsShip && ((uint)selected.Ship >= (uint)Count || _ships.SquadOf[selected.Ship] != selected.Squad) )
             throw new ArgumentOutOfRangeException( nameof(selected) );
+        if ( Solar && IsPlayerSquad( selected.Squad ) ) order.Objective = NavigationObjective;
         if ( selected.IsShip ) {
             _ships.Orders[selected.Ship] = order;
             if ( Solar ) PlanSol( selected );

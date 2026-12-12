@@ -71,11 +71,16 @@ internal sealed partial class FleetHud {
             }
             detailTop += 30;
         }
+        if ( role == HullRole.Tanker && panel.W >= detailTop + 14 ) {
+            _canvas.FitText( $"TRANSFERABLE FUEL {fleet.FuelCargo( unit.Ship ):F0} T", x + 11, y + detailTop, 275, 1, EnergyTint );
+            detailTop += 15;
+        }
         if ( !FleetSimulation.IsWarship( role ) ) {
             if ( panel.W >= detailTop + 20 )
                 _canvas.WrapText( role switch {
                     HullRole.Scout => "SURVEY UNSCANNED BODIES. HOLDS POSITION WHILE ITS SENSOR SWEEP RUNS.",
                     HullRole.Miner => "BUILDS AND SERVICES ORBITAL SITES. REQUIRES A SURVEY BEFORE CONSTRUCTION.",
+                    HullRole.Tanker => "DELIVERS PROPELLANT TO FRIENDLY SHIPS. RELOADS AT SUPPLIED ORBITS.",
                     HullRole.Colony => "CARRIES SETTLERS TO A SURVEYED BODY WITH A LANDING DEPOT.",
                     _ => "CIVILIAN SUPPORT HULL."
                 }, x + 11, y + detailTop, 275, panel.W - detailTop - 5, 1, Label );
@@ -106,7 +111,7 @@ internal sealed partial class FleetHud {
     }
 
     private void DrawComposition( FleetSimulation fleet, ReadOnlySpan<bool> selected, float x, float y, float height ) {
-        Span<int> roles = stackalloc int[(int)HullRole.Titan + 1];
+        Span<int> roles = stackalloc int[Enum.GetValues<HullRole>().Length];
         for ( int ship = 0; ship < Math.Min( fleet.Count, selected.Length ); ++ship )
             if ( selected[ship] && fleet.Alive( ship ) ) ++roles[(int)fleet.Role( fleet.SquadronOf( ship ) )];
         Span<char> line = stackalloc char[32];

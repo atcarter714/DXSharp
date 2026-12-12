@@ -33,7 +33,7 @@ internal sealed partial class FleetHud {
     }
 
     private static Tile HullArt( HullRole role ) => role switch {
-        HullRole.Scout => Tile.Scout, HullRole.Miner or HullRole.Colony or HullRole.Freighter or HullRole.Prospector => Tile.Miner, _ => Tile.Corvette
+        HullRole.Scout => Tile.Scout, HullRole.Miner or HullRole.Colony or HullRole.Freighter or HullRole.Prospector or HullRole.Tanker => Tile.Miner, _ => Tile.Corvette
     };
 
     private void Art( Tile tile, float x, float y, float width, float height, bool lit = true, bool crop = false ) =>
@@ -49,7 +49,7 @@ internal sealed partial class FleetHud {
     };
 
     private void FlightCard( Layout layout, FleetSimulation fleet, FleetSelection unit, float speed ) {
-        float top = layout.FleetControls( fleet ) + 82;
+        float top = layout.FlightCardTop( fleet );
         if ( top + 80 >= layout.Bottom ) return;
         PanelAt( 14, top, 157, 74, SpaceDraw.Cyan );
         var phase = fleet.RoutePhase( unit );
@@ -281,5 +281,6 @@ internal sealed partial class FleetHud {
         internal float SiteRow( int rows, bool catalog ) =>
             rows <= 8 ? InspectorRow : MathF.Min( 30, (InspectorHeight - SiteTop - (catalog ? 8 : 22)) / rows );
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
+        internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.Solar ? 103 : 82);
     }
 }

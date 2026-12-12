@@ -78,6 +78,12 @@
       "file": "../Models/Corvette.gltf",
       "scale": 0.05,
       "flatten": false
+    },
+    {
+      "id": "Tanker",
+      "file": "../Models/Freighter.gltf",
+      "scale": 0.05,
+      "flatten": false
     }
   ]
 }

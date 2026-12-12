@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum HullRole : byte { Corvette, Scout, Miner, Freighter, Colony, Frigate, Prospector, Destroyer, Cruiser, Battleship, Carrier, Titan }
+internal enum HullRole : byte { Corvette, Scout, Miner, Freighter, Colony, Frigate, Prospector, Destroyer, Cruiser, Battleship, Carrier, Titan, Tanker }
 internal enum EconomicCharter { Pending, Extraction, Power }
 internal enum WeaponKind : byte { None, Pulse, Rail }
 internal enum FrontierEvent : byte { Arrival, Prospect, Distress, Raid, Counterattack, Secured, MerchantOffer, Interdiction }

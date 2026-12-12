@@ -276,6 +276,7 @@ internal sealed class InputRouter {
                     case HudAction.CancelColony:
                         if ( _player.Fleet.CancelColony( hit.Index ) ) _player.Notify( "SETTLEMENT ORDER CANCELED" );
                         break;
+                    case HudAction.TransitObjective: _player.Fleet.CycleNavigationObjective( ); _player.Notify( $"NEW TRANSFERS / {_player.Fleet.NavigationObjective.ToString().ToUpperInvariant()}" ); break;
                     case HudAction.Stance: _player.CycleStance( ); break;
                     case HudAction.ShipService: _player.Service( (ServiceOrder)hit.Index ); break;
                     case HudAction.YardPage: _player.Panels.YardPage = hit.Index; break;
@@ -303,6 +304,15 @@ internal sealed class InputRouter {
                     case HudAction.CancelSite: _player.CancelOrder( _player.Fleet.CancelSite( _player.Planet, (PlanetFacility)hit.Index ) ); break;
                     case HudAction.MergeFleets: _player.OrganizeFleets( false ); break;
                     case HudAction.SplitFleets: _player.OrganizeFleets( true ); break;
+                    case HudAction.ExpandFleet:
+                        int fleetId = _player.Fleet.FleetId( hit.Index );
+                        if ( !_player.Panels.ExpandedFleets.Add( fleetId ) ) _player.Panels.ExpandedFleets.Remove( fleetId );
+                        break;
+                    case HudAction.SelectShip when _player.Fleet.Alive( hit.Index ):
+                        _player.Selection.Click( _player.Fleet, hit.Index, false, ModifierSelection() );
+                        _player.Planet = _player.Panels.YardInspector = -1;
+                        if ( e.Clicks >= 2 ) _camera.TrackUnit( _player.Fleet, new( _player.Fleet.SquadronOf( hit.Index ), hit.Index ), _view.Interpolation );
+                        break;
                     case HudAction.Squad when _player.Fleet.ShipCount( hit.Index ) > 0:
                         _player.Selection.Squadron( _player.Fleet, hit.Index, ModifierSelection( ) );
                         _player.Planet = _player.Panels.YardInspector = -1;
@@ -460,7 +470,7 @@ internal sealed class InputRouter {
         }
         if ( _player.Panels.CommandTab == CommandTab.Research ) return;
         if ( !_player.Galaxy && _player.Briefings.Count == 0 && _player.Panels.Menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), _view.Viewport.Width,
-            _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll ) ) return;
+            _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll, _player.Panels ) ) return;
         if ( _player.Galaxy || _player.Panels.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ) ).Action != HudAction.None ) return;
         WorldPoint? anchor = null;
         if ( !_camera.Tracking && (_player.Fleet.Solar ? _view.TryViewPoint( e.Location, out var point ) : _view.TryPick( e.Location, out point )) )

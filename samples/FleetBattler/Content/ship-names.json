@@ -120,6 +120,16 @@
       "Tartarus",
       "Pillar",
       "Aurora"
+    ],
+    "Tanker": [
+      "Reservoir",
+      "Aquarius",
+      "Wellspring",
+      "Supply Line",
+      "Cistern",
+      "Oasis",
+      "Lifeline",
+      "Continuity"
     ]
   }
 }

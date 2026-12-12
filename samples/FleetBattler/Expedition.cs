@@ -48,7 +48,7 @@ internal sealed partial class FleetSimulation {
             int squad = SquadronOf( ship );
             if ( Role( squad ) is not (HullRole.Scout or HullRole.Miner) ) continue;
             var order = EffectiveOrder( new( squad, ship ) );
-            if ( order.Service != ServiceOrder.None || order.Survey || order.Construction != 0 || order.Settlement ||
+            if ( order.Service != ServiceOrder.None || order.FuelTarget != 0 || order.Survey || order.Construction != 0 || order.Settlement ||
                  order.Body == Homeworld + 1 ) continue;
             changed |= Orbit( new( squad, ship ), Homeworld );
         }
@@ -96,7 +96,7 @@ internal sealed partial class FleetSimulation {
         if ( !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) return false;
         var order = EffectiveOrder( new( SquadronOf( ship ), ship ) );
         return order.Enemy == 0 && order.Transfer.End <= Tick && order.Service == ServiceOrder.None &&
-            order.Construction == 0 && !order.Settlement && !order.Survey;
+            order.Construction == 0 && order.FuelTarget == 0 && !order.Settlement && !order.Survey;
     }
 
     internal int TravelBerths {

@@ -12,7 +12,7 @@ internal enum ResearchTopic { Industry, Weapons, Drive, Habitation, Astrometry, 
     PrecisionSensors, WideSearch, HeavyFrames, CapitalFrames, GunneryDoctrine, ShieldDoctrine, SurfaceEngineering, OrbitalEngineering,
     ColdTraps, Radiators, AttitudeJets, Occultation, ParallelSlips, ThermalStores, ConvoyWindows, ClosedEcology, ClimateEngineering, Count }
 internal readonly record struct HullPlan( string Name, HullRole Role, ResourceCost Cost, int Duration );
-internal enum HullBlueprint { Scout, Miner, Corvette, Colony, Frigate, MiningShip, Destroyer, Cruiser, Battleship, Carrier, Titan, Count }
+internal enum HullBlueprint { Scout, Miner, Corvette, Colony, Frigate, MiningShip, Destroyer, Cruiser, Battleship, Carrier, Titan, Tanker, Freighter, Count }
 internal readonly record struct ShipyardOrder( HullBlueprint Hull, ShipDesign Design, ResourceCost Cost, int Duration );
 internal readonly record struct YardLaunch( int Body, int Ship, HullBlueprint Hull );
 
@@ -63,7 +63,8 @@ internal sealed partial class FleetSimulation {
     private int ScienceInterval => FrontierProgression ? EconomyInterval * 2 : EconomyInterval;
     internal bool Established => Frontier && Solar;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + (Researched( ResearchCatalog.Current.Resolve( "ParallelComputing" ) ) ? 1 : 0);
+    private int ResearchBaseRate => FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / ResearchWork( Tech( topic ) ) : 0;
     internal bool HabitationUpgrade => Researched( ResearchTopic.Habitation );
@@ -266,7 +267,7 @@ internal sealed partial class FleetSimulation {
     internal ShipDesign Blueprint( HullBlueprint hull ) => hull switch {
         HullBlueprint.Corvette => Design,
         HullBlueprint.Frigate => FrigateDesign,
-        >= HullBlueprint.Destroyer and < HullBlueprint.Count => _heavyDesigns[(int)hull] ?? HeavyTemplate,
+         >= HullBlueprint.Destroyer and <= HullBlueprint.Titan => _heavyDesigns[(int)hull] ?? HeavyTemplate,
         _ => default
     };
 
@@ -292,6 +293,7 @@ internal sealed partial class FleetSimulation {
         HullBlueprint.Corvette => HullRole.Corvette, HullBlueprint.Frigate => HullRole.Frigate, HullBlueprint.MiningShip => HullRole.Prospector,
         HullBlueprint.Destroyer => HullRole.Destroyer, HullBlueprint.Cruiser => HullRole.Cruiser, HullBlueprint.Battleship => HullRole.Battleship,
         HullBlueprint.Carrier => HullRole.Carrier, HullBlueprint.Titan => HullRole.Titan,
+        HullBlueprint.Tanker => HullRole.Tanker, HullBlueprint.Freighter => HullRole.Freighter,
         _ => throw new ArgumentOutOfRangeException( nameof(blueprint) )
     };
 

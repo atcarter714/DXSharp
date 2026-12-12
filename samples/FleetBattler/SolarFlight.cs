@@ -164,7 +164,7 @@ internal sealed partial class FleetSimulation {
             };
         }
         if ( previous.Body == host + 1 && !previous.Waypoint && previous.Radius == orbitRadius &&
-             previous.Enemy == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
+             previous.Enemy == 0 && previous.FuelTarget == 0 && previous.Service == ServiceOrder.None && previous.Construction == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
             previous.Survey = survey;
             previous.Detached = unit.IsShip;
             return previous;
@@ -178,7 +178,13 @@ internal sealed partial class FleetSimulation {
         new( start < 0 ? Tick : start, Math.Max( end, Tick + 1 ), from, to, default, default, default );
 
     // What a ship's pilot is told to do under an order.
-    private PilotGoal SolGoal( in Order order, int ship, int slot ) {
+    internal TransitObjective NavigationObjective { get; set; }
+    internal void CycleNavigationObjective( ) => NavigationObjective = (TransitObjective)(((int)NavigationObjective + 1) % 3);
+
+    private PilotGoal SolGoal( in Order order, int ship, int slot ) =>
+        SolGoalCore( order, ship, slot ) with { Objective = order.Objective };
+
+    private PilotGoal SolGoalCore( in Order order, int ship, int slot ) {
         int contact = order.Enemy - 1;
         if ( order.FuelTarget > 0 && Alive( order.FuelTarget - 1 ) &&
              ShipGeneration( order.FuelTarget - 1 ) == order.FuelGeneration )
@@ -337,10 +343,11 @@ internal sealed partial class FleetSimulation {
         }
         var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
         bool refit = flight.ExhaustKmS[ship] < drive.ExhaustKmS;
-        if ( !refit && flight.Tons[ship] >= drive.FullTons ) return;
+        if ( !refit && flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] && flight.CargoTons[ship] >= flight.CargoCapacity[ship] ) return;
         // A port also refits a ship with the newest drive its faction has researched.
         flight.ExhaustKmS[ship] = drive.ExhaustKmS;
-        flight.Tons[ship] = drive.FullTons;
+        flight.CargoTons[ship] = flight.CargoCapacity[ship];
+        flight.Tons[ship] = drive.FullTons + flight.CargoTons[ship];
         if ( pilots.Phase[ship] == PilotPhase.Stranded ) pilots.Assign( flight, ship, pilots.Goal[ship] );
     }
 
@@ -351,7 +358,7 @@ internal sealed partial class FleetSimulation {
     internal (float Fraction, double DeltaV, int Body)? Propellant( FleetSelection unit ) {
         if ( _flight is not { } flight || RouteShip( unit ) is not (>= 0 and var ship) ) return null;
         var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
-        float fraction = drive.PropellantTons > 0 ? (float)Math.Clamp( (flight.Tons[ship] - flight.DryTons[ship]) / drive.PropellantTons, 0, 1 ) : 0;
+        float fraction = drive.PropellantTons > 0 ? (float)Math.Clamp( (flight.Tons[ship] - flight.InertTons( ship )) / drive.PropellantTons, 0, 1 ) : 0;
         return (fraction, flight.DeltaVLeft( ship ), flight.Body[ship]);
     }
 
@@ -547,6 +554,7 @@ internal sealed partial class FleetSimulation {
                 : SolDeparture( ship ) is not null ? NavigationPhase.Window : NavigationPhase.Coast,
             PilotPhase.Closing when SolDeparture( ship ) is not null => NavigationPhase.Window,
             PilotPhase.Cruising or PilotPhase.Closing => burning ? NavigationPhase.Correction : NavigationPhase.Coast,
+            PilotPhase.Capturing or PilotPhase.Trimming when _flight.Body[ship] != (_pilots.Goal[ship].Ship >= 0 ? _flight.Body[_pilots.Goal[ship].Ship] : _pilots.Goal[ship].Body) => burning ? NavigationPhase.Correction : NavigationPhase.Planning,
             PilotPhase.Capturing or PilotPhase.Trimming => burning && SolBurnAlignment( ship ) < -.25
                 ? NavigationPhase.Brake : NavigationPhase.Settling,
             _ => NavigationPhase.Parked

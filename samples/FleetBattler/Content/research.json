@@ -794,6 +794,68 @@
       "science": 70,
       "work": 2200,
       "exhaustPercent": 200
+    },
+    {
+      "id": "ParallelComputing",
+      "branch": "Computing",
+      "name": "Parallel Computing",
+      "benefit": "IMPROVE RESEARCH THROUGHPUT",
+      "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently.",
+      "artwork": "Lab",
+      "work": 1700,
+      "science": 45,
+      "energy": 20,
+      "requires": [
+        "Industry"
+      ]
+    },
+    {
+      "id": "MachinePerception",
+      "branch": "Computing",
+      "name": "Machine Perception",
+      "benefit": "IMPROVE SURVEY ANALYSIS",
+      "description": "Learned sensor models reconcile noisy measurements and identify candidate anomalies for scientific investigation.",
+      "artwork": "Lab",
+      "work": 2100,
+      "science": 60,
+      "energy": 20,
+      "requires": [
+        "ParallelComputing",
+        "Astrometry"
+      ],
+      "surveyBonus": 2
+    },
+    {
+      "id": "AutonomousFabrication",
+      "branch": "Computing",
+      "name": "Autonomous Fabrication",
+      "benefit": "INCREASE EXTRACTION OUTPUT",
+      "description": "Robotic control systems adapt excavation and processing to local geology.",
+      "artwork": "Lab",
+      "work": 2600,
+      "science": 80,
+      "energy": 20,
+      "requires": [
+        "ParallelComputing",
+        "HeavyIndustry"
+      ],
+      "extractionBonus": 2
+    },
+    {
+      "id": "DistributedIntelligence",
+      "branch": "Computing",
+      "name": "Distributed Intelligence",
+      "benefit": "REDUCE FLEET ENERGY UPKEEP",
+      "description": "Local autonomous agents coordinate computation and resource use without continuous centralized supervision.",
+      "artwork": "Lab",
+      "work": 3200,
+      "science": 100,
+      "energy": 20,
+      "requires": [
+        "MachinePerception",
+        "FleetLogistics"
+      ],
+      "upkeepReduction": 2
     }
   ]
 }

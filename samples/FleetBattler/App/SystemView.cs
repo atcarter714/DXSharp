@@ -71,7 +71,13 @@ internal sealed class SystemView {
         DrawEffects( frame, scene, stations.Receiver );
         var hover = Hover( scene );
         _view.BodyLabels.AsSpan( ).Clear( );
-        if ( DrawHud( frame, scene, active, upload, stations.YardPixel, hover ) ) DrawDesignerPreview( frame, scene, upload );
+        if ( DrawHud( frame, scene, active, upload, stations.YardPixel, hover ) ) {
+            DrawDesignerPreview( frame, scene, upload );
+            if ( fleet.Solar && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
+                 _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
+                _assets.Observation.Record( frame, _assets, fleet, scene.Selected, interpolation,
+                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels.ShipDetails ) );
+        }
     }
 
     // These spheres share scene depth with the backdrop and ships. The HUD uses a separate depth pass.

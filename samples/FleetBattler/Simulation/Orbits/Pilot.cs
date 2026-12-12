@@ -3,7 +3,9 @@ namespace FleetBattler.Orbits;
 // What a ship has been told to do: orbit Body at Radius km from its centre, or, when Ship is a flight row, close on that
 // ship and hold station Standoff km behind it. A moon too small to have a sphere of influence (Phobos, Deimos and the
 // moonlets) is met the same way as a ship: the pilot matches its orbit about the planet and holds station behind it.
-internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN, double Epoch = 0 ) {
+internal enum TransitObjective : byte { Fuel, Balanced, Time }
+
+internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN, double Epoch = 0, TransitObjective Objective = TransitObjective.Fuel ) {
     internal static PilotGoal Orbit( int body, double radius ) => new( body, radius );
     internal static PilotGoal Meet( int ship, double standoff = 10 ) => new( -1, 0, ship, standoff );
     internal bool HasBerth => double.IsFinite( BerthPhase ) && Radius > 0;
@@ -478,6 +480,13 @@ internal static class Pilot {
             }
         }
         c.Leg = default;
+        // A safe bound eccentric orbit is already a valid Lambert departure state.
+        // Do not circularize a heliocentric transfer just because the destination changed.
+        var orbit = c.Orbit;
+        if ( c.Body == 0 && orbit.Bound && orbit.Periapse >= Safe( c.System, c.Body ) ) {
+            Depart( c, aim, radius );
+            return;
+        }
         if ( !Ready( c, out double settle ) ) {
             Settle( c, settle, false );
             return;
@@ -638,6 +647,7 @@ internal static class Pilot {
         double shortest = hohmann * (aim < 0 ? .2 : .4), longest = hohmann * (aim < 0 ? 2 * (Laps + 1) : 1.6);
 
         Course best = default;
+        double bestScore = double.PositiveInfinity;
         var context = c;
         double Try( double departure, double flight ) {
             if ( departure < earliest || flight <= 0 ) return double.PositiveInfinity;
@@ -648,8 +658,9 @@ internal static class Pilot {
             var transfer = Kepler.Elements( r1, solution.Departure, mu, departure );
             if ( transfer.Periapse < safe ) return double.PositiveInfinity;
             double cost = (solution.Departure - v1).Length + ArrivalCost( context, aim, solution.Arrival - velocity, radius );
-            if ( !best.Valid || cost < best.Cost ) best = new( departure, departure + flight, solution.Departure - v1, solution.Arrival - velocity, cost );
-            return cost;
+            double score = ScoreCourse( context.Goal.Objective, cost, departure + flight - context.Now, hohmann, context.Flight.DeltaVLeft( context.Ship ) );
+            if ( score < bestScore ) { bestScore = score; best = new( departure, departure + flight, solution.Departure - v1, solution.Arrival - velocity, cost ); }
+            return score;
         }
         Search( Try, earliest, span, shortest, longest, c.Goal.Ship >= 0 );
         if ( !best.Valid ) return best;
@@ -1033,6 +1044,7 @@ internal static class Pilot {
         double span = Math.Min( synodic, 3 * 365.25 * Ephemeris.Day );
         double hohmann = Math.PI * Math.Sqrt( Math.Pow( (r0.Length + reach) / 2, 3 ) / mu );
         Course best = default;
+        double bestScore = double.PositiveInfinity;
         var context = c;
         double Try( double departure, double flight ) {
             if ( departure < earliest || flight <= 0 ) return double.PositiveInfinity;
@@ -1052,11 +1064,23 @@ internal static class Pilot {
                 double split = leave + (turn.Departure - drift).Length + ArrivalCost( context, aim, turn.Arrival - velocity, radius );
                 if ( split < cost ) (cost, broken) = (split, true);
             }
-            if ( !best.Valid || cost < best.Cost ) best = new( departure, departure + flight, Vector3d.Zero, broken ? flat : excess, cost, broken );
-            return cost;
+            double score = ScoreCourse( context.Goal.Objective, cost, departure + flight - context.Now, hohmann, context.Flight.DeltaVLeft( context.Ship ) );
+            if ( score < bestScore ) { bestScore = score; best = new( departure, departure + flight, Vector3d.Zero, broken ? flat : excess, cost, broken ); }
+            return score;
         }
         Search( Try, earliest, span, hohmann * .4, hohmann * 1.6, c.Goal.Ship >= 0 );
         return best;
+    }
+
+    internal static double ScoreCourse( TransitObjective objective, double deltaV, double elapsed, double nominal, double available ) {
+        if ( !double.IsFinite( deltaV ) || !double.IsFinite( elapsed ) || deltaV < 0 || elapsed < 0 ) return double.PositiveInfinity;
+        if ( objective == TransitObjective.Fuel ) return deltaV;
+        // Feasible candidates always outrank infeasible ones; retain the cheapest infeasible
+        // candidate for the existing pilot's explicit propellant failure reporting.
+        if ( deltaV > available ) return 1e12 + deltaV;
+        double time = elapsed / Math.Max( 1, nominal );
+        double fuel = deltaV / Math.Max( .001, available );
+        return objective == TransitObjective.Time ? time + fuel * .01 : time * .35 + fuel * .65;
     }
 
     // ----- Helpers -----

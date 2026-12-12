@@ -97,6 +97,7 @@ internal static class Program {
 
         using var compiler = new ShaderCompiler( );
         using var bloom = new SceneBloom( device, compiler );
+        using var observation = new ShipObservation( device, compiler );
         using var root = device.CreateTextureRootSignature( FleetDraw.MaterialConstants, linearWrap: true );
         using var pipeline = FleetDraw.CreatePipeline( device, root, compiler, depthEnabled: true );
         using var thrustRoot = device.CreateGraphicsConstantsRootSignature( FleetDraw.ThrusterConstants );
@@ -118,6 +119,8 @@ internal static class Program {
         ulong instanceBytes = (ulong)SystemView.InstanceSlots( fleet.Capacity ) * FleetDraw.InstanceStride;
         using var first = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
         using var second = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
+        using var firstObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
+        using var secondObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
         using var firstHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var secondHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var firstEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
@@ -146,7 +149,7 @@ internal static class Program {
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, menuArt,
             traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
-            [first, second], [firstHud, secondHud], [firstEffects, secondEffects] );
+            [first, second], [firstHud, secondHud], [firstEffects, secondEffects], observation, [firstObservation, secondObservation] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );
         foreach ( string message in diagnostics.Messages ) Console.WriteLine( message );

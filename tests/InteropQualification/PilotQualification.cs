@@ -105,7 +105,8 @@ internal static class PilotQualification {
     private static void VerifyMars( ) {
         int earth = Sol.Find( "earth" ), mars = Sol.Find( "mars" );
         double radius = Sol.Radius[mars] + 500;
-        var flight = new Flight( );
+        var flight = new Flight { Time = CampaignCalendar.SecondsAt( new DateTime( 2075, 1, 1, 0, 0, 0, DateTimeKind.Utc ) ) };
+        double start = flight.Time;
         var (r, v) = Circular( earth, Sol.Radius[earth] + 400 );
         flight.Add( "Scout", earth, r, v );
         flight.Order( 0, PilotGoal.Orbit( mars, radius ) );
@@ -114,7 +115,7 @@ internal static class PilotQualification {
         var left = CampaignCalendar.Format( flight.Departed );
         Require( arrived && flight.Ships.Body[0] == mars && Round( orbit, radius ) && flight.Seen.Contains( PilotPhase.Waiting ),
             $"a scout ordered to Mars waits for the window and settles into a 500 km orbit ({flight.Pilots.Phase[0]}, body {flight.Ships.Body[0]}, left {left}, {orbit.Periapse - Sol.Radius[mars]:F0} by {orbit.Apoapse - Sol.Radius[mars]:F0} km)" );
-        double waited = (flight.Departed - Start) / Day, trip = (flight.Time - flight.Departed) / Day;
+        double waited = (flight.Departed - start) / Day, trip = (flight.Time - flight.Departed) / Day;
         Require( waited > 250 && waited < 400 && trip > 150 && trip < 400 && flight.Used( ) < 7.5,
             $"it waits most of a year for the window, then spends most of a year on the way ({waited:F0} days waiting, {trip:F0} days flying, {flight.Used( ):F2} km/s)" );
     }

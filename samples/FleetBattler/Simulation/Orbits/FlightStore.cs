@@ -25,7 +25,8 @@ internal sealed class FlightStore {
 
     internal readonly int[] Body;
     internal readonly Vector3d[] Position, Velocity;
-    internal readonly double[] Tons, DryTons, ThrustKn, ExhaustKmS;
+    internal readonly double[] Tons, DryTons, ThrustKn, ExhaustKmS, CargoTons, CargoCapacity;
+    internal double InertTons( int ship ) => DryTons[ship] + CargoTons[ship];
     internal readonly FlightMode[] Mode;
     internal readonly Maneuver[] Plan;
     internal readonly bool[] Planned;
@@ -47,6 +48,8 @@ internal sealed class FlightStore {
         Velocity = new Vector3d[capacity];
         Tons = new double[capacity];
         DryTons = new double[capacity];
+        CargoTons = new double[capacity];
+        CargoCapacity = new double[capacity];
         ThrustKn = new double[capacity];
         ExhaustKmS = new double[capacity];
         Mode = new FlightMode[capacity];
@@ -68,7 +71,9 @@ internal sealed class FlightStore {
         Body[i] = body;
         Position[i] = position;
         Velocity[i] = velocity;
-        Tons[i] = drive.FullTons;
+        CargoCapacity[i] = drive.CargoCapacity;
+        CargoTons[i] = drive.CargoCapacity;
+        Tons[i] = drive.FullTons + CargoTons[i];
         DryTons[i] = drive.DryTons;
         ThrustKn[i] = drive.ThrustKn;
         ExhaustKmS[i] = drive.ExhaustKmS;
@@ -89,7 +94,9 @@ internal sealed class FlightStore {
         Body[row] = body;
         Position[row] = position;
         Velocity[row] = velocity;
-        Tons[row] = drive.FullTons;
+        CargoCapacity[row] = drive.CargoCapacity;
+        CargoTons[row] = drive.CargoCapacity;
+        Tons[row] = drive.FullTons + CargoTons[row];
         DryTons[row] = drive.DryTons;
         ThrustKn[row] = drive.ThrustKn;
         ExhaustKmS[row] = drive.ExhaustKmS;
@@ -110,6 +117,8 @@ internal sealed class FlightStore {
         Velocity[i] = source.Velocity[row];
         Tons[i] = source.Tons[row];
         DryTons[i] = source.DryTons[row];
+        CargoTons[i] = source.CargoTons[row];
+        CargoCapacity[i] = source.CargoCapacity[row];
         ThrustKn[i] = source.ThrustKn[row];
         ExhaustKmS[i] = source.ExhaustKmS[row];
         Mode[i] = source.Mode[row];
@@ -133,7 +142,7 @@ internal sealed class FlightStore {
         Planned[ship] = maneuver.DeltaV.LengthSquared > 0;
     }
 
-    internal double DeltaVLeft( int ship ) => Drive.DeltaV( Tons[ship], DryTons[ship], ExhaustKmS[ship] );
+    internal double DeltaVLeft( int ship ) => Drive.DeltaV( Tons[ship], InertTons( ship ), ExhaustKmS[ship] );
     internal double BurnSeconds( int ship, double dv ) => Drive.BurnSeconds( Tons[ship], dv, ThrustKn[ship], ExhaustKmS[ship] );
 
     // When the planned burn lights: half its length before its centre, or when the ship's propellant would run out.

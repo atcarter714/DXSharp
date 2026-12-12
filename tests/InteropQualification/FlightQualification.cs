@@ -24,7 +24,7 @@ internal static class FlightQualification {
         int day = calendar.DefaultWarp, week = Array.IndexOf( calendar.WarpNames, "1 WEEK/S" ), month = calendar.Warps.Length - 1;
         int periods = 0;
         for ( int i = 0; i < CampaignClock.FramesPerSecond; ++i ) periods += clock.Step( );
-        Require( clock.Seconds == calendar.StartSeconds + Day && periods == 60 && clock.Date == new DateTime( 2075, 1, 2, 0, 0, 0, DateTimeKind.Utc ),
+        Require( clock.Seconds == calendar.StartSeconds + Day && periods == 60 && clock.Date == new DateTime( 2050, 4, 2, 0, 0, 0, DateTimeKind.Utc ),
             "at a day a second, sixty steps are one game day and sixty economy periods of 24 minutes" );
         clock.Warp = week;
         Require( week > day && clock.Step( ) == 7 && clock.StepSeconds == 7 * EconomySeconds, "a step at a week a second settles seven economy periods" );
@@ -59,9 +59,16 @@ internal static class FlightQualification {
         var scout = hulls["Scout"];
         var corvette = hulls["Corvette"];
         var titan = hulls["Titan"];
-        Require( hulls.Count == 12 && Math.Abs( scout.FullDeltaV - 11.46 ) < .01 && Math.Abs( corvette.FullAcceleration * 1000 - 1.8 ) < 1e-9 &&
+        Require( hulls.Count == Enum.GetValues<FleetBattler.HullRole>().Length &&
+            Enum.GetValues<FleetBattler.HullRole>().All( role => hulls.ContainsKey( role.ToString() ) ) && Math.Abs( scout.FullDeltaV - 11.46 ) < .01 && Math.Abs( corvette.FullAcceleration * 1000 - 1.8 ) < 1e-9 &&
             titan.FullDeltaV < corvette.FullDeltaV && titan.FullAcceleration < corvette.FullAcceleration,
             "every hull has a real drive: scouts carry the most delta-v, capital ships the least, and big hulls accelerate slowly" );
+        var tanker = hulls["Tanker"];
+        Require( tanker.CargoCapacity == 4000 && tanker.LoadedTons == 8800 &&
+            Math.Abs( tanker.FullDeltaV - 9 * Math.Log( 8800d / 5200d ) ) < 1e-9 &&
+            Math.Abs( tanker.FullAcceleration - 6000d / 8800d / 1000d ) < 1e-12 &&
+            tanker.FullDeltaV < scout.FullDeltaV,
+            "a loaded tanker includes cargo in its acceleration and rocket equation without burning its payload" );
         double tons = corvette.FullTons, flow = Drive.Flow( corvette.ThrustKn, corvette.ExhaustKmS );
         Require( Math.Abs( Drive.BurnSeconds( tons, corvette.FullDeltaV, corvette.ThrustKn, corvette.ExhaustKmS ) - corvette.PropellantTons / flow ) < 1e-6 &&
             Math.Abs( flow - .2 ) < 1e-12,
@@ -159,7 +166,7 @@ internal static class FlightQualification {
     private static void VerifyMarsMission( ) {
         var sol = Ephemeris.Sol;
         int earth = sol.Find( "earth" ), mars = sol.Find( "mars" );
-        double start = CampaignCalendar.Current.StartSeconds;
+        double start = CampaignCalendar.SecondsAt( new DateTime( 2075, 1, 1, 0, 0, 0, DateTimeKind.Utc ) );
         var window = TransferPlanner.Search( sol, earth, mars, start, 800 * Day, 2 * Day, 120 * Day, 360 * Day, 4 * Day );
         Require( window.Valid && window.Cost < 7 && window.Departure >= start && window.Arrival - window.Departure > 120 * Day,
             $"a Mars window opens within 26 months of the start, on a months-long transfer ({CampaignCalendar.Format( window.Departure )}, {(window.Arrival - window.Departure) / Day:F0} days, {window.Cost:F2} km/s excess)" );
