@@ -42,6 +42,15 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
         return system;
     }
 
+    // Opens the system a scenario starts in and settles it there. Sol's scenario settled when it started.
+    internal FleetSimulation Open( FleetScenario scenario ) {
+        if ( scenario.SystemIndex == 0 ) return sol;
+        bool fresh = _systems[scenario.SystemIndex] is null;
+        var system = System( scenario.SystemIndex );
+        if ( fresh ) system.Settle( scenario );
+        return system;
+    }
+
     internal bool Depart( ReadOnlySpan<bool> selected ) {
         if ( sol.Depart( selected, sol.Tick ) is not { } flight ) return false;
         InTransit = flight;

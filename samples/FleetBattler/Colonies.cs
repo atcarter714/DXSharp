@@ -21,9 +21,9 @@ internal sealed partial class FleetSimulation {
     internal int LastFoundedBody { get; private set; }
 
     internal bool Colonizable( int body ) => body > 0 && body < _bodyStore.Poses.Length && body != 2 && body != CelestialSystem.OuterBelt &&
-        (!Solar || body is not (8 or 9 or 10 or SolarCatalog.Halley));
+        (!TrueScale || body is not (8 or 9 or 10 or SolarCatalog.Halley));
 
-    internal int NaturalHabitability( int body ) => Solar ? SolarCatalog.Get( body ).Habitability : body switch {
+    internal int NaturalHabitability( int body ) => TrueScale ? CatalogBody( body ).Habitability : body switch {
         1 when SystemIndex >= CelestialSystem.AuthoredCount => Exoplanets.Get( SystemIndex ).Habitability,
         1 => SystemIndex == Proxima ? 42 : 33,
         3 => 14,

@@ -134,7 +134,7 @@ internal sealed class CommandSelection {
             else if ( flyby >= 0 ) issued |= fleet.FlyPast( selection, flyby );
             else if ( orbit >= 0 ) issued |= fleet.Orbit( selection, orbit );
             else {
-                if ( fleet.Solar ) { issued |= fleet.Move( selection, destination ); return; }
+                if ( fleet.TrueScale ) { issued |= fleet.Move( selection, destination ); return; }
                 var offset = center - centroid;
                 float length = offset.Length( );
                 if ( length > 16 ) offset *= 16 / length;

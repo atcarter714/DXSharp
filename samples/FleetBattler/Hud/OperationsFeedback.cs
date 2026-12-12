@@ -27,9 +27,9 @@ internal sealed partial class FleetHud {
         foreach ( var site in sites ) {
             if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) continue;
             var point = site.Pixel / _canvas.Scale;
-            if ( fleet.Solar && site.OrbitRadius > 0 ) {
+            if ( fleet.TrueScale && site.OrbitRadius > 0 ) {
                 double radius = site.OrbitRadius;
-                double period = Math.Tau * Math.Sqrt( radius * radius * radius / Orbits.Ephemeris.Sol.Mu[site.Body] );
+                double period = Math.Tau * Math.Sqrt( radius * radius * radius / fleet.Physical.Ephemeris.Mu[site.Body] );
                 if ( OrbitLabelStationary( radius, period, frame.WorldPerPixel * _canvas.Scale, speed ) ) {
                     var host = bodies[site.Body] / _canvas.Scale;
                     point = new( host.X - MathF.Max( host.Z + 62, 82 ), host.Y - 6 + 23 * pinnedSites[site.Body]++ );
@@ -52,7 +52,7 @@ internal sealed partial class FleetHud {
             var status = fleet.Planet( body );
             if ( status.SurveyUnit is null ) continue;
             var p = new Vector2( bodies[body].X, bodies[body].Y + bodies[body].Z ) / _canvas.Scale + new Vector2( 0, 22 );
-            if ( fleet.Solar && !frame.BodyLabels.IsEmpty ) {
+            if ( fleet.TrueScale && !frame.BodyLabels.IsEmpty ) {
                 var label = frame.BodyLabels[body] / _canvas.Scale;
                 if ( label.Z <= 0 ) continue;
                 p = new( label.X + label.Z / 2, label.Y + label.W + 2 );

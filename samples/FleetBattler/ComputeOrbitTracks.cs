@@ -15,7 +15,10 @@ internal sealed class ComputeOrbitTracks : IDisposable {
     internal const ulong QualificationBytes = 2 * OutputBytes;
     private readonly record struct Arc( Vector4 Pivot, Vector4 Radial, Vector4 Tangent );
     private readonly record struct Track( int Parent, Vector3d Center, Vector3d X, Vector3d Y );
-    private readonly Track[] _tracks = BuildTracks( );
+    // Sol's tracks fill the buffer: its bodies, the main belt's edges and the Kuiper belt's. A smaller system's tracks
+    // come first and the rest are left empty, which the shader emits as nothing.
+    private Track[] _tracks = BuildTracks( SystemCatalog.Sol );
+    private int _trackSystem;
     private readonly Arc[] _arcs = new Arc[ArcCount];
     private readonly GpuResource?[] _uploads;
     private PipelineState? _pipeline;
@@ -50,6 +53,10 @@ internal sealed class ComputeOrbitTracks : IDisposable {
     private void Expand( GraphicsCommandList commands, FleetSimulation fleet, CameraFrame camera, int width, int height, float interpolation, int slot ) {
         int next = 0;
         const double halfArc = Math.PI / ArcsPerOrbit;
+        if ( fleet.TrueScale && fleet.SystemIndex != _trackSystem ) {
+            _tracks = BuildTracks( fleet.Physical );
+            _trackSystem = fleet.SystemIndex;
+        }
         foreach ( var track in _tracks ) {
             var parent = fleet.VisualBody( track.Parent, interpolation ).Center;
             var relative = new Vector3d( parent.X - camera.Origin.X, parent.Y - camera.Origin.Y, parent.Z - camera.Origin.Z ) + track.Center;
@@ -63,6 +70,7 @@ internal sealed class ComputeOrbitTracks : IDisposable {
                 _arcs[next++] = new( Pack( relative + radial, (float)halfArc ), Pack( radial, 0 ), Pack( tangent, 0 ) );
             }
         }
+        _arcs.AsSpan( next ).Clear( );
         var upload = _uploads[slot]!;
         upload.Write<Arc>( _arcs );
         commands.Transition( _input!, ResourceState.Common, ResourceState.CopyDestination );
@@ -125,23 +133,24 @@ internal sealed class ComputeOrbitTracks : IDisposable {
 
     private static Vector4 Pack( Vector3d vector, float w ) => new( (float)vector.X, (float)vector.Y, (float)vector.Z, w );
 
-    private static Track[] BuildTracks( ) {
-        var system = Ephemeris.Sol;
-        var tracks = new Track[ArcCount / ArcsPerOrbit];
-        for ( int body = 1; body < CelestialSystem.BodyCount; ++body ) {
+    private static Track[] BuildTracks( SystemCatalog catalog ) {
+        var system = catalog.Ephemeris;
+        var tracks = new List<Track>( ArcCount / ArcsPerOrbit );
+        for ( int body = 1; body < system.Count; ++body ) {
             var orbit = system.Orbits[body];
             var (p, q) = Kepler.Axes( orbit );
             double e = orbit.Eccentricity;
             var x = system.Frames[body].Apply( p * orbit.SemiMajorAxis );
             var y = system.Frames[body].Apply( q * (orbit.SemiMajorAxis * Math.Sqrt( 1 - e * e )) );
-            tracks[body - 1] = new( system.Parent[body], x * -e, x, y );
+            tracks.Add( new( system.Parent[body], x * -e, x, y ) );
         }
-        var (inner, outer) = ComputeTraffic.Belt( solar: true );
-        tracks[^4] = Ring( inner );
-        tracks[^3] = Ring( outer );
-        tracks[^2] = Ring( SolarCatalog.Axis( SolarCatalog.KuiperInnerAu ) );
-        tracks[^1] = Ring( SolarCatalog.Axis( SolarCatalog.KuiperOuterAu ) );
-        return tracks;
+        var (inner, outer) = ComputeTraffic.Belt( catalog );
+        tracks.Add( Ring( inner ) );
+        tracks.Add( Ring( outer ) );
+        foreach ( float au in catalog.RingsAu ) tracks.Add( Ring( SolarCatalog.Axis( au ) ) );
+        if ( tracks.Count * ArcsPerOrbit > ArcCount )
+            throw new InvalidDataException( $"{catalog.File}.json has more orbits than the track buffer holds." );
+        return [.. tracks];
 
         static Track Ring( float radius ) => new( 0, default, new( radius * FleetSimulation.AuKm, 0, 0 ), new( 0, radius * FleetSimulation.AuKm, 0 ) );
     }

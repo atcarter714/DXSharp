@@ -111,12 +111,12 @@ internal sealed partial class FleetSimulation {
     // takes half a turn of the body (a Moon month, a Venus year) shared across the scanners, so the survey moves at
     // whichever of the two is slower.
     private float SurveyStep( int body, FleetSelection? unit ) {
-        if ( Solar && SolSystem.SphereOfInfluence[body] <= 0 )
+        if ( TrueScale && SolSystem.SphereOfInfluence[body] <= 0 )
             return (float)(Math.Tau * (SolSeconds( WorldTick + 1 ) - SolNow) / SolSystem.Period( body ));
-        float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+        float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : TrueScale ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
         float sweep = OrbitRate( body, radius );
-        if ( !Solar || SolarCatalog.Get( body ).RotationHours is 0 ) return sweep;
-        double coverage = Math.Abs( SolarCatalog.Get( body ).RotationHours ) * 1800 / (unit is { } scanner ? ScanRate( scanner ) : ScoutScanRate);
+        if ( !TrueScale || CatalogBody( body ).RotationHours is 0 ) return sweep;
+        double coverage = Math.Abs( CatalogBody( body ).RotationHours ) * 1800 / (unit is { } scanner ? ScanRate( scanner ) : ScoutScanRate);
         double tick = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
         return MathF.Min( sweep, (float)(SurveyOrbits( body ) * Math.Tau * tick / coverage) );
     }
@@ -319,10 +319,10 @@ internal sealed partial class FleetSimulation {
     // the lead ship's parking orbit.
     private float SurveyRadius( int body, FleetSelection unit ) =>
         EffectiveOrder( unit ) is { Body: var host } order && host == body + 1 && order.Radius > 0 ? order.Radius
-            : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+            : TrueScale ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
 
     private bool InSurveyRange( FleetSelection unit, int body ) {
-        if ( Solar ) return SolSettledAt( unit, body );
+        if ( TrueScale ) return SolSettledAt( unit, body );
         ref readonly var group = ref _squads[unit.Squad];
         int first = unit.IsShip ? unit.Ship : group.First;
         int end = unit.IsShip ? first + 1 : first + group.Count;

@@ -104,7 +104,8 @@ internal sealed partial class FleetSimulation {
         PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
-        _bodyStore = new BodyStore( frontier ? (system == 0 ? CelestialSystem.BodyCount : CelestialSystem.FrontierBodyCount) : CelestialSystem.OuterBelt );
+        _physical = frontier ? SystemCatalog.For( system ) : null;
+        _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
         _rivalPatrol = rivalPatrol;
         int capacity = frontier ? FrontierCapacity : ships + WingGoal * WingSize;
@@ -114,16 +115,16 @@ internal sealed partial class FleetSimulation {
         int cyan = frontier ? 3 : (ships + 1) / 2;
         int largestSquad = (cyan + SquadsPerFaction - 1) / SquadsPerFaction;
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
-        BoardRadius = Solar ? AuKm : MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
-        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius, bounded: !Solar );
+        BoardRadius = TrueScale ? AuKm : MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
+        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius, bounded: !TrueScale );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
-        _traffic = frontier && !Solar ? new TrafficSense( capacity, NavigationRadius ) : null;
+        _traffic = frontier && !TrueScale ? new TrafficSense( capacity, NavigationRadius ) : null;
         _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity, _traffic );
         _tactics = new TacticalPicture( capacity, _squads.Capacity + _bodyStore.Count + 1 );
         _siteProbe = new int[_bodyStore.Count];
         _siteProbeFacility = new PlanetFacility[_bodyStore.Count];
-        if ( Solar ) {
+        if ( TrueScale ) {
             OpenSolFlight( capacity );
             SolPoses( SolSeconds( 0 ), _bodyStore.Poses );
         }
@@ -133,10 +134,12 @@ internal sealed partial class FleetSimulation {
         Site = new( BoardRadius * 0.14f, -BoardRadius * 0.07f );
         SiteRadius = MathF.Max( 8, BoardRadius * 0.093f );
         if ( frontier ) {
-            if ( Solar ) OpenFrontier( );
+            if ( IsSol ) OpenFrontier( );
             else {
                 var contact = system switch { 3 => FactionId.Compact, 4 or 5 => FactionId.Consortium, _ => FactionId.Merchants };
-                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + new Vector2( 30, 5 ), HullRole.Freighter );
+                // At true scale a berth is the body's parking orbit, kilometres out; a board keeps its fixed offset.
+                var berth = TrueScale ? new Vector2( OrbitRadius( 2, 1 ), 0 ) : new Vector2( 30, 5 );
+                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + berth, HullRole.Freighter );
                 Park( merchant, 2 );
                 if ( system >= 3 ) {
                     var visitor = contact == FactionId.Compact ? FactionId.Consortium : FactionId.Compact;
@@ -155,7 +158,7 @@ internal sealed partial class FleetSimulation {
     internal int WorldTick => _ephemerisEpoch + Tick;
 
     internal void AlignEphemeris( int campaignTick ) {
-        if ( ExpeditionArrived || Solar ) return;
+        if ( ExpeditionArrived || IsSol ) return;
         _ephemerisEpoch = campaignTick - Tick;
         RematchOrbits( );
     }
@@ -167,7 +170,7 @@ internal sealed partial class FleetSimulation {
         EvaluateBodies( WorldTick, _bodyStore.Poses );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         if ( !Frontier ) return;
-        if ( Solar ) {
+        if ( TrueScale ) {
             ReplanSol( );
             return;
         }
@@ -187,7 +190,7 @@ internal sealed partial class FleetSimulation {
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.
     private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) {
-        if ( Solar ) SolPoses( SolSeconds( worldTick ), bodies );
+        if ( TrueScale ) SolPoses( SolSeconds( worldTick ), bodies );
         else CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
     }
 
@@ -196,8 +199,8 @@ internal sealed partial class FleetSimulation {
     // Everything else turns once per rotationHours of world time (fallbackHours outside Sol), which keeps fast spinners
     // such as Jupiter from strobing at high game speed.
     internal float BodySpin( int body, float interpolation, float fallbackHours ) {
-        if ( !Solar ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
-        ref readonly var catalog = ref SolarCatalog.Get( body );
+        if ( !TrueScale ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
+        ref readonly var catalog = ref CatalogBody( body );
         if ( !catalog.Synchronous ) return SolarCatalog.SpinRadians( WorldTick, interpolation, catalog.RotationHours );
         // A locked moon turns its longitude zero toward its planet, wherever their true orbits put the two.
         var toPlanet = WorldPoint.Delta( VisualBody( catalog.Parent, interpolation ).Center, VisualBody( body, interpolation ).Center );
@@ -229,10 +232,18 @@ internal sealed partial class FleetSimulation {
     internal int SystemIndex { get; }
     internal bool CanChartSystem( int system ) => (uint)system < CelestialSystem.Systems.Length &&
         (!Frontier || system == 0 || AstrometryUpgrade);
-    internal bool Solar => Frontier && SystemIndex == 0;
-    internal string BodyName( int body ) => _bodyNames[body] ?? (Solar ? SolarCatalog.Get( body ).Name : CelestialSystem.Name( SystemIndex, body ));
+    // The system's true-scale catalogue and ephemeris in the campaign (see SystemCatalog), or null on a classic board.
+    private readonly SystemCatalog? _physical;
+    // Physics: this system is flown at true scale, in kilometres, on its ephemeris.
+    internal bool TrueScale => _physical is not null;
+    // Story: this is Sol in the campaign, with the homeworld's industry, the first crossing's departure and Sol's named
+    // moons. Kept apart from TrueScale, so a second true-scale system needs no Sol checks.
+    internal bool IsSol => Frontier && SystemIndex == 0;
+    internal SystemCatalog Physical => _physical ?? throw new InvalidOperationException( "This system is not flown at true scale." );
+    internal ref readonly SolarBody CatalogBody( int body ) => ref Physical.Get( body );
+    internal string BodyName( int body ) => _bodyNames[body] ?? (TrueScale ? CatalogBody( body ).Name : CelestialSystem.Name( SystemIndex, body ));
     internal BodyClass BodyClassOf( int body ) {
-        if ( Solar ) return SolarCatalog.Get( body ).Class;
+        if ( TrueScale ) return CatalogBody( body ).Class;
         var profile = Exoplanets.Get( SystemIndex );
         return body switch {
             0 => BodyClass.Star, 3 => BodyClass.Moon,
@@ -244,7 +255,7 @@ internal sealed partial class FleetSimulation {
 
     // The body a body orbits: the star (0) for a planet, the planet for a moon. Off the solar chart the one moon circles
     // the rocky world.
-    internal int BodyParent( int body ) => body == 0 ? 0 : Solar ? SolarCatalog.Get( body ).Parent : body == 3 ? 1 : 0;
+    internal int BodyParent( int body ) => body == 0 ? 0 : TrueScale ? CatalogBody( body ).Parent : body == 3 ? 1 : 0;
 
     internal string BodyClassName( int body ) {
         var profile = Exoplanets.Get( SystemIndex );
@@ -255,7 +266,7 @@ internal sealed partial class FleetSimulation {
             BodyClass.Moon => "MOON", _ => "SMALL BODY"
         };
     }
-    internal string SystemName => Solar ? "SOLAR SYSTEM" : CelestialSystem.Systems[SystemIndex];
+    internal string SystemName => IsSol ? "SOLAR SYSTEM" : CelestialSystem.Systems[SystemIndex];
     internal ReadOnlySpan<BodyPose> Bodies => _bodyStore.Poses;
     internal BodyPose VisualBody( int body, float interpolation ) =>
         new( WorldPoint.Mix( _bodyStore.PreviousPoses[body].Center, _bodyStore.Poses[body].Center, interpolation ), _bodyStore.Poses[body].Radius );
@@ -422,10 +433,10 @@ internal sealed partial class FleetSimulation {
         if ( (uint)selected.Squad >= (uint)SquadCount ||
              selected.IsShip && ((uint)selected.Ship >= (uint)Count || _ships.SquadOf[selected.Ship] != selected.Squad) )
             throw new ArgumentOutOfRangeException( nameof(selected) );
-        if ( Solar && IsPlayerSquad( selected.Squad ) ) order.Objective = NavigationObjective;
+        if ( TrueScale && IsPlayerSquad( selected.Squad ) ) order.Objective = NavigationObjective;
         if ( selected.IsShip ) {
             _ships.Orders[selected.Ship] = order;
-            if ( Solar ) PlanSol( selected );
+            if ( TrueScale ) PlanSol( selected );
             RefreshSurveys( );
             return;
         }
@@ -438,14 +449,14 @@ internal sealed partial class FleetSimulation {
         // from where that ship already is.
         for ( int i = squad.First; i < squad.First + squad.Count; ++i )
             _ships.Orders[i] = new Order { Rejoining = Frontier && squad.Alive > 1 && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
-        if ( Solar ) PlanSol( selected );
+        if ( TrueScale ) PlanSol( selected );
         RefreshSurveys( );
     }
 
     // The orbit a group of count ships, or a facility, holds about body. In Sol that is the body's parking orbit, high
     // above a giant planet, so every orbit a site or a squad holds there is one a ship can actually reach.
     internal float OrbitRadius( int body, int count ) =>
-        (Solar ? SolParking( body, 0 ) : _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6) +
+        (TrueScale ? SolParking( body, 0 ) : _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6) +
         (count == 1 ? 0 : MathF.Sqrt( count ) * Pitch * 0.55f);
 
     // One fixed tick. The phases always run in this order, and the replay hash depends on it: later phases see what
@@ -556,7 +567,7 @@ internal sealed partial class FleetSimulation {
             ref readonly var squad = ref _squads[i];
             var tint = Factions.ShipTint( (FactionId)squad.Faction );
             var hull = Frontier ? GameCatalog.Hull( squad.Role ) : null;
-            float displayScale = (hull?.Scale ?? (scout ? 0.75f : 1f)) * (Solar ? SolarCatalog.Scale.ShipSize : 1);
+            float displayScale = (hull?.Scale ?? (scout ? 0.75f : 1f)) * (TrueScale ? SolarCatalog.Scale.ShipSize : 1);
             int exhaust = Frontier ? (int)squad.Design.Exhaust( squad.Role ) : 0;
             int hullPoints = hull?.HitPoints ?? HullCapacity;
             int end = squad.First + squad.Count;
@@ -746,7 +757,7 @@ internal sealed partial class FleetSimulation {
         if ( squadIndex == SquadCount ) Count += count;
         _squads.Place( squadIndex, new Squad { First = first, Count = count, Alive = count, Faction = faction, Home = center, Center = center,
             FleetId = ++_nextFleetId, Role = role, Design = design, Anchor = center, Direction = heading, Order = new Order { Target = center } } );
-        if ( Solar )
+        if ( TrueScale )
             for ( int i = first; i < first + count; ++i ) PlaceSolShip( i, role, faction );
         return squadIndex;
     }

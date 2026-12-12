@@ -67,6 +67,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyFoodLoop );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
+        AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -89,6 +90,7 @@ internal static class FleetQualification {
         VerifyOrbits( );
         VerifyAudio( );
         VerifyExpedition( );
+        VerifyProximaTrueScale( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
     }
 
@@ -317,9 +319,10 @@ internal static class FleetQualification {
                 (slots.Giant == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.IceGiant )) == (profile.OuterClass == BodyClass.IceGiant),
                 $"system {system} dresses its worlds from its profile" );
         }
-        Require( SurfaceCatalog.ForSystem( 0 ) == SurfaceCatalog.Solar && SurfaceCatalog.ForSystem( 1 ) == SurfaceCatalog.Classic &&
+        Require( SurfaceCatalog.ForSystem( 0 ) == SurfaceCatalog.Solar && SurfaceCatalog.ForSystem( 1 ) == SurfaceCatalog.Proxima &&
+            SurfaceCatalog.ForSystem( 2 ) == SurfaceCatalog.Classic &&
             Enumerable.Range( CelestialSystem.AuthoredCount, 40 ).Select( SurfaceCatalog.SystemSeed ).Distinct( ).Count( ) > 30,
-            "Sol keeps its bodies, authored systems keep the classic look, and generated systems differ" );
+            "Sol keeps its bodies, Proxima paints its measured worlds, other authored systems keep the classic look, and generated systems differ" );
 
         // The shader table always holds every slot, with no trailing comma or bad number.
         string hlsl = catalog.Hlsl( );
@@ -414,7 +417,7 @@ internal static class FleetQualification {
             "moons that keep one face to their planet are recognised" );
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
-        Require( fleet.Solar, "the campaign opens in Sol" );
+        Require( fleet.IsSol && fleet.TrueScale, "the campaign opens in Sol, at true scale" );
         float worst = 1;
         for ( int check = 0; check < 9; ++check ) {
             foreach ( int body in new[] { moon, phobos, SolarCatalog.Charon, SolarCatalog.Triton } ) {
@@ -1058,7 +1061,7 @@ internal static class FleetQualification {
 
         // Sol's pilots fly true conics, so the scripted pass is refused there; the board systems beyond Sol still fly it.
         Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ), "Sol refuses a scripted flyby" );
-        var flyby = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        var flyby = new FleetSimulation( 3, 37, frontier: true, system: 2 );
         Require( flyby.FlyPast( scout, FleetSimulation.Homeworld ), "plot a powered approach, ballistic assist and capture" );
         int flightTicks = flyby.RouteTicks( scout );
         bool gravityAssist = false, braking = false;
@@ -1185,7 +1188,7 @@ internal static class FleetQualification {
         }
 
         internal void Fly( int ticks ) {
-            if ( fleet.Solar ) {
+            if ( fleet.TrueScale ) {
                 FlySol( ticks );
                 return;
             }
@@ -1726,6 +1729,66 @@ internal static class FleetQualification {
         Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
             "each settlement credits the farms' output" );
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
+    }
+
+    // Receiver Colony starts on Proxima's Receiver World, which is a colony like any other: it eats from its own store, has
+    // no Earth surplus behind it, and grows its food under a red dwarf's two thirds of Earth's light, so its one greenhouse
+    // feeds half the settlers. Left alone it starves; on rations with a second greenhouse ordered at once it holds.
+    private static void VerifyProximaColony( ) {
+        var table = FleetSimulation.Food;
+        var scenario = ScenarioCatalog.Load( "receiver-colony" );
+        const int receiver = FleetSimulation.Homeworld;
+        Require( scenario.SystemIndex == FleetSimulation.Proxima && scenario.Colonies is [{ Body: receiver, Population: 6, Food: 27 }],
+            "Receiver Colony names Proxima and seeds the Receiver World" );
+        var sol = new FleetSimulation( 3, 37, frontier: true );
+        sol.StartScenario( scenario );
+        var campaign = new FleetCampaign( sol, 37 );
+        var proxima = campaign.Open( scenario );
+        Require( ReferenceEquals( campaign.Open( scenario ), proxima ) && campaign.OccupiedSystem( FleetSimulation.Proxima ) == proxima &&
+            proxima.ExpeditionArrived && proxima.CanSeeContacts && sol.Colony( 3 ).Population == 0 && sol.Ore == proxima.Ore,
+            "the scenario opens Proxima as reached, settles it once, and leaves Sol's bodies alone while the stores are shared" );
+
+        int light = proxima.Sunlight( receiver ), full = FleetSimulation.Facility( PlanetFacility.Greenhouse ).Output;
+        int greenhouse = proxima.FarmOutput( receiver, PlanetFacility.Greenhouse );
+        Require( light is >= 64 and <= 70 && proxima.SiteRemaining( receiver, PlanetFacility.Greenhouse ) == 0 &&
+            greenhouse == full * light / 100 && greenhouse < full, $"the landed greenhouse grows {greenhouse} of its full {full} in {light}% of Earth's light" );
+        Require( proxima.FoodActive && proxima.FoodAccount( receiver ) && !proxima.HomeworldExports( receiver ) &&
+            proxima.Colony( receiver ).Population == 6 && proxima.FoodStock( receiver ) == 27 && proxima.FoodDemand( receiver ) == 6 * table.Consumption &&
+            proxima.FoodProduction( receiver ) == greenhouse && proxima.FoodCapacity( receiver ) == table.BaseStorage + table.Storage[(int)PlanetFacility.Depot] &&
+            proxima.GrowthLimit( receiver ) == "NEEDS RELIABLE FOOD",
+            "the Receiver World eats from its own store, with no export surplus behind it" );
+
+        // The control colony does nothing; the played one rations and orders a second greenhouse on its first day.
+        var controlSol = new FleetSimulation( 3, 37, frontier: true );
+        controlSol.StartScenario( scenario );
+        var control = new FleetCampaign( controlSol, 37 ).Open( scenario );
+        Require( proxima.SetRationing( receiver, true ) && proxima.FoodDemand( receiver ) < 6 &&
+            proxima.BuildFacility( receiver, PlanetFacility.Greenhouse ) is false && proxima.ConstructionBlock( receiver, PlanetFacility.Greenhouse, null ) == "SITE ALREADY ASSIGNED" &&
+            proxima.ConstructionBlock( receiver, PlanetFacility.Bioreactor, null ) is null && proxima.BuildFacility( receiver, PlanetFacility.Bioreactor ),
+            "the colony goes on rations and orders a bioreactor beside its greenhouse" );
+        int week = Pacing.Table.ProductionCycleTicks, weeks = 0, lowest = proxima.FoodStock( receiver );
+        while ( proxima.SiteRemaining( receiver, PlanetFacility.Bioreactor ) != 0 && weeks < 30 ) {
+            for ( int i = 0; i < week; ++i ) {
+                proxima.Step( );
+                control.Step( );
+            }
+            ++weeks;
+            lowest = Math.Min( lowest, proxima.FoodStock( receiver ) );
+        }
+        int bioreactor = proxima.FarmOutput( receiver, PlanetFacility.Bioreactor );
+        Require( proxima.SiteRemaining( receiver, PlanetFacility.Bioreactor ) == 0 && proxima.FoodProduction( receiver ) == greenhouse + bioreactor &&
+            proxima.FoodShortageWeeks( receiver ) == 0 && proxima.ColonistsDeparted == 0,
+            $"the rationed store lasts until the bioreactor comes online in week {weeks} ({lowest} food at its lowest)" );
+        Require( proxima.SetRationing( receiver, false ) && proxima.FoodProduction( receiver ) >= proxima.FoodDemand( receiver ), "the two farms feed the full colony" );
+        for ( int i = 0; i < 8 * week; ++i ) {
+            proxima.Step( );
+            control.Step( );
+        }
+        Require( control.ColonistsDeparted > 0 && control.Colony( receiver ).Population < 6,
+            $"left alone the Receiver World runs out and settlers leave ({control.Colony( receiver ).Population} remain)" );
+        Require( proxima.FoodShortageWeeks( receiver ) == 0 && proxima.ColonistsDeparted == 0 && proxima.Colony( receiver ).Population >= 6,
+            $"the farmed colony stays fed ({proxima.FoodStock( receiver )} food, {proxima.Colony( receiver ).Population} settlers)" );
+        Console.WriteLine( $"PASS: Proxima colony (seed 37, light {light}%, greenhouse {greenhouse} of {full}, bioreactor online in week {weeks} with {lowest} food at the lowest, then {proxima.Colony( receiver ).Population} settlers fed; the control colony fell to {control.Colony( receiver ).Population})." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.
@@ -2279,7 +2342,7 @@ internal static class FleetQualification {
     }
 
     private static void VerifySolarPresentation( ) {
-        var (inner, outer) = ComputeTraffic.Belt( solar: true );
+        var (inner, outer) = ComputeTraffic.Belt( SystemCatalog.Sol );
         Require( inner > SolarCatalog.Get( 7 ).Axis && outer < SolarCatalog.Get( 2 ).Axis &&
             SolarCatalog.Get( SolarCatalog.Ceres ).Axis is var ceres && ceres > inner && ceres < outer,
             "the main belt lies between Mars and Jupiter and contains Ceres" );
@@ -2434,6 +2497,48 @@ internal static class FleetQualification {
             "expedition arrival consumes its manifest once and preserves the frigate's fit and condition" );
     }
 
+    // Proxima flies at true scale from its fixture: the measured worlds, the red dwarf's light, a belt the scout reaches on
+    // its own engines, and an expedition that parks in orbit of the Receiver World rather than on a board.
+    private static void VerifyProximaTrueScale( ) {
+        var proxima = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        Require( proxima.TrueScale && !proxima.IsSol && proxima.Bodies.Length == SystemCatalog.Proxima.Count &&
+            proxima.BoardRadius == FleetSimulation.AuKm && proxima.BodyName( FleetSimulation.Homeworld ) == "RECEIVER WORLD" &&
+            !new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale,
+            "Proxima reads its fixture at true scale; the other authored systems stay on the board" );
+        double axisKm = WorldPoint.Distance( proxima.Bodies[FleetSimulation.Homeworld].Center, proxima.Bodies[0].Center );
+        Require( Math.Abs( axisKm / FleetSimulation.AuKm - 0.04856 ) < 0.04856 * 0.03,
+            $"the Receiver World orbits 0.0486 AU from the star ({axisKm / FleetSimulation.AuKm:F4} AU)" );
+        Require( proxima.Sunlight( FleetSimulation.Homeworld ) is >= 64 and <= 70 && proxima.Sunlight( 2 ) < 2 &&
+            new FleetSimulation( 3, 37, frontier: true ).Sunlight( FleetSimulation.Homeworld ) == 100,
+            $"a red dwarf lights its close world at about two thirds of Earth's sunlight ({proxima.Sunlight( FleetSimulation.Homeworld )}%)" );
+        Require( !proxima.RequiresDrive( CelestialSystem.OuterBelt ) &&
+            proxima.RequiresDrive( 2 ) == (SystemCatalog.Proxima.HeliocentricAxis( 2 ) > SolarCatalog.Axis( SolarCatalog.Scale.UnpoweredReachAu )),
+            "the Cinder Belt is in reach without the deep-space drive, the candidate planet only past the unpowered reach" );
+        var (inner, outer) = ComputeTraffic.Belt( proxima );
+        Require( inner < SystemCatalog.Proxima.Get( CelestialSystem.OuterBelt ).Axis && outer > SystemCatalog.Proxima.Get( CelestialSystem.OuterBelt ).Axis &&
+            ComputeTraffic.Belt( SystemCatalog.Sol ) != (inner, outer),
+            "Proxima's belt particles fill the Cinder Belt, not Sol's main belt" );
+        Require( SurfaceCatalog.BodySlot( proxima, CelestialSystem.OuterBelt ) == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.Asteroid ) &&
+            SurfaceCatalog.BodySlot( new FleetSimulation( 3, 37, frontier: true ), CelestialSystem.OuterBelt ) == CelestialSystem.OuterBelt,
+            "a Proxima body past the backdrop wears its class's style, a Sol body its own" );
+
+        var remote = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        var hull = new ExpeditionHull( HullRole.Frigate, remote.FrigateDesign, 102, 28, 23, FleetStance.Passive, "MARINER" );
+        Require( remote.Receive( new Expedition( FleetSimulation.Proxima, 120, [hull], new( 45, 20 ) ), 120 ), "the expedition arrives" );
+        int ship = Enumerable.Range( 0, 8 ).First( i => remote.ShipName( i ) == "MARINER" );
+        var mariner = new FleetSelection( remote.SquadronOf( ship ), ship );
+        Require( remote.CanReach( mariner, CelestialSystem.OuterBelt ) && !remote.FlyPast( mariner, 3 ),
+            "the expedition can fly to the belt on its own engines, and true-scale pilots refuse a scripted flyby in Proxima too" );
+        var world = remote.Bodies[FleetSimulation.Homeworld];
+        double sphere = SystemCatalog.Proxima.Ephemeris.SphereOfInfluence[FleetSimulation.Homeworld];
+        double parked = WorldPoint.Distance( remote.Center( mariner ), world.Center );
+        for ( int i = 0; i < 600; ++i ) remote.Step( );
+        world = remote.Bodies[FleetSimulation.Homeworld];
+        double later = WorldPoint.Distance( remote.Center( mariner ), world.Center );
+        Require( parked > world.Radius && parked < sphere && later > world.Radius && later < sphere,
+            $"the expedition parks in orbit of the Receiver World and stays there ({parked:F0} km, then {later:F0} km; sphere {sphere:F0} km)" );
+    }
+
     private static void VerifyAudio( ) {
         using var custom = JsonDocument.Parse( """
             {"playlists":{"system":["@system-theme.ogg"],"galaxy":["chart.wav"],"contested":["@signal"],"victory":["@arrival"]}}
@@ -2582,7 +2687,7 @@ internal static class FleetQualification {
     // the ship climbs out of a moon's sphere) a Hohmann transfer after the wait for its window; the real leg can take a
     // little longer, so a voyage is allowed a quarter more than its forecast.
     private static int Voyage( FleetSimulation fleet, FleetSelection unit ) =>
-        fleet.Solar ? fleet.RouteTicks( unit ) + fleet.RouteTicks( unit ) / 4 : fleet.RouteTicks( unit );
+        fleet.TrueScale ? fleet.RouteTicks( unit ) + fleet.RouteTicks( unit ) / 4 : fleet.RouteTicks( unit );
 
     // The first forecast can end at planetary arrival. The constructor still needs to rendezvous with the moving berth.
     private static int ConstructionLimit( FleetSimulation fleet, FleetSelection worker, PlanetFacility facility ) =>
@@ -2783,7 +2888,7 @@ internal static class FleetQualification {
     // limit is in ticks. By default it is fifteen days of campaign time in Sol (the 900 ticks it was when a tick was 24
     // calendar minutes) and 900 ticks on a board, whose tactical timings are not calendar time.
     private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 0 ) {
-        if ( limit <= 0 ) limit = fleet.Solar ? Pacing.Ticks( 15 ) : 900;
+        if ( limit <= 0 ) limit = fleet.TrueScale ? Pacing.Ticks( 15 ) : 900;
         for ( int i = 0; i < limit && !condition( ); ++i ) fleet.Step( );
         Require( condition( ), name );
     }
@@ -3229,7 +3334,7 @@ internal static class FleetQualification {
         steady.LookAt( fleet, far );
         steady.ZoomBy( fleet, 1000, null );
         for ( int i = 0; i < 200; ++i ) steady.Update( fleet, 1, .05f );
-        var near = steady.Frame( fleet.BoardRadius, 16f / 9, fleet.Solar );
+        var near = steady.Frame( fleet.BoardRadius, 16f / 9, fleet.TrueScale );
         var screen = new Vector2( 1_600, 900 );
         var ship = far + new Vector2( .37f, -.21f );
         var shown = CommandSelection.Project( ship, near.Origin, near.ViewProjection, screen );

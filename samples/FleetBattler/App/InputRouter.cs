@@ -115,7 +115,7 @@ internal sealed class InputRouter {
                 break;
             case Keys.F2 when e.Control && e.Shift: _names.RenameFaction( _window ); break;
             case Keys.F2 when !_player.Galaxy && _player.Fleet.Frontier && !_player.Fleet.ChartOnly: _names.Rename( _window, e.Control ); break;
-            case Keys.F when !_player.Galaxy && e.Shift && _player.Fleet.Solar:
+            case Keys.F when !_player.Galaxy && e.Shift && _player.Fleet.TrueScale:
                 int inspectShip = _player.Selection.Primary;
                 if ( inspectShip >= 0 && _player.Fleet.Alive( inspectShip ) )
                     _camera.TrackUnit( _player.Fleet, new( _player.Fleet.SquadronOf( inspectShip ), inspectShip ), _view.Interpolation, inspect: true );
@@ -354,7 +354,7 @@ internal sealed class InputRouter {
         }
         if ( e.Button != MouseButtons.Right ) return;
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
-        if ( _player.Fleet.Solar && (Control.ModifierKeys & Keys.Shift) != 0 && _player.Selection.Count > 0 ) {
+        if ( _player.Fleet.TrueScale && (Control.ModifierKeys & Keys.Shift) != 0 && _player.Selection.Count > 0 ) {
             int recipient = CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
             if ( recipient >= 0 ) {
                 int sent = 0;
@@ -402,7 +402,7 @@ internal sealed class InputRouter {
         if ( e.Button != MouseButtons.Middle ) { _panStart = null; return; }
         if ( _tilting ) {
             _camera.Orbit( e.X - previous.X, e.Y - previous.Y );
-        } else if ( _player.Fleet.Solar ) {
+        } else if ( _player.Fleet.TrueScale ) {
             if ( _view.TryViewPoint( previous, out var fromView ) && _view.TryViewPoint( e.Location, out var toView ) )
                 _camera.LookAt( _player.Fleet, _camera.Focus + WorldPoint.Delta( fromView, toView ) );
         } else if ( _view.TryPick( previous, out var from ) &&
@@ -491,7 +491,7 @@ internal sealed class InputRouter {
             _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll, _player.Panels ) ) return;
         if ( _player.Galaxy || _player.Panels.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ) ).Action != HudAction.None ) return;
         WorldPoint? anchor = null;
-        if ( !_camera.Tracking && (_player.Fleet.Solar ? _view.TryViewPoint( e.Location, out var point ) : _view.TryPick( e.Location, out point )) )
+        if ( !_camera.Tracking && (_player.Fleet.TrueScale ? _view.TryViewPoint( e.Location, out var point ) : _view.TryPick( e.Location, out point )) )
             anchor = point;
         _camera.ZoomBy( _player.Fleet, e.Delta / 120f, anchor );
     }

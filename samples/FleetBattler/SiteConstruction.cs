@@ -83,7 +83,7 @@ internal sealed partial class FleetSimulation {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         // Slots follow the catalog radius, so the scale.json body-size factor and the campaign's larger bodies stay visual.
         // Sol's poses are true kilometres, so its slots read the catalog row itself.
-        float radius = Solar ? SolarCatalog.Get( body ).Radius / SolarCatalog.Scale.BodySize
+        float radius = TrueScale ? CatalogBody( body ).Radius / SolarCatalog.Scale.BodySize
             : _bodyStore.Poses[body].Radius / BoardRadius / (Frontier ? CelestialSystem.CampaignBodyScale : 1);
         int surface = !Colonizable( body ) ? 0 : radius >= 0.045f ? 3 : radius >= 0.030f ? 2 : 1;
         int orbit = radius >= 0.060f ? 5 : radius >= 0.030f ? 4 : 3;
@@ -167,14 +167,14 @@ internal sealed partial class FleetSimulation {
         var plan = Facility( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
-            var localOrbit = Solar ? LocalConstructionOrbit( worker, body ) : null;
-            var berth = Solar ? FacilityOrbit( body, facility ) : default;
+            var localOrbit = TrueScale ? LocalConstructionOrbit( worker, body ) : null;
+            var berth = TrueScale ? FacilityOrbit( body, facility ) : default;
             if ( localOrbit is { } parked ) berth.X = (float)parked.SemiMajorAxis;
-            var orbit = Solar ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
+            var orbit = TrueScale ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
             orbit.Construction = (byte)((int)facility + 1);
             orbit.Service = ServiceOrder.None;
             orbit.ServiceTicks = 0;
-            Construction( body, facility ) = new( worker, Solar ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
+            Construction( body, facility ) = new( worker, TrueScale ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
@@ -194,16 +194,16 @@ internal sealed partial class FleetSimulation {
         SiteWorker( body, facility ) is { } worker && !AtConstructionSite( worker, body, facility, SolNow );
 
     private bool AtConstructionSite( FleetSelection worker, int body, PlanetFacility facility, double time ) {
-        if ( !Solar ) return InSurveyRange( worker, body );
+        if ( !TrueScale ) return InSurveyRange( worker, body );
         return SiteBuilder( worker, body, facility, time ) >= 0;
     }
 
     internal int SiteBuilder( FleetSelection worker, int body, PlanetFacility facility ) =>
-        Solar ? SiteBuilder( worker, body, facility, SolNow ) : InSurveyRange( worker, body ) ? RouteShip( worker ) : -1;
+        TrueScale ? SiteBuilder( worker, body, facility, SolNow ) : InSurveyRange( worker, body ) ? RouteShip( worker ) : -1;
 
     // Diagnostic snapshot of the actual rendezvous gate, not a rendered position.
     internal string SiteRendezvousDiagnostic( FleetSelection worker, int body, PlanetFacility facility ) {
-        if ( !Solar ) return $"non-solar site remaining={SiteRemaining( body, facility )}";
+        if ( !TrueScale ) return $"non-solar site remaining={SiteRemaining( body, facility )}";
         var berth = ConstructionBerth( body, facility );
         var (position, velocity) = berth.BerthAt( SolSystem, SolNow );
         int frame = SolSystem.SphereOfInfluence[body] > 0 ? body : SolSystem.Parent[body];
@@ -279,7 +279,7 @@ internal sealed partial class FleetSimulation {
     private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {
         var orbit = Construction( body, facility ).Orbit;
         if ( orbit.X > 0 ) return orbit;
-        if ( Solar ) {
+        if ( TrueScale ) {
             // Put stations above ordinary ship parking where the host has room for a higher orbit.
             double parking = SolParking( body, 0 );
             double high = Math.Max( parking, SolSystem.SphereOfInfluence[body] * .25 );
@@ -299,7 +299,7 @@ internal sealed partial class FleetSimulation {
             var (surfaceY, surfaceX) = Math.SinCos( offset + 0.003f * tick );
             return center + new Vector2( (float)surfaceX, (float)surfaceY ) * (_bodyStore.Poses[body].Radius * 0.84f);
         }
-        if ( Solar ) {
+        if ( TrueScale ) {
             var berth = ConstructionBerth( body, facility );
             double time = berth.Epoch + tick * (60 * Pacing.CalendarMinutesPerTick);
             var offset = berth.BerthAt( SolSystem, time ).Position;

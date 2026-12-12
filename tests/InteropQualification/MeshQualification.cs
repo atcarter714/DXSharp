@@ -365,7 +365,7 @@ internal static unsafe class MeshQualification {
                 MathF.Abs( agent.Heading.LengthSquared( ) - 1 ) > 0.0001f || agent.Motion.Z != 0.28f )
                 throw new InvalidOperationException( $"Invalid compute steering output for ship {i}." );
         }
-        var (inner, outer) = ComputeTraffic.Belt( solar: true );
+        var (inner, outer) = ComputeTraffic.Belt( SystemCatalog.Sol );
         for ( int i = ComputeTraffic.PrimaryBodies; i < bodies.Length; ++i ) {
             var rock = bodies[i];
             float lane = new Vector2( rock.X, rock.Y ).Length( ) / fleet.BoardRadius;

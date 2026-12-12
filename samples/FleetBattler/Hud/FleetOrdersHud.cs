@@ -12,7 +12,7 @@ internal sealed partial class FleetHud {
         Span<char> title = stackalloc char[24];
         title.TryWrite( $"STANCE / {mode}", out int count );
         IconButton( 14, y, 157, HudIcon.Orders, title[..count], true, stance == FleetStance.Aggressive );
-        if ( fleet.Solar && y + 72 < layout.Bottom )
+        if ( fleet.TrueScale && y + 72 < layout.Bottom )
             IconButton( 14, y + 50, 157, HudIcon.Flyby, $"TRANSIT / {fleet.NavigationObjective.ToString().ToUpperInvariant()}", true );
         IconButton( 14, y + 25, 51, HudIcon.Retreat, "FLEE", true );
         IconButton( 68, y + 25, 51, HudIcon.Health, "FIX", fleet.YardCount > 0 );
@@ -21,7 +21,7 @@ internal sealed partial class FleetHud {
 
     private static HudHit HitFleetOrders( Layout layout, Vector2 p, FleetSimulation fleet ) {
         float y = layout.FleetControls( fleet ) + 25;
-        if ( fleet.Solar && y + 72 < layout.Bottom && Contains( p, 14, y + 50, 157, 21 ) ) return new( HudAction.TransitObjective );
+        if ( fleet.TrueScale && y + 72 < layout.Bottom && Contains( p, 14, y + 50, 157, 21 ) ) return new( HudAction.TransitObjective );
         if ( y + 51 >= layout.Bottom || !Contains( p, 14, y, 157, 51 ) ) return default;
         if ( p.Y < y + 21 ) return new( HudAction.Stance );
         if ( p.Y < y + 25 || p.Y >= y + 46 ) return new( HudAction.Panel );

@@ -11,7 +11,7 @@ internal sealed partial class FleetSimulation {
     private static readonly ResourceCost ArrivalSupplies = new( 45, 20 );
     private bool _expeditionArrived, _expeditionDeparted;
     internal bool ExpeditionArrived => _expeditionArrived;
-    internal bool CanSeeContacts => !Frontier || Solar || _expeditionArrived;
+    internal bool CanSeeContacts => !Frontier || IsSol || _expeditionArrived;
     internal bool ChartOnly => Frontier && !CanSeeContacts;
 
     internal bool ExpeditionReadyInOrbit( int ship ) {
@@ -57,7 +57,7 @@ internal sealed partial class FleetSimulation {
 
     internal string? LaunchBlock( ReadOnlySpan<bool> selected ) {
         if ( _expeditionDeparted ) return "EXPEDITION ALREADY DISPATCHED";
-        if ( !Solar || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
+        if ( !IsSol || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
         if ( !FrontierProgression && ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
         if ( YardAt( Homeworld ) != 0 ) return "FINISH EARTH'S ORBITAL SHIPYARD";
         if ( SiteIntegrity( Homeworld, PlanetFacility.Yard ) < 50 ) return "RESTORE EARTH'S ORBITAL SHIPYARD";
@@ -184,7 +184,10 @@ internal sealed partial class FleetSimulation {
         if ( charter == ReceiverCharter.Shared ) {
             Refund( new( 0, 0, 30 ) );
         } else {
-            var point = _bodyStore.Poses[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
+            // The rival arrives beside the parked expedition: on the board just off the planet, at true scale on the same
+            // parking orbit, a few kilometres along it.
+            var point = _bodyStore.Poses[Homeworld].Center + (TrueScale
+                ? new System.Numerics.Vector2( OrbitRadius( Homeworld, 1 ), 15 ) : new System.Numerics.Vector2( 45, 15 ));
             int rival = AddSquad( 2, (int)FactionId.Rival, point, design: new( WeaponKind.Rail, false ) );
             Orbit( new( rival ), Homeworld );
         }

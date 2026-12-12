@@ -122,6 +122,28 @@
       "hulls": [ "Freighter" ],
       "events": [],
       "frontierProgression": true
+    },
+    {
+      "id": "receiver-colony",
+      "name": "Receiver Colony",
+      "system": "Proxima",
+      "description": "Six settlers hold a depot on the Receiver World with one greenhouse, nine weeks of food at the rate they eat it and no Earth surplus to call on. Under Proxima's two thirds of Earth's light the greenhouse feeds only half of them: put the colony on rations and raise more farms before the store runs out.",
+      "ore": 160,
+      "energy": 90,
+      "science": 40,
+      "raids": false,
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering",
+        "Habitation",
+        "ClosedEcology"
+      ],
+      "colonies": [
+        { "body": "proxima-b", "population": 6, "food": 27, "sites": [ "Depot", "Solar", "Greenhouse" ] }
+      ],
+      "hulls": [ "Miner" ],
+      "events": [],
+      "frontierProgression": true
     }
   ]
 }

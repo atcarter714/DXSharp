@@ -78,7 +78,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
     private bool LongChase( WorldPoint from, int target, out int host ) {
         host = 0;
         // Sol's pilots meet a contact anywhere in the system by their own transfer, so only boards chase this way.
-        if ( !Frontier || Solar ) return false;
+        if ( !Frontier || TrueScale ) return false;
         var position = _ships.Positions[target];
         if ( WorldPoint.DistanceSquared( from, position ) <= ChaseReach * ChaseReach ) return false;
         host = LocalHost( position );

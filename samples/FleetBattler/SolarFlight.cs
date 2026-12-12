@@ -27,7 +27,8 @@ internal sealed partial class FleetSimulation {
     // The order each ship's pilot was last given, so a pilot is only re-tasked when its orders change.
     private PilotGoal[]? _assigned;
 
-    private static Ephemeris SolSystem => Ephemeris.Sol;
+    // The ephemeris this system is flown on: Sol's, or Proxima's from its fixture.
+    private Ephemeris SolSystem => Physical.Ephemeris;
 
     // How far an astronomical unit is in Sol's world units, kilometres. It stands in for the board's radius in Sol, so a
     // zoom or reach measured in board radii is one measured in AU.
@@ -38,7 +39,7 @@ internal sealed partial class FleetSimulation {
     internal double SolNow => SolSeconds( WorldTick );
 
     // Every body at its true position (heliocentric, km) and true radius at time t.
-    internal static void SolPoses( double t, Span<BodyPose> bodies ) {
+    internal void SolPoses( double t, Span<BodyPose> bodies ) {
         var system = SolSystem;
         Span<Vector3d> positions = stackalloc Vector3d[system.Count];
         Span<Vector3d> velocities = stackalloc Vector3d[system.Count];
@@ -48,8 +49,8 @@ internal sealed partial class FleetSimulation {
     }
 
     private void OpenSolFlight( int capacity ) {
-        if ( SolSystem.Count != CelestialSystem.BodyCount )
-            throw new InvalidDataException( "bodies.json and the ephemeris disagree on how many bodies Sol has." );
+        if ( SolSystem.Count != _bodyStore.Count )
+            throw new InvalidDataException( $"{Physical.File}.json and the ephemeris disagree on how many bodies the system has." );
         _flight = new FlightStore( capacity );
         _pilots = new PilotStore( capacity );
         _assigned = new PilotGoal[capacity];
@@ -351,8 +352,8 @@ internal sealed partial class FleetSimulation {
         if ( pilots.Phase[ship] == PilotPhase.Stranded ) pilots.Assign( flight, ship, pilots.Goal[ship] );
     }
 
-    internal bool RefuelsAt( int body ) => Solar && body > 0 && body < _population.Length &&
-        (body == Homeworld || string.Equals( SolarCatalog.Get( body ).Id, "moon", StringComparison.OrdinalIgnoreCase ) || _population[body] > 0 ||
+    internal bool RefuelsAt( int body ) => TrueScale && body > 0 && body < _population.Length &&
+        (body == Homeworld || string.Equals( CatalogBody( body ).Id, "moon", StringComparison.OrdinalIgnoreCase ) || _population[body] > 0 ||
          _sites.Online( PlanetFacility.Depot, body, Tick ) || _sites.Online( PlanetFacility.Skimmer, body, Tick ));
 
     internal (float Fraction, double DeltaV, int Body)? Propellant( FleetSelection unit ) {
@@ -444,7 +445,7 @@ internal sealed partial class FleetSimulation {
         wait -= Math.Floor( wait / synodic ) * synodic;
         return wait + flight;
 
-        static bool Descends( int child, int ancestor ) {
+        bool Descends( int child, int ancestor ) {
             for ( int at = child; ; at = SolSystem.Parent[at] ) {
                 if ( at == ancestor ) return true;
                 if ( at <= 0 ) return false;
@@ -452,7 +453,7 @@ internal sealed partial class FleetSimulation {
         }
 
         // The body on child's line of parents that orbits ancestor directly.
-        static int ChildToward( int child, int ancestor ) {
+        int ChildToward( int child, int ancestor ) {
             while ( SolSystem.Parent[child] != ancestor ) child = SolSystem.Parent[child];
             return child;
         }
@@ -570,7 +571,7 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int DepartureTicks( FleetSelection unit ) {
-        if ( !Solar || RouteShip( unit ) is not (>= 0 and var ship) || SolDeparture( ship ) is not { } departure ) return 0;
+        if ( !TrueScale || RouteShip( unit ) is not (>= 0 and var ship) || SolDeparture( ship ) is not { } departure ) return 0;
         return (int)Math.Ceiling( (departure - SolNow) / (60 * Pacing.CalendarMinutesPerTick) );
     }
 
@@ -579,7 +580,7 @@ internal sealed partial class FleetSimulation {
 
     // The HUD only advertises an arrival when the active leg targets the order's destination.
     internal int ScheduledArrivalTicks( FleetSelection unit ) {
-        if ( !Solar ) return RouteTicks( unit );
+        if ( !TrueScale ) return RouteTicks( unit );
         if ( RouteShip( unit ) is not (>= 0 and var ship) ) return 0;
         var leg = _pilots!.Leg[ship];
         if ( leg.State is LegState.None or LegState.Matching || leg.Arrival <= SolNow ||
