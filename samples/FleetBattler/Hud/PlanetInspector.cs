@@ -33,7 +33,7 @@ internal sealed partial class FleetHud {
     }
 
     private static Tile HullArt( HullRole role ) => role switch {
-        HullRole.Scout => Tile.Scout, HullRole.Miner or HullRole.Colony or HullRole.Freighter or HullRole.Prospector => Tile.Miner, _ => Tile.Corvette
+        HullRole.Scout => Tile.Scout, HullRole.Miner or HullRole.Colony or HullRole.Freighter or HullRole.Prospector or HullRole.Tanker => Tile.Miner, _ => Tile.Corvette
     };
 
     private void Art( Tile tile, float x, float y, float width, float height, bool lit = true, bool crop = false ) =>
