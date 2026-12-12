@@ -34,6 +34,8 @@ internal static class FleetQualification {
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );
+        VerifyTankerCargo( );
+        VerifyTransitObjectives( );
         VerifySkirmish( );
         VerifySelection( );
         VerifySurveyOrders( );
@@ -499,6 +501,40 @@ internal static class FleetQualification {
             try { action( ); } catch ( InvalidDataException ) { return true; }
             return false;
         }
+    }
+
+    private static void VerifyTransitObjectives( ) {
+        var fuel = FleetBattler.Orbits.TransitObjective.Fuel;
+        var time = FleetBattler.Orbits.TransitObjective.Time;
+        var balanced = FleetBattler.Orbits.TransitObjective.Balanced;
+        Require( FleetBattler.Orbits.Pilot.ScoreCourse( fuel, 2, 100, 100, 10 ) <
+            FleetBattler.Orbits.Pilot.ScoreCourse( fuel, 4, 50, 100, 10 ), "fuel objective prefers lower delta-v" );
+        Require( FleetBattler.Orbits.Pilot.ScoreCourse( time, 4, 50, 100, 10 ) <
+            FleetBattler.Orbits.Pilot.ScoreCourse( time, 2, 100, 100, 10 ), "time objective prefers earlier arrival" );
+        Require( FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 11, 1, 100, 10 ) >
+            FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 4, 100, 100, 10 ), "feasible routes outrank infeasible routes" );
+    }
+
+    private static void VerifyTankerCargo( ) {
+        var flight = new FleetBattler.Orbits.FlightStore( 2 );
+        var tanker = FleetBattler.Orbits.Drive.Hulls["Tanker"];
+        var scout = FleetBattler.Orbits.Drive.Hulls["Scout"];
+        int donor = flight.Add( tanker, 1, new( 10000, 0, 0 ), new( 0, 5, 0 ) );
+        int recipient = flight.Add( scout, 1, new( 10000, 5, 0 ), new( 0, 5, 0 ) );
+        flight.Tons[recipient] = scout.DryTons;
+        double engineFuel = flight.Tons[donor] - flight.InertTons( donor );
+        double initialDeltaV = flight.DeltaVLeft( donor );
+        double total = flight.Tons[donor] + flight.Tons[recipient];
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, scout.FullTons ) == scout.PropellantTons,
+            "tanker fills recipient from cargo" );
+        Require( flight.CargoTons[donor] == tanker.CargoCapacity - scout.PropellantTons &&
+            flight.Tons[donor] - flight.InertTons( donor ) == engineFuel &&
+            flight.Tons[donor] + flight.Tons[recipient] == total &&
+            flight.DeltaVLeft( donor ) > initialDeltaV, "cargo transfer preserves engine fuel and total mass" );
+        var copy = new FleetBattler.Orbits.FlightStore( 1 );
+        copy.AddCopy( flight, donor );
+        Require( copy.CargoTons[0] == flight.CargoTons[donor] && copy.DeltaVLeft( 0 ) == flight.DeltaVLeft( donor ),
+            "trajectory trial copies preserve cargo mass" );
     }
 
     private static void VerifyPropellantSharing( ) {
