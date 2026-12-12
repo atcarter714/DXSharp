@@ -164,7 +164,7 @@ internal sealed partial class FleetSimulation {
             };
         }
         if ( previous.Body == host + 1 && !previous.Waypoint && previous.Radius == orbitRadius &&
-             previous.Enemy == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
+             previous.Enemy == 0 && previous.FuelTarget == 0 && previous.Service == ServiceOrder.None && previous.Construction == 0 && (!unit.IsShip || previous.Detached || ShipCount( unit.Squad ) == 1) ) {
             previous.Survey = survey;
             previous.Detached = unit.IsShip;
             return previous;
@@ -554,6 +554,7 @@ internal sealed partial class FleetSimulation {
                 : SolDeparture( ship ) is not null ? NavigationPhase.Window : NavigationPhase.Coast,
             PilotPhase.Closing when SolDeparture( ship ) is not null => NavigationPhase.Window,
             PilotPhase.Cruising or PilotPhase.Closing => burning ? NavigationPhase.Correction : NavigationPhase.Coast,
+            PilotPhase.Capturing or PilotPhase.Trimming when _flight.Body[ship] != (_pilots.Goal[ship].Ship >= 0 ? _flight.Body[_pilots.Goal[ship].Ship] : _pilots.Goal[ship].Body) => burning ? NavigationPhase.Correction : NavigationPhase.Planning,
             PilotPhase.Capturing or PilotPhase.Trimming => burning && SolBurnAlignment( ship ) < -.25
                 ? NavigationPhase.Brake : NavigationPhase.Settling,
             _ => NavigationPhase.Parked
