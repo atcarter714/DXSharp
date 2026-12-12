@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -63,7 +63,7 @@ internal sealed partial class FleetHud {
         if ( sceneDepth is not null ) commands.ClearDepthStencil( sceneDepth );
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
-        var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale );
+        var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale, panels );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
         var site = fleet.Contested ? "CONTESTED" : fleet.Capturing == 0 ? "CYAN CAPTURING"
@@ -99,9 +99,20 @@ internal sealed partial class FleetHud {
         int offset = Math.Clamp( panels.FleetScroll, 0, layout.ScrollLimit( fleet ) );
         int skip = offset;
         int row = 0;
-        for ( int squad = 0; squad < fleet.SquadCount && row < layout.MaxRows; ++squad ) {
-            if ( !fleet.IsPlayerSquad( squad ) || fleet.Frontier && !fleet.IsFleetLeader( squad ) ) continue;
+        foreach ( var entry in OutlinerRows( fleet, panels ) ) {
             if ( skip-- > 0 ) continue;
+            if ( row >= layout.MaxRows ) break;
+            int squad = entry.Squad;
+            if ( entry.Ship >= 0 ) {
+                int ship = entry.Ship;
+                float childTop = 106 + row++ * 24;
+                bool chosen = ship < frame.SelectedShips.Length && frame.SelectedShips[ship];
+                _canvas.Rect( 32, childTop, 123, 21, chosen ? Active : Well );
+                if ( chosen ) _canvas.Rect( 32, childTop, 2, 21, SpaceDraw.Cyan );
+                Art( HullArt( fleet.Role( squad ) ), 36, childTop, 24, 21 );
+                _canvas.FitText( fleet.ShipName( ship ) ?? FleetSimulation.RoleName( fleet.Role( squad ) ), 64, childTop + 7, 88, 1, chosen ? White : Label );
+                continue;
+            }
             int alive = fleet.Frontier ? fleet.FleetStrength( squad ) : fleet.ShipCount( squad );
             var role = fleet.Role( squad );
             string shortRole = role is HullRole.Miner ? "MINER" : role is HullRole.Colony ? "COLONY" : FleetSimulation.RoleName( role );
@@ -120,7 +131,10 @@ internal sealed partial class FleetHud {
             if ( fleet.Frontier ) {
                 _canvas.Rect( 23, rowTop, 132, 21, active ? Active : Well );
                 Art( HullArt( fleet.Role( squad ) ), 23, rowTop, 30, 21 );
-                _canvas.Text( text[..Math.Min( length, (int)(101 / _canvas.TextWidth( 1, 1 )) )], 58, rowTop + 7, 1, active ? White : Label );
+                if ( active ) _canvas.Rect( 23, rowTop, 2, 21, SpaceDraw.Cyan );
+                _canvas.FitText( text[..length], 58, rowTop + 3, 77, .95f, active ? White : Label );
+                _canvas.FitText( $"{alive} HULLS", 58, rowTop + 13, 77, .85f, Label );
+                if ( alive > 1 ) Button( 137, rowTop, 18, panels.ExpandedFleets.Contains( fleet.FleetId( squad ) ) ? "-" : "+", true );
             } else Button( 23, rowTop, 139, text[..length], alive != 0, active );
         }
 
@@ -513,7 +527,7 @@ internal sealed partial class FleetHud {
         panels ??= Closed;
         if ( width < 350 || height < 240 ) return default;
         float scale = HudCanvas.ScaleFor( width, height );
-        var layout = new Layout( width / scale, height / scale );
+        var layout = new Layout( width / scale, height / scale, panels );
         var p = pixel / scale;
         if ( briefing is not null ) return HitBriefing( layout, p );
         if ( fleet.ChartOnly ) return HitChart( layout, p, planet );
@@ -581,8 +595,12 @@ internal sealed partial class FleetHud {
             int wanted = (int)(rowY / 24);
             if ( wanted < layout.MaxRows && rowY % 24 < 21 ) {
                 wanted += Math.Clamp( panels.FleetScroll, 0, limit );
-                for ( int squad = 0; squad < fleet.SquadCount; ++squad )
-                    if ( fleet.IsPlayerSquad( squad ) && (!fleet.Frontier || fleet.IsFleetLeader( squad )) && wanted-- == 0 ) return new( HudAction.Squad, squad );
+                foreach ( var entry in OutlinerRows( fleet, panels ) ) {
+                    if ( wanted-- != 0 ) continue;
+                    if ( entry.Ship >= 0 ) return new( HudAction.SelectShip, entry.Ship );
+                    if ( fleet.Frontier && p.X >= 137 && fleet.FleetStrength( entry.Squad ) > 1 ) return new( HudAction.ExpandFleet, entry.Squad );
+                    return new( HudAction.Squad, entry.Squad );
+                }
             }
         }
         if ( layout.YardVisible && !fleet.Frontier && Contains( p, layout.Right + 9, layout.Bottom - 31, 153, 21 ) )
@@ -597,7 +615,23 @@ internal sealed partial class FleetHud {
     private static bool Contains( Vector2 p, float x, float y, float width, float height ) =>
         p.X >= x && p.X < x + width && p.Y >= y && p.Y < y + height;
 
-    private readonly partial record struct Layout( float Width, float Height ) {
+    // Shared enumeration for rendering, hit-testing and scrolling.
+    private static IEnumerable<(int Squad, int Ship)> OutlinerRows( FleetSimulation fleet, HudPanels? panels ) {
+        for ( int squad = 0; squad < fleet.SquadCount; ++squad ) {
+            if ( !fleet.IsPlayerSquad( squad ) || fleet.Frontier && !fleet.IsFleetLeader( squad ) ) continue;
+            yield return (squad, -1);
+            if ( !fleet.Frontier || fleet.FleetStrength( squad ) <= 1 || panels is null ||
+                 !panels.ExpandedFleets.Contains( fleet.FleetId( squad ) ) ) continue;
+            int id = fleet.FleetId( squad );
+            for ( int ship = 0; ship < fleet.Count; ++ship ) {
+                if ( !fleet.Alive( ship ) || fleet.SideOf( ship ) != 0 ) continue;
+                int member = fleet.SquadronOf( ship );
+                if ( fleet.FleetId( member ) == id ) yield return (member, ship);
+            }
+        }
+    }
+
+    private readonly partial record struct Layout( float Width, float Height, HudPanels? Panels = null ) {
         internal float Right => Width - 185;
         internal float ClockX => (Width - 184) * 0.5f;
         internal float Bottom => Height - 64;
@@ -607,8 +641,7 @@ internal sealed partial class FleetHud {
 
         internal int OutlinerCount( FleetSimulation fleet ) {
             int count = 0;
-            for ( int i = 0; i < fleet.SquadCount; ++i )
-                if ( fleet.IsPlayerSquad( i ) && (!fleet.Frontier || fleet.IsFleetLeader( i )) ) ++count;
+            foreach ( var entry in OutlinerRows( fleet, Panels ) ) ++count;
             return count;
         }
         internal float OutlinerHeight( FleetSimulation fleet ) => 46 + 24 * Math.Min( OutlinerCount( fleet ), MaxRows );
@@ -647,7 +680,7 @@ internal sealed partial class FleetHud {
             box.X + box.Z >= x && box.X < x + width && box.Y + box.W >= y && box.Y < y + height;
     }
 
-    internal static bool ScrollOutliner( Vector2 pixel, int width, int height, FleetSimulation fleet, int delta, ref int offset ) {
+    internal static bool ScrollOutliner( Vector2 pixel, int width, int height, FleetSimulation fleet, int delta, ref int offset, HudPanels? panels = null ) {
         if ( width < 350 || height < 240 ) return false;
         float scale = HudCanvas.ScaleFor( width, height );
         var layout = new Layout( width / scale, height / scale );
