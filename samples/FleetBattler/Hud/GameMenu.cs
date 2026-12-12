@@ -16,9 +16,10 @@ internal sealed partial class FleetHud {
         return (w * 0.075f, Math.Max( 12, (h - 350) / 2 ), Math.Min( 310, w * 0.54f ));
     }
 
-    internal static bool MenuRightHalf( int width, int height, int pixelX ) {
+    internal static int MenuVolumeStep( int width, int height, int pixelX ) {
         var (x, _, w) = MenuLayout( width, height );
-        return pixelX / HudCanvas.ScaleFor( width, height ) >= x + w / 2;
+        float local = pixelX / HudCanvas.ScaleFor( width, height ) - x;
+        return local < 36 ? -5 : local >= w - 36 ? 5 : 0;
     }
 
     internal static int MenuHit( int width, int height, Vector2 pixel, int count ) {
@@ -44,7 +45,13 @@ internal sealed partial class FleetHud {
             float top = y + 64 + 35 * i;
             _canvas.Rect( x, top, w, 30, i == focus ? Active : Well );
             if ( i == focus ) _canvas.Rect( x, top, 3, 30, SpaceDraw.Cyan, 3 );
-            _canvas.FitText( actions[i], x + 12, top + 10, w - 23, 1.3f, i == focus ? White : Label );
+            if ( actions[i].StartsWith( "MUSIC ", StringComparison.Ordinal ) ) {
+                _canvas.Rect( x + 4, top + 4, 28, 22, Well );
+                _canvas.Rect( x + w - 32, top + 4, 28, 22, Well );
+                _canvas.Text( "-", x + 14, top + 10, 1.3f, White );
+                _canvas.Text( "+", x + w - 22, top + 10, 1.3f, White );
+                _canvas.FitText( actions[i], x + 42, top + 10, w - 84, 1.3f, i == focus ? White : Label );
+            } else _canvas.FitText( actions[i], x + 12, top + 10, w - 23, 1.3f, i == focus ? White : Label );
         }
         if ( screen == GameScreen.MainMenu ) _canvas.WrapText( quote, x, y + 351, width / _canvas.Scale - 2*x, 45, 1, Label );
         Submit( commands, pipeline, upload, width, height, artwork );
