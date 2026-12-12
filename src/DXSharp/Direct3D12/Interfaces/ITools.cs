@@ -13,8 +13,8 @@ namespace DXSharp.Direct3D12 ;
 public interface ITools: IInstantiable, IComIID,
 						 IDisposable, IAsyncDisposable {
 	// ---------------------------------------------------------------------------------
-	public new static Type ComType => typeof(ID3D12Tools) ;
-	public new static Guid IID => (ComType.GUID) ;
+	public static Type ComType => typeof(ID3D12Tools) ;
+	public static Guid IID => (ComType.GUID) ;
 	static ref readonly Guid IComIID.Guid {
 		[MethodImpl( MethodImplOptions.AggressiveInlining )] get {
 			ReadOnlySpan< byte > data = typeof(ID3D12Tools).GUID
@@ -49,7 +49,7 @@ internal class Tools: DisposableObject,
 	// ------------------------------------------------------------------------------------------
 	ComPtr< ID3D12Tools >? _comPtr ;
 	public virtual ID3D12Tools? ComObject => ComPointer?.Interface ;
-	public new ComPtr< ID3D12Tools >? ComPointer => 
+	public ComPtr< ID3D12Tools >? ComPointer => 
 		_comPtr ??= ComResources?.GetPointer<ID3D12Tools>( ) ;
 	// ------------------------------------------------------------------------------------------
 	
