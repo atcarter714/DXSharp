@@ -33,6 +33,7 @@
     <Compile Include="../../samples/FleetBattler/GravityAssist.cs" Link="GravityAssist.cs" />
     <Compile Include="../../samples/FleetBattler/OrbitalNavigation.cs" Link="OrbitalNavigation.cs" />
     <Compile Include="../../samples/FleetBattler/SolarFlight.cs" Link="SolarFlight.cs" />
+    <Compile Include="../../samples/FleetBattler/FuelRendezvous.cs" Link="FuelRendezvous.cs" />
     <Compile Include="../../samples/FleetBattler/FleetGroups.cs" Link="FleetGroups.cs" />
     <Compile Include="../../samples/FleetBattler/Factions.cs" Link="Factions.cs" />
     <Compile Include="../../samples/FleetBattler/SiteConstruction.cs" Link="SiteConstruction.cs" />
