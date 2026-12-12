@@ -180,6 +180,9 @@ internal sealed partial class FleetSimulation {
     // What a ship's pilot is told to do under an order.
     private PilotGoal SolGoal( in Order order, int ship, int slot ) {
         int contact = order.Enemy - 1;
+        if ( order.FuelTarget > 0 && Alive( order.FuelTarget - 1 ) &&
+             ShipGeneration( order.FuelTarget - 1 ) == order.FuelGeneration )
+            return PilotGoal.Meet( order.FuelTarget - 1, 5 );
         if ( Alive( contact ) ) return PilotGoal.Meet( contact, StandOff( ship ) );
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
