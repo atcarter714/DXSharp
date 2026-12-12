@@ -326,6 +326,17 @@ internal sealed class InputRouter {
         }
         if ( e.Button != MouseButtons.Right ) return;
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
+        if ( _player.Fleet.Solar && (Control.ModifierKeys & Keys.Shift) != 0 && _player.Selection.Count > 0 ) {
+            int recipient = CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
+            if ( recipient >= 0 ) {
+                int sent = 0;
+                for ( int ship = 0; ship < _player.Fleet.Count; ++ship )
+                    if ( _player.Selection.Ships[ship] && _player.Fleet.OrderFuelRendezvous( ship, recipient ) ) ++sent;
+                _player.Notify( sent > 0 ? $"FUEL RENDEZVOUS / {sent} SHIP(S) DISPATCHED" : "NO ELIGIBLE FUEL DONORS OR TARGET FULL" );
+                if ( sent > 0 ) _audio.Cue( SoundCue.Order );
+                return;
+            }
+        }
         int enemy = _player.Selection.Count == 0 ? -1 : CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, _view.Origin, dimensions, -2, _view.Interpolation );
         if ( enemy >= 0 ) {
             if ( _player.Fleet.Frontier && !_player.HasArmedSelection( ) ) { _player.Notify( "SELECT A WARSHIP TO ATTACK" ); return; }

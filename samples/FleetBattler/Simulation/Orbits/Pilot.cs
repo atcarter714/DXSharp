@@ -46,6 +46,7 @@ internal sealed class PilotStore {
     // orbit (0 until asked for, NaN when no leg can be foreseen). Cleared with new orders and once a leg is planned.
     internal readonly double[] Foreseen;
     internal int InterceptSearches { get; set; }
+    internal int SearchCursor { get; set; }
 
     internal PilotStore( int capacity ) {
         Goal = new PilotGoal[capacity];
@@ -114,7 +115,13 @@ internal static class Pilot {
         // Fresh moving-target searches are expensive even with the shared Lambert solve. Let at most one
         // ship start one per tick; pilots with existing burns and coasts continue normally.
         pilots.InterceptSearches = 1;
-        for ( int i = 0; i < flight.Count; ++i ) Update( system, flight, pilots, i, now );
+        int count = flight.Count;
+        if ( count > 0 ) {
+            int start = pilots.SearchCursor % count;
+            for ( int offset = 0; offset < count; ++offset )
+                Update( system, flight, pilots, (start + offset) % count, now );
+            pilots.SearchCursor = (start + 1) % count;
+        }
         pilots.InterceptSearches = 0;
     }
 

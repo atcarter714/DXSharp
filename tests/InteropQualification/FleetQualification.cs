@@ -33,6 +33,7 @@ internal static class FleetQualification {
 
         VerifyFormations( );
         VerifyIndividualOrders( );
+        VerifyPropellantSharing( );
         VerifySkirmish( );
         VerifySelection( );
         VerifySurveyOrders( );
@@ -498,6 +499,29 @@ internal static class FleetQualification {
             try { action( ); } catch ( InvalidDataException ) { return true; }
             return false;
         }
+    }
+
+    private static void VerifyPropellantSharing( ) {
+        var flight = new FleetBattler.Orbits.FlightStore( 2 );
+        var drive = new FleetBattler.Orbits.Drive( 10, 20, 1, 9 );
+        var position = new DXSharp.Mathematics.Vector3d( 10000, 0, 0 );
+        var velocity = new DXSharp.Mathematics.Vector3d( 0, 5, 0 );
+        int donor = flight.Add( drive, 1, position, velocity );
+        int recipient = flight.Add( drive, 1, position + new DXSharp.Mathematics.Vector3d( 0, 30, 0 ), velocity );
+        flight.Tons[recipient] = 10;
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, 30 ) == 0, "no fuel transfer at distance" );
+        flight.Position[recipient] = position + new DXSharp.Mathematics.Vector3d( 0, 5, 0 );
+        flight.Velocity[recipient] = velocity + new DXSharp.Mathematics.Vector3d( 0, .03, 0 );
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, 30 ) == 0, "no fuel transfer with unmatched velocity" );
+        flight.Velocity[recipient] = velocity;
+        flight.Body[recipient] = 2;
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, 30 ) == 0, "no transfer across reference frames" );
+        flight.Body[recipient] = 1;
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, 30 ) == 10 &&
+            flight.Tons[donor] == 20 && flight.Tons[recipient] == 20, "fuel transfer conserves mass and retains donor reserve" );
+        flight.Tons[recipient] = 29;
+        Require( FleetSimulation.SharePropellant( flight, donor, recipient, 30 ) == 1 &&
+            flight.Tons[recipient] == 30 && flight.Tons[donor] == 19, "fuel transfer respects recipient capacity" );
     }
 
     private static void VerifyClock( ) {

@@ -102,6 +102,7 @@ internal sealed class CommandSelection {
     }
 
     internal bool Issue( FleetSimulation fleet, WorldPoint destination, int orbit = -1, int hostile = -1, int flyby = -1 ) {
+        Prune( fleet );
         if ( Count == 0 || fleet.Lost ) return false;
         bool issued = false;
         Span<int> selectedPerSquad = stackalloc int[fleet.SquadCount];
@@ -115,6 +116,8 @@ internal sealed class CommandSelection {
         var centroid = sum.Mean( Count );
         for ( int squad = 0; squad < selectedPerSquad.Length; ++squad ) {
             if ( selectedPerSquad[squad] == 0 || selectedPerSquad[squad] != fleet.ShipCount( squad ) ) continue;
+            // Preserve squad-level order identity for complete selections. Sol's pilot
+            // already plans each member from its individual physical flight row.
             Order( new( squad ), fleet.Center( squad ) );
             selectedPerSquad[squad] = 0;
         }
@@ -131,6 +134,7 @@ internal sealed class CommandSelection {
             else if ( flyby >= 0 ) issued |= fleet.FlyPast( selection, flyby );
             else if ( orbit >= 0 ) issued |= fleet.Orbit( selection, orbit );
             else {
+                if ( fleet.Solar ) { issued |= fleet.Move( selection, destination ); return; }
                 var offset = center - centroid;
                 float length = offset.Length( );
                 if ( length > 16 ) offset *= 16 / length;

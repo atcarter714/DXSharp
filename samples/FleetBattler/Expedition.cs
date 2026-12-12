@@ -18,7 +18,7 @@ internal sealed partial class FleetSimulation {
         if ( !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) return false;
         var order = EffectiveOrder( new( SquadronOf( ship ), ship ) );
         return order.Body == Homeworld + 1 && order.Transfer.End == 0 && order.Service == ServiceOrder.None &&
-            order.Construction == 0 && !order.Settlement && !order.Survey;
+            order.Construction == 0 && order.FuelTarget == 0 && !order.Settlement && !order.Survey;
     }
 
     internal int SelectExpedition( CommandSelection selection ) {
