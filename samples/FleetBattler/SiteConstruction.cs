@@ -18,7 +18,7 @@ internal sealed partial class FleetSimulation {
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
         PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver,
-        PlanetFacility.Hydroponics
+        PlanetFacility.Hydroponics, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor
     ];
     internal SiteOrder LastStartedSite { get; private set; }
 
@@ -132,6 +132,7 @@ internal sealed partial class FleetSimulation {
         if ( plan.BuildRequirement is { } needed && !Researched( needed ) ) return $"REQUIRES {Tech( needed ).Name}";
         // The mass driver throws a working rig's ore up to orbit, so it needs that rig online beside it.
         if ( facility == PlanetFacility.MassDriver && SiteRemaining( body, PlanetFacility.Mine ) != 0 ) return "NEEDS AN ONLINE EXTRACTION RIG";
+        if ( facility == PlanetFacility.Greenhouse && Sunlight( body ) < Food.GreenhouseMinLight ) return "TOO LITTLE SUNLIGHT";
         if ( facility == PlanetFacility.Yard && !(Established && body == Homeworld) ) {
             if ( _population[body] < YardPopulation ) return "SHIPYARD NEEDS 6 POPULATION";
             if ( DepotAt( body ) != 0 ) return "SHIPYARD NEEDS AN ONLINE DEPOT";

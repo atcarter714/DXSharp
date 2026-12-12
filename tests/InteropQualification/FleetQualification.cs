@@ -66,6 +66,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyPiracy );
         AtDayWarp( VerifyFoodLoop );
         VerifyFoundingProvisions( );
+        AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1689,6 +1690,42 @@ internal static class FleetQualification {
         Until( () => fleet.FoodWeek( earth ).Overflow > 0, "Earth's export store overflows", 30 * week );
         Require( fleet.FoodStock( earth ) == fleet.FoodCapacity( earth ), "overflow leaves Earth's store exactly full" );
         Console.WriteLine( $"PASS: food loop on Lunar Larder ({grown} grown, {eaten} eaten, {spoiled} over capacity, {lost} lost, week {week} ticks)." );
+    }
+
+    // The three farms: orbital hydroponics and bioreactors draw energy and grow anywhere; surface greenhouses are free to
+    // run but grow in proportion to sunlight and cannot be built where it is too faint. Lunar Larder gains a seeded
+    // Europa colony for the outer-system case.
+    private static void VerifyFarms( ) {
+        var table = FleetSimulation.Food;
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" ), europa = SolarCatalog.Find( "europa" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies, new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Hydroponics] )] } );
+        Require( fleet.Sunlight( moon ) == 100 && fleet.Sunlight( mars ) is >= 40 and <= 46 && fleet.Sunlight( europa ) is > 0 and < 10,
+            $"sunlight falls with the square of distance and a moon takes its planet's (Mars {fleet.Sunlight( mars )}%, Europa {fleet.Sunlight( europa )}%)" );
+        int hydroponics = fleet.SiteOutput( europa, PlanetFacility.Hydroponics );
+        Require( fleet.SiteRemaining( europa, PlanetFacility.Hydroponics ) == 0 && hydroponics == FleetSimulation.Facility( PlanetFacility.Hydroponics ).Output &&
+            fleet.FoodProduction( europa ) == hydroponics && fleet.FarmOutput( europa, PlanetFacility.Hydroponics ) == hydroponics,
+            "orbital hydroponics grows its full output under grow lights in the outer system" );
+        Require( fleet.ConstructionBlock( europa, PlanetFacility.Greenhouse, null ) == "TOO LITTLE SUNLIGHT" &&
+            fleet.ConstructionBlock( moon, PlanetFacility.Greenhouse, null ) is null && fleet.ConstructionBlock( europa, PlanetFacility.Bioreactor, null ) is null,
+            "greenhouses need sunlight; bioreactors do not" );
+        int upkeep = fleet.EnergyUpkeep;
+        Require( fleet.BuildFacility( moon, PlanetFacility.Greenhouse ) && fleet.BuildFacility( europa, PlanetFacility.Bioreactor ),
+            "Luna's settlers raise greenhouses and Europa's raise bioreactors" );
+        AdvanceUntil( fleet, () => fleet.SiteRemaining( moon, PlanetFacility.Greenhouse ) == 0 && fleet.SiteRemaining( europa, PlanetFacility.Bioreactor ) == 0,
+            "both colony farms come online", Pacing.Ticks( 100 ) );
+        int greenhouse = fleet.SiteOutput( moon, PlanetFacility.Greenhouse ), bioreactor = fleet.SiteOutput( europa, PlanetFacility.Bioreactor );
+        Require( greenhouse == FleetSimulation.Facility( PlanetFacility.Greenhouse ).Output && fleet.FoodProduction( moon ) == greenhouse &&
+            bioreactor == FleetSimulation.Facility( PlanetFacility.Bioreactor ).Output && fleet.FoodProduction( europa ) == hydroponics + bioreactor,
+            "a fully lit greenhouse and a bioreactor add their output to their colonies' weekly food" );
+        Require( fleet.EnergyUpkeep == upkeep + table.Energy[(int)PlanetFacility.Bioreactor] && table.Energy[(int)PlanetFacility.Greenhouse] == 0,
+            $"a bioreactor draws its weekly energy and a greenhouse draws none ({upkeep} to {fleet.EnergyUpkeep})" );
+        int week = Pacing.Table.ProductionCycleTicks;
+        AdvanceUntil( fleet, () => fleet.Tick % week == 0, "a weekly settlement follows", week );
+        Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
+            "each settlement credits the farms' output" );
+        Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.
