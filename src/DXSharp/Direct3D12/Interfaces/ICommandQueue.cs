@@ -236,9 +236,9 @@ public interface ICommandQueue: IPageable, IInstantiable {
 		}
 	}
 	
-	public static IDXCOMObject Instantiate( ) => new CommandQueue( ) ;
-	public static IDXCOMObject Instantiate( IntPtr pComObj ) => new CommandQueue( pComObj ) ;
-	public static IDXCOMObject Instantiate< ICom >( ICom pComObj ) where ICom: IUnknown? => 
+	public new static IDXCOMObject Instantiate( ) => new CommandQueue( ) ;
+	public new static IDXCOMObject Instantiate( IntPtr pComObj ) => new CommandQueue( pComObj ) ;
+	public new static IDXCOMObject Instantiate< ICom >( ICom pComObj ) where ICom: IUnknown? => 
 		new CommandQueue( ( pComObj as ID3D12CommandQueue )! ) ;
 	
 	// ==================================================================================
