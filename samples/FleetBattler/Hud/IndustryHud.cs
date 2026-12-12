@@ -8,7 +8,7 @@ internal sealed partial class FleetHud {
     private static readonly Vector4 OreTint = new( 0.92f, 0.68f, 0.44f, 1 );
     private static readonly Vector4 EnergyTint = new( 0.99f, 0.84f, 0.36f, 1 );
     private static readonly Vector4 ScienceTint = new( 0.48f, 0.85f, 1, 1 );
-    private static readonly HudIcon[] BranchIcons = [HudIcon.Yard, HudIcon.Flyby, HudIcon.Signal, HudIcon.Ship, HudIcon.Build, HudIcon.Rally];
+    private static readonly HudIcon[] BranchIcons = [HudIcon.Yard, HudIcon.Flyby, HudIcon.Signal, HudIcon.Ship, HudIcon.Build, HudIcon.Rally, HudIcon.Signal];
     private static readonly ulong[] Icons = [
         0x020e3ae7ddf1c, 0x00820c7e30c30, 0x0d8e7793dce36, 0x1ff1e3eef8e08, 0x08b1f77c70e08,
         0x1fe0dd83760ff, 0x0f913a44e913e, 0x02041cfe20a22, 0x088a08fe70408, 0x18f5ff55ff5e3, 0x03c187f306180, 0x0437df1c7030c, 0x00020c3ffff00, 0x03870e7ff838e, 0x01993ffffc704,
@@ -138,11 +138,11 @@ internal sealed partial class FleetHud {
         }
     }
 
-    private static readonly string[] ResearchLabels = ["INDUSTRY", "PROPULSION", "SENSORS", "HULLS", "STRUCTURES", "DOCTRINE"];
+    private static readonly string[] ResearchLabels = ["INDUSTRY", "PROPULSION", "SENSORS", "HULLS", "STRUCTURES", "DOCTRINE", "COMPUTING"];
 
     private void ResearchPanel( float x, float y, FleetSimulation fleet, float speed, ResearchBranch branch ) {
         for ( int i = 0; i < ResearchLabels.Length; ++i )
-            IconButton( x + 10 + i % 3 * 110, y + 39 + i / 3 * 23, 106, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count );
+            IconButton( x + 10 + i % 4 * 82, y + 39 + i / 4 * 23, 79, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count );
         Span<char> line = stackalloc char[64];
         if ( fleet.ResearchRate == 0 ) _canvas.Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
         else {
