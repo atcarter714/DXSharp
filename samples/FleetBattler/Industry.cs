@@ -12,7 +12,7 @@ internal enum ResearchTopic { Industry, Weapons, Drive, Habitation, Astrometry, 
     PrecisionSensors, WideSearch, HeavyFrames, CapitalFrames, GunneryDoctrine, ShieldDoctrine, SurfaceEngineering, OrbitalEngineering,
     ColdTraps, Radiators, AttitudeJets, Occultation, ParallelSlips, ThermalStores, ConvoyWindows, ClosedEcology, ClimateEngineering, Count }
 internal readonly record struct HullPlan( string Name, HullRole Role, ResourceCost Cost, int Duration );
-internal enum HullBlueprint { Scout, Miner, Corvette, Colony, Frigate, MiningShip, Destroyer, Cruiser, Battleship, Carrier, Titan, Count }
+internal enum HullBlueprint { Scout, Miner, Corvette, Colony, Frigate, MiningShip, Destroyer, Cruiser, Battleship, Carrier, Titan, Tanker, Freighter, Count }
 internal readonly record struct ShipyardOrder( HullBlueprint Hull, ShipDesign Design, ResourceCost Cost, int Duration );
 internal readonly record struct YardLaunch( int Body, int Ship, HullBlueprint Hull );
 
@@ -266,7 +266,7 @@ internal sealed partial class FleetSimulation {
     internal ShipDesign Blueprint( HullBlueprint hull ) => hull switch {
         HullBlueprint.Corvette => Design,
         HullBlueprint.Frigate => FrigateDesign,
-        >= HullBlueprint.Destroyer and < HullBlueprint.Count => _heavyDesigns[(int)hull] ?? HeavyTemplate,
+         >= HullBlueprint.Destroyer and <= HullBlueprint.Titan => _heavyDesigns[(int)hull] ?? HeavyTemplate,
         _ => default
     };
 
@@ -292,6 +292,7 @@ internal sealed partial class FleetSimulation {
         HullBlueprint.Corvette => HullRole.Corvette, HullBlueprint.Frigate => HullRole.Frigate, HullBlueprint.MiningShip => HullRole.Prospector,
         HullBlueprint.Destroyer => HullRole.Destroyer, HullBlueprint.Cruiser => HullRole.Cruiser, HullBlueprint.Battleship => HullRole.Battleship,
         HullBlueprint.Carrier => HullRole.Carrier, HullBlueprint.Titan => HullRole.Titan,
+        HullBlueprint.Tanker => HullRole.Tanker, HullBlueprint.Freighter => HullRole.Freighter,
         _ => throw new ArgumentOutOfRangeException( nameof(blueprint) )
     };
 
