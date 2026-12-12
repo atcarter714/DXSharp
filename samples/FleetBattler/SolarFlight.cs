@@ -361,7 +361,9 @@ internal sealed partial class FleetSimulation {
     // shows its voyage; once a pilot closes on the contact in the same sphere, the fight is an intercept.
     private Transfer Progress( in Order order, int squad, int only ) {
         int contact = order.Enemy - 1;
-        int goal = order.Enemy != 0 ? (Alive( contact ) ? _flight!.Body[contact] : -1) : order.Body - 1;
+        int fuelTarget = order.FuelTarget - 1;
+        bool delivery = order.FuelTarget > 0 && Alive( fuelTarget ) && ShipGeneration( fuelTarget ) == order.FuelGeneration;
+        int goal = delivery ? _flight!.Body[fuelTarget] : order.Enemy != 0 ? (Alive( contact ) ? _flight!.Body[contact] : -1) : order.Body - 1;
         if ( goal < 0 ) return default;
         var pilots = _pilots!;
         ref readonly var unit = ref _squads[squad];
@@ -371,7 +373,7 @@ internal sealed partial class FleetSimulation {
             if ( !Alive( ship ) || only < 0 && _ships.Orders[ship].Detached ) continue;
             var phase = pilots.Phase[ship];
             if ( phase is PilotPhase.Arrived or PilotPhase.Lost ||
-                order.Construction == 0 && phase == PilotPhase.Trimming && _flight!.Body[ship] == goal ) continue;
+                !delivery && order.Construction == 0 && phase == PilotPhase.Trimming && _flight!.Body[ship] == goal ) continue;
             if ( contact >= 0 && _flight!.Body[ship] == goal ) continue;
             moving = true;
             var leg = pilots.Leg[ship];
@@ -385,12 +387,12 @@ internal sealed partial class FleetSimulation {
             // will search for from the orbit the ship is in now, worked out once, and never less than a Hohmann
             // transfer's time from where the ship is, so the forecast is never a tick away while a voyage lies ahead.
             double foreseen = pilots.Foreseen[ship];
-            if ( contact < 0 && (foreseen == 0 || foreseen <= SolNow) ) {
+            if ( !delivery && contact < 0 && (foreseen == 0 || foreseen <= SolNow) ) {
                 foreseen = Pilot.Forecast( SolSystem, _flight!, pilots, ship, SolNow );
                 pilots.Foreseen[ship] = double.IsNaN( foreseen ) || foreseen <= SolNow ? double.NaN : foreseen;
             }
             double estimate = SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius );
-            arrival = Math.Max( arrival, contact >= 0 || double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
+            arrival = Math.Max( arrival, delivery || contact >= 0 || double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
         }
         if ( !moving ) return default;
         double seconds = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
