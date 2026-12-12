@@ -577,6 +577,8 @@ internal sealed partial class FleetHud {
             if ( fleet.Solar ) {
                 var scope = SensorArea( layout, panels.ShipDetails );
                 if ( scope.W >= 142 && Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
+                var camera = ObservationArea( layout, panels.ShipDetails );
+                if ( camera.W > 0 && Contains( p, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ) return new( HudAction.Panel );
             }
             if ( panels.ShipDetails ) {
                 var panel = SelectionDetailsArea( layout );
@@ -619,6 +621,17 @@ internal sealed partial class FleetHud {
         return new( HudAction.Panel );
     }
 
+    private static Vector4 ObservationArea( Layout layout, bool details ) {
+        var scope = SensorArea( layout, details );
+        float top = scope.Y + scope.W + 27;
+        return scope.W >= 142 && top + 91 < layout.Bottom - 6 ? new( layout.Right + 5, top, 161, 90.5625f ) : default;
+    }
+
+    internal static Vector4 ObservationBox( int width, int height, bool details ) {
+        float scale = HudCanvas.ScaleFor( width, height );
+        return ObservationArea( new Layout( width / scale, height / scale ), details ) * scale;
+    }
+
     private static Vector4 SensorArea( Layout layout, bool details ) {
         float bottom = layout.Bottom - 6;
         float top = details ? SelectionDetailsArea( layout ).Y + SelectionDetailsArea( layout ).W + 6 : 242;
@@ -629,6 +642,11 @@ internal sealed partial class FleetHud {
     private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship, bool details ) {
         var panel = SensorArea( layout, details );
         if ( panel.W < 142 ) return;
+        var camera = ObservationArea( layout, details );
+        if ( camera.W > 0 ) {
+            PanelAt( camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26, SpaceDraw.Cyan );
+            _canvas.Text( "LIVE / EXTERNAL CAMERA", camera.X, camera.Y - 15, 1, White );
+        }
         float x = panel.X, y = panel.Y;
         PanelAt( x, y, panel.Z, panel.W, SpaceDraw.Cyan );
         _canvas.Text( "LOCAL SENSOR SCOPE", x + 9, y + 8, 1.1f, White );
