@@ -319,7 +319,7 @@ internal sealed partial class FleetSimulation {
             target += RotateSlot( _ships.Offsets[selected.Ship], _squads[selected.Squad].Direction );
         return new( WorldPoint.DistanceSquared( Center( selected ), target ) > 1 ? FlightOrder.Move : FlightOrder.Idle, target, -1, -1 );
     }
-    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector;
+    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector or HullRole.Tanker;
 
     internal int ActiveFrigates {
         get {
