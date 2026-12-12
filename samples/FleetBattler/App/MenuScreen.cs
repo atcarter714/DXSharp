@@ -64,11 +64,11 @@ internal sealed class MenuScreen : IAppScreen {
         MenuAction.Sound => _audio.Muted ? "SOUND  OFF" : "SOUND  ON",
         MenuAction.Display => _display.Active ? "DISPLAY  FULLSCREEN" : "DISPLAY  WINDOWED",
         MenuAction.Exit => "EXIT GAME",
-        MenuAction.Music => $"[-]   MUSIC {_audio.MusicPercent}%   [+]",
+        MenuAction.Music => $"MUSIC {_audio.MusicPercent}%",
         _ => throw new ArgumentOutOfRangeException( nameof(action) )
     };
 
-    internal void Activate( Form window, MenuAction action, int volumeStep = 5 ) {
+    internal void Activate( Form window, MenuAction action, int volumeStep = 0 ) {
         switch ( action ) {
             case MenuAction.Music: _audio.AdjustMusic( volumeStep ); return;
             case MenuAction.Faction: _names.RenameFaction( window ); return;
