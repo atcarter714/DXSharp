@@ -683,7 +683,7 @@ internal sealed partial class FleetHud {
     internal static bool ScrollOutliner( Vector2 pixel, int width, int height, FleetSimulation fleet, int delta, ref int offset, HudPanels? panels = null ) {
         if ( width < 350 || height < 240 ) return false;
         float scale = HudCanvas.ScaleFor( width, height );
-        var layout = new Layout( width / scale, height / scale );
+        var layout = new Layout( width / scale, height / scale, panels );
         if ( !Contains( pixel / scale, 14, 63, 157, layout.OutlinerHeight( fleet ) ) ) return false;
         offset = Math.Clamp( offset - delta, 0, layout.ScrollLimit( fleet ) );
         return true;
