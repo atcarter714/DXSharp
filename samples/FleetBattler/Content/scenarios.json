@@ -28,6 +28,8 @@
       "science": 0,
       "raids": true,
       "events": [
+        "orbital-benchmark",
+        "two-keys",
         "dead-letter",
         "cold-side",
         "receiver-cache",

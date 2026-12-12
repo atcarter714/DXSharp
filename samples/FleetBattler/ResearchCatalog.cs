@@ -8,7 +8,7 @@ internal enum ContentArt : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Recei
 internal sealed record Technology( string Name, string Benefit, string Description, ContentArt Artwork,
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
-    int ExhaustPercent = 100 );
+    int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -25,6 +25,7 @@ internal sealed class ResearchCatalog {
     internal ResearchTopic Resolve( string id ) => _ids.TryGetValue( id, out var topic ) ? topic
         : throw new InvalidDataException( $"Unknown research project '{id}'." );
 
+    internal bool TryResolve( string id, out ResearchTopic topic ) => _ids.TryGetValue( id, out topic );
     internal static ResearchCatalog Current => Default.Value;
     internal Technology this[ResearchTopic topic] => _projects[(int)topic];
     internal ReadOnlySpan<ResearchTopic> Topics( ResearchBranch branch ) {
@@ -73,6 +74,8 @@ internal sealed class ResearchCatalog {
             var prerequisites = item.GetProperty( "requires" ).EnumerateArray( ).Select( Resolve ).ToArray( );
             if ( prerequisites.Distinct( ).Count( ) != prerequisites.Length )
                 throw new InvalidDataException( $"Invalid prerequisites for {topic}." );
+            FactionId? partner = item.TryGetProperty( "computingPartner", out var partnerId ) ? CatalogJson.EnumId<FactionId>( partnerId ) : null;
+            if ( partner is FactionId.Count or FactionId.Sol ) throw new InvalidDataException( $"Invalid computing partner for {topic}." );
             projects[(int)topic] = new( Copy( item, "name", 36 ), Copy( item, "benefit", 64 ), Copy( item, "description", 640 ),
                 Named<ContentArt>( item, "artwork" ),
                 new( Number( item, "ore", 0, 400, 0 ), Number( item, "energy", 0, 400, 0 ), Number( item, "science", 0, 400, 0 ) ),
@@ -83,7 +86,9 @@ internal sealed class ResearchCatalog {
                 Number( item, "upkeepReduction", 0, 8, 0 ), Number( item, "extractionBonus", 0, 8, 0 ),
                 Number( item, "surveyBonus", 0, 30, 0 ),
                 item.TryGetProperty( "pulseEffect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
-                Number( item, "exhaustPercent", 100, 1000, 100 ) );
+                Number( item, "exhaustPercent", 100, 1000, 100 ),
+                Number( item, "researchThroughput", 0, 8, topic == ids.GetValueOrDefault( "ParallelComputing", ResearchTopic.Count ) ? 1 : 0 ),
+                partner );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

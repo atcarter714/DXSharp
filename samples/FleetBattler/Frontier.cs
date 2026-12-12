@@ -90,6 +90,7 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceFrontier( ) {
         if ( !Established ) return;
+        AdvanceCompetition();
         if ( Tick % IncomeInterval == 0 && ShipsLost > 0 && Ore < MineCost && !HasOperatingMine( ) )
             Ore = Math.Min( MineCost, Ore + 2 );
         AdvancePiracy( );
@@ -97,10 +98,16 @@ internal sealed partial class FleetSimulation {
         bool raidReady = !FrontierProgression || Tick >= FirstRaidTick && _surveyedProspects >= 3;
         if ( _raidsLaunched == 0 && _raidTick == 0 && raidReady && FirstMineBody( beyondHome: FrontierProgression ) != 0 ) {
             _raidTick = Tick + (FrontierProgression ? RaidDelay() : RaidPreparation);
-            SendDispatch( FrontierEvent.Distress );
+            if ( Array.IndexOf( _dispatches, FrontierEvent.Distress, 0, DispatchCount ) < 0 ) SendDispatch( FrontierEvent.Distress );
         }
-        if ( _raidsLaunched == 0 && _raidTick != 0 && Tick >= _raidTick ) LaunchRaid( PaidPatrol ? 1 : 2, FrontierEvent.Raid );
-        if ( _raidsLaunched == 1 && AmberCount == 0 && CorvettesLaunched > 0 ) LaunchRaid( 3, FrontierEvent.Counterattack );
+        if ( _raidsLaunched == 0 && _raidTick != 0 && Tick >= _raidTick ) {
+            if ( FirstMineBody( beyondHome: FrontierProgression ) != 0 ) LaunchRaid( PaidPatrol ? 1 : 2, FrontierEvent.Raid );
+            _raidTick = 0;
+        }
+        if ( _raidsLaunched == 1 && AmberCount == 0 && CorvettesLaunched > 0 ) {
+            if ( _raidTick == 0 ) _raidTick = Tick + (FrontierProgression ? RaidDelay() : 0);
+            if ( Tick >= _raidTick ) LaunchRaid( 3, FrontierEvent.Counterattack );
+        }
         if ( !_secured && _raidsLaunched == 2 && AmberCount == 0 ) {
             _secured = true;
             _nextPatrol = Tick + (FrontierProgression ? RaidDelay() : PatrolInterval);
@@ -165,8 +172,12 @@ internal sealed partial class FleetSimulation {
     }
 
     private void LaunchRaid( int count, FrontierEvent incident ) {
-        var target = incident != FrontierEvent.Counterattack || YardBody < 0 ? FirstMinePosition( ) : Shipyard;
-        var origin = target + new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 );
+        bool counterattack = incident == FrontierEvent.Counterattack;
+        var target = counterattack && YardBody >= 0 ? Shipyard :
+            FrontierProgression ? RaidApproach() : FirstMinePosition();
+        var (sin, cos) = MathF.SinCos( RaidFraction( (uint)incident ) * MathF.Tau );
+        var origin = target + (FrontierProgression ? new Vector2( cos, sin ) * 60 :
+            new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 ));
         var design = new ShipDesign( incident == FrontierEvent.Counterattack ? WeaponKind.Rail : WeaponKind.Pulse, false );
         int faction = (int)(incident == FrontierEvent.Counterattack ? FactionId.Rival : FactionId.Raiders);
         int squad = AddSquad( count, faction, origin.Clamp( NavigationRadius - 5 ), design: design );
@@ -174,6 +185,26 @@ internal sealed partial class FleetSimulation {
         else Move( squad, target );
         ++_raidsLaunched;
         if ( incident != FrontierEvent.Interdiction || _raidsLaunched == 3 ) SendDispatch( incident );
+    }
+
+    private WorldPoint RaidApproach() {
+        int body = 0;
+        float best = 0;
+        for ( int candidate = 1; candidate < _bodyStore.Poses.Length; ++candidate ) {
+            if ( !PirateRaidBody( candidate ) || ExtractionIncome( candidate, Tick ) is not (> 0 and var output) ) continue;
+            float score = output * (.65f + RaidFraction( (uint)candidate )) / (1 + PlatformGuard( candidate ));
+            if ( score <= best ) continue;
+            (body, best) = (candidate, score);
+        }
+        if ( body == 0 ) return FirstMinePosition();
+        var site = SiteRemaining( body, PlanetFacility.Mine ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
+        return SitePositionAt( body, site, Tick, _bodyStore.Poses[body].Center );
+    }
+
+    private float RaidFraction( uint salt ) {
+        uint bits = unchecked(_seed ^ (uint)Tick * 2654435761u ^ salt * 2246822519u);
+        bits = unchecked((bits ^ (bits >> 16)) * 2246822519u);
+        return (bits >> 8) * (1f / 16777216);
     }
 
     private void SendDispatch( FrontierEvent incident ) => _dispatches[DispatchCount++] = incident;

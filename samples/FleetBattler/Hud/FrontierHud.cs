@@ -12,7 +12,8 @@ internal sealed partial class FleetHud {
     private static readonly HudIcon[] TabIcons = [HudIcon.Colony, HudIcon.Science, HudIcon.Design, HudIcon.Orders, HudIcon.Log];
     private static (float X, float Y) CommandOrigin( Layout layout ) => ((layout.Width - OfficeWidth) / 2, 61);
     private static float CommandHeight( CommandTab tab, FleetSimulation fleet, ResearchBranch researchBranch ) => tab switch {
-        CommandTab.Economy => 226, CommandTab.Research => 116 + ResearchCatalog.Current.Topics( researchBranch ).Length * 54, CommandTab.Fleet => 0, CommandTab.Events => 239,
+        CommandTab.Economy => fleet.RivalProjects.IsEmpty ? 226 : 342,
+        CommandTab.Research => 116 + ResearchCatalog.Current.Topics( researchBranch ).Length * 54, CommandTab.Fleet => 0, CommandTab.Events => 239,
         CommandTab.Orders => 82 + Math.Max( 1, YardRows( fleet ) ) * 21, _ => 162
     };
 
@@ -40,7 +41,9 @@ internal sealed partial class FleetHud {
         switch ( tab ) {
             case CommandTab.Economy:
                 _canvas.Text( $"{fleet.SystemName} / LOCAL ECONOMY", x + 11, y + 42, 1.25f, White );
-                _canvas.Text( "STOCKPILE AND INCOME PER CYCLE", x + 11, y + 62, 1, Label );
+                if ( fleet.FrontierProgression )
+                    _canvas.Text( $"STOCKPILE / PRODUCTION EVERY {TimeLeft( Pacing.Table.ProductionCycleTicks, speed )}", x + 11, y + 62, 1, Label );
+                else _canvas.Text( "STOCKPILE AND INCOME PER CYCLE", x + 11, y + 62, 1, Label );
                 Wallet( fleet, x + 11, y + 81, income: true );
                 if ( fleet.PiracyCycles > 0 )
                     _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
@@ -52,9 +55,11 @@ internal sealed partial class FleetHud {
                     label.TryWrite( $"CAP / {cap.Ore} ORE / {cap.Energy} ENERGY / {cap.Science} SCI", out int capLength );
                     _canvas.Text( label[..capLength], x + 11, y + 152, 1, White );
                     if ( fleet.MerchantAgreement == MerchantDecision.Trade )
-                        _canvas.Text( "TRADE / 5 ENERGY FOR 12 ORE EVERY 5 CYCLES", x + 11, y + 170, 1, EnergyTint );
+                        _canvas.FitText( $"TRADE / 5 ENERGY FOR 12 ORE EVERY {TimeLeft( Pacing.Table.EconomyCycleTicks * 5, speed )}",
+                            x + 11, y + 170, OfficeWidth - 22, 1, EnergyTint );
                     if ( fleet.Established ) IconButton( x + 10, y + 193, 328, HudIcon.Yard, "OPEN EARTH CIVILIAN DOCK", true );
                 } else _canvas.Text( "NO SOL PRESENCE IN THIS SYSTEM", x + 11, y + 155, 1, Label );
+                if ( !fleet.RivalProjects.IsEmpty ) DrawRivalStandings( fleet, x + 11, y + 225, speed );
                 break;
             case CommandTab.Research:
                 ResearchPanel( x, y, fleet, speed, researchBranch );
@@ -106,6 +111,28 @@ internal sealed partial class FleetHud {
                 break;
         }
         _canvas.Overlay = 0;
+    }
+
+    private void DrawRivalStandings( FleetSimulation fleet, float x, float y, float speed ) {
+        _canvas.Text( "FRONTIER COMPETITION", x, y, 1.14f, White );
+        if ( fleet.PlayerFaction.ComputingPartner is { } partner )
+            _canvas.FitText( $"ALLIED WITH {Factions.Name( partner )}", x + 161, y + 1, 165, .95f, SpaceDraw.Cyan );
+        var projects = fleet.RivalProjects;
+        var standings = fleet.RivalStandings;
+        for ( int i = 0; i < standings.Length; ++i ) {
+            float top = y + 17 + 23 * i;
+            var project = projects[i];
+            var standing = standings[i];
+            string rival = project.Organization == FactionId.Consortium ? "HELIX" : "CERES";
+            _canvas.Rect( x, top, OfficeWidth - 22, 20, Well );
+            _canvas.FitText( $"{rival} / {project.Milestone}", x + 5, top + 7, 192, .91f, Label );
+            string status = standing.Winner switch {
+                null => $"RIVAL ETA {TimeLeft( Math.Max( 1, standing.Deadline - fleet.Tick ), speed ):c}",
+                FactionId.Sol => "SOL FIRST / GRANT PAID",
+                _ => standing.PlayerCompleted ? "RIVAL FIRST / SOL COMPLETE" : "RIVAL FIRST / SOL PENDING"
+            };
+            _canvas.FitText( status, x + 201, top + 7, 121, .9f, standing.Winner == FactionId.Sol ? SpaceDraw.Cyan : EnergyTint );
+        }
     }
 
     private static readonly string[] ModuleLabels = ["WEAPON", "ARMOR", "SHIELD", "COMPUTER", "REACTOR", "DRIVE"];

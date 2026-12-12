@@ -3,6 +3,23 @@ using System.Numerics;
 namespace FleetBattler;
 
 internal sealed partial class FleetHud {
+    private string ArrivalCaption( FleetArrival arrival, FleetSimulation fleet, float speed, bool destination = false ) {
+        string label = arrival.Status switch {
+            ArrivalStatus.Scheduled => $"ETA {TimeLeft( arrival.Ticks, speed ):c}",
+            ArrivalStatus.Estimated => $"EST ETA {TimeLeft( arrival.Ticks, speed ):c}",
+            ArrivalStatus.Planning => "ETA PENDING",
+            ArrivalStatus.Stranded => "STRANDED",
+            ArrivalStatus.Mixed => "MULTIPLE DESTINATIONS",
+            _ => "PARKED"
+        };
+        return destination && arrival.Body >= 0 ? $"{fleet.BodyName( arrival.Body )} / {label}" : label;
+    }
+
+    private void OutlinerStatus( FleetArrival arrival, FleetSimulation fleet, float speed, float x, float y, float width, string parked ) {
+        _canvas.FitText( arrival.Status == ArrivalStatus.Parked ? parked : ArrivalCaption( arrival, fleet, speed ),
+            x, y, width, .85f, arrival.Status == ArrivalStatus.Stranded ? EnergyTint : Label );
+    }
+
     private static Vector4 SelectionDetailsArea( Layout layout ) =>
         new( layout.Width - 311, 242, 297, MathF.Min( 246, layout.Bottom - 247 ) );
 
@@ -37,7 +54,9 @@ internal sealed partial class FleetHud {
         Progress( new( x + 151, y + 64 ), 132, maximum == 0 ? 0 : (float)hull / maximum, SpaceDraw.Cyan );
         if ( panel.W < 120 ) return;
         if ( !single ) {
-            DrawComposition( fleet, selected, x + 10, y + 82, panel.W - 90 );
+            _canvas.FitText( ArrivalCaption( fleet.ArrivalForSelection( selected ), fleet, speed, destination: true ),
+                x + 10, y + 83, 275, 1, SpaceDraw.Cyan );
+            DrawComposition( fleet, selected, x + 10, y + 101, panel.W - 109 );
             return;
         }
 

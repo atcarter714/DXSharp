@@ -6,6 +6,8 @@ internal readonly record struct ResourceCost( int Ore, int Energy, int Science =
 // One world's yield per economy cycle.
 internal readonly record struct BodyOutput( int Ore, int Energy, int Science ) {
     internal bool Any => Ore > 0 || Energy > 0 || Science > 0;
+    public static BodyOutput operator +( BodyOutput left, BodyOutput right ) =>
+        new( left.Ore + right.Ore, left.Energy + right.Energy, left.Science + right.Science );
 }
 
 internal enum ResearchTopic { Industry, Weapons, Drive, Habitation, Astrometry, Escorts, Fusion, FleetLogistics, HeavyIndustry,
@@ -60,10 +62,10 @@ internal sealed partial class FleetSimulation {
     // because at true scale a minute a tick would leave every ship most of a playing session from the Moon.
     internal int CalendarTick( int tick ) => Pacing.CalendarMinutes( tick, FrontierProgression || Solar );
     private int EconomyInterval => FrontierProgression ? Pacing.Table.EconomyCycleTicks : IncomeInterval;
-    private int ScienceInterval => FrontierProgression ? EconomyInterval * 2 : EconomyInterval;
+    private int ProductionInterval => FrontierProgression ? Pacing.Table.ProductionCycleTicks : IncomeInterval;
     internal bool Established => Frontier && Solar;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + (Researched( ResearchCatalog.Current.Resolve( "ParallelComputing" ) ) ? 1 : 0);
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput;
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / ResearchWork( Tech( topic ) ) : 0;
@@ -223,11 +225,11 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceIndustry( ) {
         if ( !Frontier ) return;
-        if ( (Tick + 1) % EconomyInterval == 0 ) {
+        if ( (Tick + 1) % ProductionInterval == 0 ) {
             Energy = Math.Clamp( Energy + EnergyIncome - EnergyUpkeep, 0, ResourceCapacity.Energy );
             GatherBeltOre( );
-            RestoreSites();
         }
+        if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceContracts( );
         if ( ActiveResearch is { } topic && (_researchWork -= ResearchRate) <= 0 ) {
             PlayerFaction.Unlock( topic );

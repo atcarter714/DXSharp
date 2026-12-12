@@ -803,6 +803,7 @@
       "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently.",
       "artwork": "Lab",
       "work": 1700,
+      "researchThroughput": 1,
       "science": 45,
       "energy": 20,
       "requires": [
@@ -856,6 +857,37 @@
         "FleetLogistics"
       ],
       "upkeepReduction": 2
+    },
+    {
+      "id": "OpenModelExchange",
+      "branch": "Computing",
+      "name": "Open Model Exchange",
+      "benefit": "+2 LAB THROUGHPUT / HELIX ALLIANCE",
+      "description": "Helix's public evaluation network lets small labs pool models, test data and accelerator time. Its charter bars selling exclusive access to joint work. Adopting this charter forecloses the Combine's closed Foundry Network.",
+      "artwork": "Lab",
+      "work": 3000,
+      "science": 90,
+      "energy": 25,
+      "requires": ["MachinePerception", "DistributedIntelligence"],
+      "exclusive": "OrbitalModelCharter",
+      "computingPartner": "Consortium",
+      "researchThroughput": 2
+    },
+    {
+      "id": "FoundryNetwork",
+      "branch": "Computing",
+      "name": "Foundry Network",
+      "benefit": "+3 EXTRACTION / -1 UPKEEP / COMBINE ALLIANCE",
+      "description": "Ceres runs proprietary models across its fabrication yards. Members share marked-up batch telemetry and reserve accelerator time for operators inside the Combine. The licensing terms rule out Helix's Open Model Exchange.",
+      "artwork": "Yard",
+      "work": 3000,
+      "science": 90,
+      "energy": 25,
+      "requires": ["AutonomousFabrication", "DistributedIntelligence"],
+      "exclusive": "OrbitalModelCharter",
+      "computingPartner": "Compact",
+      "extractionBonus": 3,
+      "upkeepReduction": 1
     }
   ]
 }

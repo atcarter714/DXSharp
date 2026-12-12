@@ -284,6 +284,13 @@ internal sealed class InputRouter {
                         if ( _player.Selection.Count > 0 ) _player.Panels.ShipDetails = !_player.Panels.ShipDetails;
                         break;
                     case HudAction.ScrollFleet: _player.Panels.FleetScroll = hit.Index; break;
+                    case HudAction.ToggleOutliner: _player.Panels.OutlinerCollapsed = !_player.Panels.OutlinerCollapsed; break;
+                    case HudAction.FilterOutliner:
+                        _player.Panels.OutlinerFilter = _player.Panels.OutlinerFilter switch {
+                            FleetFilter.All => FleetFilter.Civilian, FleetFilter.Civilian => FleetFilter.Naval, _ => FleetFilter.All
+                        };
+                        _player.Panels.FleetScroll = 0;
+                        break;
                     case HudAction.ResearchPage: _player.Panels.ResearchBranch = (ResearchBranch)hit.Index; break;
                     case HudAction.ResearchStart:
                         var project = (ResearchTopic)hit.Index;

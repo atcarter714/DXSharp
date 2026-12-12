@@ -1,5 +1,7 @@
 namespace FleetBattler;
 
+internal enum FleetFilter { All, Civilian, Naval }
+
 // Which HUD panels are open, which page each shows and how far the outliner is scrolled: the player's interface state.
 // Drawing (FleetHud.Record) and hit testing (FleetHud.Hit) both read it, so the two always agree on what is on screen.
 internal sealed class HudPanels {
@@ -7,6 +9,8 @@ internal sealed class HudPanels {
     internal CommandTab CommandTab = CommandTab.Hidden;
     internal int Dispatch, FleetScroll, YardInspector = -1, YardPage;
     internal readonly HashSet<int> ExpandedFleets = [];
+    internal bool OutlinerCollapsed;
+    internal FleetFilter OutlinerFilter;
     internal bool ShipDetails, BuildCatalog;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;

@@ -1,5 +1,8 @@
 namespace FleetBattler;
 
+internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed }
+internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
+
 internal sealed partial class FleetSimulation {
     private int _nextFleetId;
     internal int FleetId( int squad ) => _squads[squad].FleetId;
@@ -17,6 +20,52 @@ internal sealed partial class FleetSimulation {
         for ( int i = 0; i < SquadCount; ++i )
             if ( FleetId( i ) == id ) count += ShipCount( i );
         return count;
+    }
+
+    internal FleetArrival ArrivalForSelection( ReadOnlySpan<bool> selected ) => FleetArrivalFor( 0, selected );
+
+    internal FleetArrival ArrivalForFleet( int squad ) => FleetArrivalFor( FleetId( squad ), default );
+
+    internal FleetArrival ArrivalForShip( int ship ) {
+        var unit = new FleetSelection( SquadronOf( ship ), ship );
+        var phase = RoutePhase( unit );
+        int body = Plan( unit ).Body;
+        if ( phase == NavigationPhase.Parked ) return new( ArrivalStatus.Parked, body );
+        if ( phase == NavigationPhase.Stranded ) return new( ArrivalStatus.Stranded, body );
+        int scheduled = ScheduledArrivalTicks( unit );
+        if ( scheduled > 0 ) return new( ArrivalStatus.Scheduled, body, scheduled );
+        int forecast = RouteTicks( unit );
+        return body >= 0 && forecast > 1 && phase is not (NavigationPhase.Brake or NavigationPhase.Settling)
+            ? new( ArrivalStatus.Estimated, body, forecast ) : new( ArrivalStatus.Planning, body );
+    }
+
+    private FleetArrival FleetArrivalFor( int fleetId, ReadOnlySpan<bool> selected ) {
+        int body = -1, latest = 0;
+        int? parkedAt = null;
+        bool parksApart = false;
+        bool active = false, estimated = false, waiting = false, stranded = false;
+        int limit = selected.IsEmpty ? Count : Math.Min( Count, selected.Length );
+        for ( int ship = 0; ship < limit; ++ship ) {
+            if ( !Alive( ship ) || !(selected.IsEmpty ? fleetId != 0 && FleetId( SquadronOf( ship ) ) == fleetId : selected[ship]) ) continue;
+            var arrival = ArrivalForShip( ship );
+            if ( arrival.Status == ArrivalStatus.Parked ) {
+                parksApart |= parkedAt.HasValue && parkedAt.Value != arrival.Body;
+                parkedAt ??= arrival.Body;
+                continue;
+            }
+            if ( active && (arrival.Body != body || body < 0) ) return new( ArrivalStatus.Mixed );
+            active = true;
+            body = arrival.Body;
+            latest = Math.Max( latest, arrival.Ticks );
+            estimated |= arrival.Status == ArrivalStatus.Estimated;
+            waiting |= arrival.Status == ArrivalStatus.Planning;
+            stranded |= arrival.Status == ArrivalStatus.Stranded;
+        }
+        if ( !active ) return default;
+        if ( parksApart || parkedAt.HasValue && parkedAt.Value != body ) return new( ArrivalStatus.Mixed );
+        if ( stranded ) return new( ArrivalStatus.Stranded, body );
+        if ( waiting ) return new( ArrivalStatus.Planning, body );
+        return new( estimated ? ArrivalStatus.Estimated : ArrivalStatus.Scheduled, body, latest );
     }
 
     internal bool CanMergeFleets( ReadOnlySpan<bool> selected ) {

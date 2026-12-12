@@ -8,7 +8,7 @@ namespace FleetBattler;
 internal sealed record PacingTable(
     int CrossingTicks, int CrossingOverheadTicks, float PreFusion, (ResearchTopic Topic, float Factor)[] Transit,
     float InSystemTransfer, int SurveyTicks, float StructureScale, int[] StructureTicks, float HullScale,
-    float ResearchScale, int EconomyCycleTicks, int ColonyLandingTicks, int ColonyGrowthTicks,
+    float ResearchScale, int EconomyCycleTicks, int ProductionCycleTicks, int ColonyLandingTicks, int ColonyGrowthTicks,
     int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks, float MoonSpeedLimit ) {
 
     internal static PacingTable Parse( JsonElement root ) {
@@ -34,10 +34,12 @@ internal sealed record PacingTable(
         // These three factors were authored against base durations at 60 campaign ticks per day.
         const int catalogTicksPerDay = 60;
         float durationMultiplier = (float)Pacing.TicksPerDay / catalogTicksPerDay;
+        int economyCycle = Ticks( "economy-cycle" );
+        int productionCycle = rows.ContainsKey( "production-cycle" ) ? Ticks( "production-cycle" ) : economyCycle;
         return new( crossing, overhead, Scale( "pre-fusion", 10 ), transit.ToArray( ), Scale( "in-system-transfer", 100 ),
             Ticks( "survey" ), Scale( "structure-scale", 1000 ) * durationMultiplier, structures,
             Scale( "hull-scale", 1000 ) * durationMultiplier, Scale( "research-scale", 1000 ) * durationMultiplier,
-            Ticks( "economy-cycle" ), Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
+            economyCycle, productionCycle, Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
             Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ),
             Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ) );
     }

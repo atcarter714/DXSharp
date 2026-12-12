@@ -2,6 +2,28 @@
   "version": 1,
   "events": [
     {
+      "id": "orbital-benchmark",
+      "title": "The missing column",
+      "source": "Earth orbit / joint standards board",
+      "fragment": "orbital-benchmark",
+      "artwork": "Lab",
+      "requires": "Industry",
+      "accept": "Publish the common test set",
+      "science": 16,
+      "declineReward": { "label": "License the sealed test set", "ore": 20, "energy": 8 }
+    },
+    {
+      "id": "two-keys",
+      "title": "Two keys for one airlock",
+      "source": "Luna / accelerator exchange",
+      "fragment": "two-keys",
+      "artwork": "Yard",
+      "requires": "ParallelComputing",
+      "accept": "Test the open survey model",
+      "science": 22,
+      "declineReward": { "label": "Test the licensed simulator", "ore": 24, "energy": 12 }
+    },
+    {
       "id": "receiver-cache",
       "system": "Proxima",
       "title": "Stores under the antenna",

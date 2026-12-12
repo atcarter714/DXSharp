@@ -247,7 +247,7 @@ internal sealed partial class FleetSimulation {
     private void AdvancePlanets( ) {
         RefreshSurveys( );
         int extraction = 0;
-        bool production = (Tick + 1) % EconomyInterval == 0;
+        bool production = (Tick + 1) % ProductionInterval == 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
                 if ( _sites.Survey[body] == 0 ) ++StartedScans;
@@ -273,8 +273,8 @@ internal sealed partial class FleetSimulation {
                     MarkSite( body, facility, _sites[facility][body] );
                 }
             }
-            if ( production ) extraction += ExtractionIncome( body, Tick + 1 );
-            if ( (Tick + 1) % ScienceInterval != 0 ) continue;
+            if ( !production ) continue;
+            extraction += ExtractionIncome( body, Tick + 1 );
             if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
                 Science + SiteOutput( body, PlanetFacility.Lab ) );
             if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,

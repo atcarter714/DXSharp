@@ -6,6 +6,7 @@ namespace FleetBattler;
 // body rotation and galaxy-map picking, run before the window opens.
 internal static class CampaignQualification {
 internal static void Run( ) {
+    VerifyWeeklyProductionAndRivals();
     var assembly = new FleetSimulation( FleetSimulation.DefaultShips, 37, frontier: true, battle: false );
     assembly.StartScenario( ScenarioCatalog.Load( "assembly" ) );
     var damaged = new ExpeditionHull( HullRole.Corvette, default, 20, 0, 0, FleetStance.Passive, "SERVICE TEST" );
@@ -85,9 +86,93 @@ internal static void Run( ) {
     view.ScreenBodies[mars] = new Vector4( 480, 300, 2, .5f );
     if ( view.WaitingDestination( frontier, voyager ) != view.ScreenBodies[mars] )
         throw new InvalidOperationException( "A pending departure must still mark the current position of its destination." );
+    VerifyMapAndOutliner( frontier, selected );
     VerifyCloseCamera( frontier );
     Console.WriteLine( "PASS: Awaiting departure marks the destination without emitting a route." );
     Console.WriteLine( $"PASS: Two corvettes repaired, 128 systems charted, {favorable} favorable generated worlds, first contact spawned." );
+}
+
+private static void VerifyWeeklyProductionAndRivals() {
+    using var coarse = Pacing.Coarse( 60 );
+    var fleet = new FleetSimulation( 3, 37, frontier: true );
+    var scenario = ScenarioCatalog.Load( "frontier" ) with {
+        StartingSites = [PlanetFacility.Lab, PlanetFacility.Solar, PlanetFacility.Skimmer], Stores = new( 50, 50, 50 )
+    };
+    fleet.StartScenario( scenario );
+    if ( Pacing.Table.ProductionCycleTicks != Pacing.Ticks( 7 ) || fleet.RivalStandings[0].Winner != FactionId.Sol ||
+         fleet.Science != 62 || Pacing.Table.FirstRaidTicks < Pacing.Ticks( 730 ) )
+        throw new InvalidOperationException( "Sol should win the first lab milestone and receive one grant before the first production week." );
+    var start = new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science );
+    while ( fleet.Tick < Pacing.Ticks( 7 ) - 1 ) fleet.Step();
+    if ( start != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Campaign production changed before the week ended." );
+    fleet.Step();
+    var expected = start + new BodyOutput( fleet.OreIncome, fleet.EnergyIncome - fleet.EnergyUpkeep, fleet.ScienceIncome );
+    if ( expected != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Ore, energy and science did not settle at the same weekly boundary." );
+    var rival = fleet.RivalStandings[2];
+    while ( fleet.Tick < rival.Deadline ) fleet.Step();
+    if ( fleet.RivalStandings[2] is not { Winner: FactionId.Compact, PlayerCompleted: false } )
+        throw new InvalidOperationException( "The Combine must win its shipyard milestone if Sol does not commission a yard first." );
+    var open = ResearchCatalog.Current.Resolve( "OpenModelExchange" );
+    var closed = ResearchCatalog.Current.Resolve( "FoundryNetwork" );
+    int rate = fleet.ResearchRate;
+    fleet.PlayerFaction.Unlock( open );
+    if ( fleet.ResearchRate != rate + 2 || fleet.ResearchBlock( closed ) != $"SPECIALIZED IN {FleetSimulation.Tech( open ).Name}" ||
+         fleet.Relationship( FactionId.Sol, FactionId.Consortium ) != Disposition.Allied ||
+         fleet.Relationship( FactionId.Sol, FactionId.Compact ) != Disposition.Neutral )
+        throw new InvalidOperationException( "The computing charter must improve throughput, open one alliance, and lock out the competing charter." );
+    Console.WriteLine( "PASS: weekly production, first-completion grants, rival deadlines, and competing computing charters." );
+}
+
+private static void VerifyMapAndOutliner( FleetSimulation fleet, CommandSelection selected ) {
+    int earth = FleetSimulation.Homeworld, moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" );
+    var bodies = new Vector4[fleet.Bodies.Length];
+    bodies[earth] = new( 400, 320, 3, .5f );
+    bodies[moon] = new( 580, 320, 1, .5f );
+    var frame = new FlightHudFrame { Fleet = fleet, Width = 660, Height = 500, Bodies = bodies, WorldPerPixel = 50_000 };
+    var owners = new int[bodies.Length];
+    var pinned = new bool[bodies.Length];
+    var totals = new BodyOutput[bodies.Length];
+    var combined = new bool[bodies.Length];
+    var earthOutput = new BodyOutput( 0, 3, 6 );
+    var moonOutput = new BodyOutput( 3, 8, 0 );
+    totals[earth] = earthOutput;
+    totals[moon] = moonOutput;
+    FleetHud.ResolveMapBodies( frame, 1, owners, pinned );
+    FleetHud.CombineMapProduction( owners, totals, combined );
+    if ( owners[moon] != earth || totals[earth] != new BodyOutput( 3, 11, 6 ) || totals[moon].Any || !combined[earth] )
+        throw new InvalidOperationException( "Zoomed-out Earth production must include Luna exactly once." );
+    frame.WorldPerPixel = 1_000;
+    totals[earth] = earthOutput;
+    totals[moon] = moonOutput;
+    FleetHud.ResolveMapBodies( frame, 1, owners, pinned );
+    FleetHud.CombineMapProduction( owners, totals, combined );
+    if ( owners[moon] != moon || totals[earth] != earthOutput || totals[moon] != moonOutput || combined[earth] )
+        throw new InvalidOperationException( "Separate moon labels must keep their own output." );
+    int member = fleet.FirstShip( 1 );
+    selected.Click( fleet, member, squad: false, SelectionMode.Add );
+    if ( !selected.Issue( fleet, default, orbit: mars ) ) throw new InvalidOperationException( "Mars fleet order failed." );
+    fleet.Step();
+    var arrival = fleet.ArrivalForSelection( selected.Ships );
+    if ( arrival.Body != mars || arrival.Ticks <= 0 || arrival.Status is not (ArrivalStatus.Estimated or ArrivalStatus.Scheduled) )
+        throw new InvalidOperationException( "A multi-ship selection must show a common Mars arrival." );
+    if ( !fleet.Orbit( new( 1 ), moon ) || fleet.ArrivalForSelection( selected.Ships ).Status != ArrivalStatus.Mixed )
+        throw new InvalidOperationException( "Different destinations must not share a fleet ETA." );
+    var panels = new HudPanels();
+    if ( FleetHud.Hit( new( 149, 75 ), 660, 500, fleet, -1, panels ).Action != HudAction.ToggleOutliner ||
+         FleetHud.Hit( new( 137, 94 ), 660, 500, fleet, -1, panels ).Action != HudAction.FilterOutliner ||
+         FleetHud.Hit( new( 40, 116 ), 660, 500, fleet, -1, panels ).Action != HudAction.Squad )
+        throw new InvalidOperationException( "The outliner's controls and first fleet row must be selectable." );
+    panels.OutlinerFilter = FleetFilter.Naval;
+    if ( FleetHud.Hit( new( 40, 116 ), 660, 500, fleet, -1, panels ).Action == HudAction.Squad )
+        throw new InvalidOperationException( "The naval filter must hide civilian rows." );
+    panels.OutlinerCollapsed = true;
+    int scroll = 0;
+    if ( FleetHud.ScrollOutliner( new( 40, 116 ), 660, 500, fleet, 1, ref scroll, panels ) ||
+         FleetHud.Hit( new( 149, 75 ), 660, 500, fleet, -1, panels ).Action != HudAction.ToggleOutliner )
+        throw new InvalidOperationException( "The collapsed outliner must release the map and retain its reopen control." );
+    Console.WriteLine( "PASS: combined production, separate moon labels, fleet ETAs, and collapsible filtered outliner." );
 }
 
 private static void VerifyCloseCamera( FleetSimulation fleet ) {

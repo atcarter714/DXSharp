@@ -22,6 +22,8 @@ internal sealed class CampaignFaction {
     internal int Damage { get; private set; }
     internal int Range { get; private set; }
     internal int Scan { get; private set; }
+    internal int ComputingThroughput { get; private set; }
+    internal FactionId? ComputingPartner { get; private set; }
     internal EffectStyle? PulseEffect { get; private set; }
 
     internal bool Knows( ResearchTopic topic ) => _projects.Contains( topic );
@@ -56,6 +58,8 @@ internal sealed class CampaignFaction {
         PulseEffect = project.PulseEffect ?? PulseEffect;
         Range += project.Range;
         Scan = Math.Max( Scan, project.ScanRate );
+        ComputingThroughput += project.ResearchThroughput;
+        ComputingPartner = project.ComputingPartner ?? ComputingPartner;
     }
 }
 

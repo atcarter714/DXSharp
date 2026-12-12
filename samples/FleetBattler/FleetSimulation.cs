@@ -597,6 +597,11 @@ internal sealed partial class FleetSimulation {
             Append( EscortsUpgrade ? 1u : 0u ); Append( FusionUpgrade ? 1u : 0u );
             Append( (uint)PiracyCycles ); Append( (uint)PirateOreLost ); Append( (uint)PirateEnergyLost );
             Append( (uint)MerchantAgreement ); Append( (uint)MerchantShipments );
+            foreach ( var progress in RivalStandings ) {
+                Append( (uint)progress.Deadline );
+                Append( progress.Winner is { } winner ? (uint)winner + 1 : 0 );
+                Append( progress.PlayerCompleted ? 1u : 0u );
+            }
             Append( account ? (uint)Energy : 0 ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );

@@ -58,13 +58,52 @@ internal sealed partial class FleetHud {
         return default;
     }
 
+    internal static void ResolveMapBodies( in FlightHudFrame frame, float scale, Span<int> owner, Span<bool> pinned ) {
+        pinned.Clear( );
+        if ( !frame.Fleet.Solar ) {
+            for ( int i = 0; i < owner.Length; ++i ) owner[i] = i;
+            return;
+        }
+        var system = Orbits.Ephemeris.Sol;
+        float worldPerUiPixel = frame.WorldPerPixel * scale;
+        for ( int i = 0; i < owner.Length; ++i ) {
+            owner[i] = i;
+            if ( i == frame.TrackedBody || SolarCatalog.Get( i ).Parent is not (> 0 and var host) ) continue;
+            var orbit = system.Orbits[i];
+            double extent = orbit.Apoapse;
+            if ( i == frame.Planet || extent >= 42 * worldPerUiPixel ) {
+                pinned[i] = extent <= 100 * worldPerUiPixel &&
+                    OrbitLabelStationary( orbit.SemiMajorAxis, system.Period( i ), worldPerUiPixel, frame.Speed );
+                var delta = frame.Bodies[i] - frame.Bodies[host];
+                float threshold = 42 * scale;
+                if ( i == frame.Planet || pinned[i] || delta.X * delta.X + delta.Y * delta.Y >= threshold * threshold ) continue;
+            }
+            owner[i] = host;
+        }
+    }
+
+    internal static void CombineMapProduction( ReadOnlySpan<int> owner, Span<BodyOutput> totals, Span<bool> includesMoons ) {
+        includesMoons.Clear( );
+        for ( int body = 1; body < owner.Length; ++body ) {
+            var output = totals[body];
+            if ( !output.Any ) continue;
+            int bucket = body;
+            while ( owner[bucket] != bucket ) bucket = owner[bucket];
+            if ( bucket == body ) continue;
+            totals[bucket] += output;
+            totals[body] = default;
+            includesMoons[bucket] = true;
+        }
+    }
+
     // A world's yield per cycle as icons and numbers in a strip centred at x, from top y. Returns the strip's height, or
     // 0 when there was nothing to show or no room for it.
-    private float ProductionReadout( float x, float y, BodyOutput output, Layout layout, FleetSimulation fleet, int planet,
+    private float ProductionReadout( float x, float y, BodyOutput output, bool includesMoons, Layout layout, FleetSimulation fleet, int planet,
         bool selected, bool details, bool flightPlan ) {
         if ( !output.Any ) return 0;
         Span<char> digits = stackalloc char[8];
         float width = 4;
+        if ( includesMoons ) width += _canvas.TextWidth( 3, .85f ) + 5;
         if ( output.Ore > 0 ) width += Item( output.Ore, digits );
         if ( output.Energy > 0 ) width += Item( output.Energy, digits );
         if ( output.Science > 0 ) width += Item( output.Science, digits );
@@ -73,6 +112,10 @@ internal sealed partial class FleetHud {
              !_canvas.PlaceLabel( box ) ) return 0;
         _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
         float left = box.X + 4;
+        if ( includesMoons ) {
+            _canvas.Text( "SYS", left, y + 4, .85f, Label );
+            left += _canvas.TextWidth( 3, .85f ) + 5;
+        }
         if ( output.Ore > 0 ) left = Draw( left, HudIcon.Ore, output.Ore, OreTint, digits );
         if ( output.Energy > 0 ) left = Draw( left, HudIcon.Energy, output.Energy, EnergyTint, digits );
         if ( output.Science > 0 ) Draw( left, HudIcon.Science, output.Science, ScienceTint, digits );

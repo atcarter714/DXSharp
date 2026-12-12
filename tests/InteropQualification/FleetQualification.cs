@@ -1927,11 +1927,12 @@ internal static class FleetQualification {
         var sandbox = new FleetSimulation( 3, 37, frontier: true );
         var sol = new FleetSimulation( 3, 37, frontier: true );
         sol.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var yearLater = DateOnly.FromDateTime( FleetBattler.Orbits.CampaignCalendar.Current.Start ).AddDays( (int)SolarCatalog.EarthYearDays );
         Require( sol.FrontierProgression && !sandbox.FrontierProgression && sol.Planet( FleetSimulation.Homeworld ).Surveyed &&
             sol.Planet( 7 ).SurveyRequired == table.SurveyTicks && sandbox.Planet( 7 ).SurveyRequired == FleetSimulation.FrontierSurveyDuration &&
-            FleetHud.StarDate( sol.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == new DateOnly( 2076, 1, 1 ) &&
+            FleetHud.StarDate( sol.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == yearLater &&
             // Sol's planets move on the real calendar, so a sandbox in Sol keeps the campaign's date as well.
-            FleetHud.StarDate( sandbox.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == new DateOnly( 2076, 1, 1 ),
+            FleetHud.StarDate( sandbox.CalendarTick( Pacing.Ticks( SolarCatalog.EarthYearDays ) ) ) == yearLater,
             "the campaign keeps Earth surveyed when it switches calendars and Sol dates a sidereal year in 365 campaign days" );
         Require( sol.Hull( HullBlueprint.Corvette ).Duration == Pacing.Scale( sandbox.Hull( HullBlueprint.Corvette ).Duration, table.HullScale ) &&
             sol.ConstructionDuration( PlanetFacility.Mine ) == Pacing.Scale( FleetSimulation.Facility( PlanetFacility.Mine ).Duration, table.StructureScale ) &&
