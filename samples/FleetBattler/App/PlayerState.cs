@@ -63,6 +63,14 @@ internal sealed class PlayerState {
         PendingStories = scenario?.Events.ToList( ) ?? [];
         FactionName = home.PlayerFaction.Name;
         Alerts = new SystemAlerts( this, cues );
+        EnterScenario( );
+    }
+
+    // A scenario that starts beyond Sol opens its system and puts the player there.
+    private void EnterScenario( ) {
+        if ( Home.Scenario is not { SystemIndex: > 0 } scenario ) return;
+        Campaign.Open( scenario );
+        Enter( scenario.SystemIndex );
     }
 
     internal Briefing? CurrentBriefing( ) => Briefings.TryPeek( out var next ) ? next.Text : null;
@@ -86,6 +94,7 @@ internal sealed class PlayerState {
         RouteNotice = null;
         RosterPage = Panels.YardPage = 0;
         Enter( 0 );
+        EnterScenario( );
         Designer.Open( Fleet, HullBlueprint.Corvette );
     }
 

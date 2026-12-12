@@ -67,6 +67,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyFoodLoop );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
+        AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1728,6 +1729,66 @@ internal static class FleetQualification {
         Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
             "each settlement credits the farms' output" );
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
+    }
+
+    // Receiver Colony starts on Proxima's Receiver World, which is a colony like any other: it eats from its own store, has
+    // no Earth surplus behind it, and grows its food under a red dwarf's two thirds of Earth's light, so its one greenhouse
+    // feeds half the settlers. Left alone it starves; on rations with a second greenhouse ordered at once it holds.
+    private static void VerifyProximaColony( ) {
+        var table = FleetSimulation.Food;
+        var scenario = ScenarioCatalog.Load( "receiver-colony" );
+        const int receiver = FleetSimulation.Homeworld;
+        Require( scenario.SystemIndex == FleetSimulation.Proxima && scenario.Colonies is [{ Body: receiver, Population: 6, Food: 27 }],
+            "Receiver Colony names Proxima and seeds the Receiver World" );
+        var sol = new FleetSimulation( 3, 37, frontier: true );
+        sol.StartScenario( scenario );
+        var campaign = new FleetCampaign( sol, 37 );
+        var proxima = campaign.Open( scenario );
+        Require( ReferenceEquals( campaign.Open( scenario ), proxima ) && campaign.OccupiedSystem( FleetSimulation.Proxima ) == proxima &&
+            proxima.ExpeditionArrived && proxima.CanSeeContacts && sol.Colony( 3 ).Population == 0 && sol.Ore == proxima.Ore,
+            "the scenario opens Proxima as reached, settles it once, and leaves Sol's bodies alone while the stores are shared" );
+
+        int light = proxima.Sunlight( receiver ), full = FleetSimulation.Facility( PlanetFacility.Greenhouse ).Output;
+        int greenhouse = proxima.FarmOutput( receiver, PlanetFacility.Greenhouse );
+        Require( light is >= 64 and <= 70 && proxima.SiteRemaining( receiver, PlanetFacility.Greenhouse ) == 0 &&
+            greenhouse == full * light / 100 && greenhouse < full, $"the landed greenhouse grows {greenhouse} of its full {full} in {light}% of Earth's light" );
+        Require( proxima.FoodActive && proxima.FoodAccount( receiver ) && !proxima.HomeworldExports( receiver ) &&
+            proxima.Colony( receiver ).Population == 6 && proxima.FoodStock( receiver ) == 27 && proxima.FoodDemand( receiver ) == 6 * table.Consumption &&
+            proxima.FoodProduction( receiver ) == greenhouse && proxima.FoodCapacity( receiver ) == table.BaseStorage + table.Storage[(int)PlanetFacility.Depot] &&
+            proxima.GrowthLimit( receiver ) == "NEEDS RELIABLE FOOD",
+            "the Receiver World eats from its own store, with no export surplus behind it" );
+
+        // The control colony does nothing; the played one rations and orders a second greenhouse on its first day.
+        var controlSol = new FleetSimulation( 3, 37, frontier: true );
+        controlSol.StartScenario( scenario );
+        var control = new FleetCampaign( controlSol, 37 ).Open( scenario );
+        Require( proxima.SetRationing( receiver, true ) && proxima.FoodDemand( receiver ) < 6 &&
+            proxima.BuildFacility( receiver, PlanetFacility.Greenhouse ) is false && proxima.ConstructionBlock( receiver, PlanetFacility.Greenhouse, null ) == "SITE ALREADY ASSIGNED" &&
+            proxima.ConstructionBlock( receiver, PlanetFacility.Bioreactor, null ) is null && proxima.BuildFacility( receiver, PlanetFacility.Bioreactor ),
+            "the colony goes on rations and orders a bioreactor beside its greenhouse" );
+        int week = Pacing.Table.ProductionCycleTicks, weeks = 0, lowest = proxima.FoodStock( receiver );
+        while ( proxima.SiteRemaining( receiver, PlanetFacility.Bioreactor ) != 0 && weeks < 30 ) {
+            for ( int i = 0; i < week; ++i ) {
+                proxima.Step( );
+                control.Step( );
+            }
+            ++weeks;
+            lowest = Math.Min( lowest, proxima.FoodStock( receiver ) );
+        }
+        int bioreactor = proxima.FarmOutput( receiver, PlanetFacility.Bioreactor );
+        Require( proxima.SiteRemaining( receiver, PlanetFacility.Bioreactor ) == 0 && proxima.FoodProduction( receiver ) == greenhouse + bioreactor &&
+            proxima.FoodShortageWeeks( receiver ) == 0 && proxima.ColonistsDeparted == 0,
+            $"the rationed store lasts until the bioreactor comes online in week {weeks} ({lowest} food at its lowest)" );
+        Require( proxima.SetRationing( receiver, false ) && proxima.FoodProduction( receiver ) >= proxima.FoodDemand( receiver ), "the two farms feed the full colony" );
+        for ( int i = 0; i < 8 * week; ++i ) {
+            proxima.Step( );
+            control.Step( );
+        }
+        Require( control.ColonistsDeparted > 0 && control.Colony( receiver ).Population < 6,
+            $"left alone the Receiver World runs out and settlers leave ({control.Colony( receiver ).Population} remain)" );
+        Require( proxima.FoodShortageWeeks( receiver ) == 0 && proxima.ColonistsDeparted == 0 && proxima.Colony( receiver ).Population >= 6,
+            $"the farmed colony stays fed ({proxima.FoodStock( receiver )} food, {proxima.Colony( receiver ).Population} settlers)" );
+        Console.WriteLine( $"PASS: Proxima colony (seed 37, light {light}%, greenhouse {greenhouse} of {full}, bioreactor online in week {weeks} with {lowest} food at the lowest, then {proxima.Colony( receiver ).Population} settlers fed; the control colony fell to {control.Colony( receiver ).Population})." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

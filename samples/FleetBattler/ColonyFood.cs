@@ -1,6 +1,6 @@
 namespace FleetBattler;
 
-// Colony food on the campaign calendar: each colony other than a homeworld keeps a food store, eats from it once a week,
+// Colony food on the campaign calendar: each colony other than Earth keeps a food store, eats from it once a week,
 // grows only with housing and reliable food, and loses settlers after a run of hungry weeks. Freighters on a food route
 // carry food between stores; every unit they carry is taken from one store at loading and credited to exactly one place
 // later: the destination, the origin again, or the lost column if the freighter is destroyed.
@@ -13,13 +13,13 @@ internal sealed partial class FleetSimulation {
     // The food a colony ship lands with.
     internal static int FoundingProvisions => Food.FoundingProvisions;
 
-    // Earth feeds itself off the ledger; only the surplus its farms set aside for export is tracked.
+    // Earth feeds itself off the ledger; only the surplus its farms set aside for export is tracked. A homeworld that is
+    // not established (the Receiver World, settled by the expedition) is a colony like any other and eats from its store.
     internal bool HomeworldExports( int body ) => Established && body == Homeworld;
 
-    // Whether body keeps a food account: a colony (other than a homeworld), a former colony still holding food, or
-    // Earth's export store.
+    // Whether body keeps a food account: a colony, a former colony still holding food, or Earth's export store.
     internal bool FoodAccount( int body ) => body > 0 && body < _bodyStore.Poses.Length &&
-        (body == Homeworld ? Established : _population[body] > 0 || _food.Stock[body] > 0);
+        (HomeworldExports( body ) || _population[body] > 0 || _food.Stock[body] > 0);
 
     internal int FoodStock( int body ) => _food.Stock[body];
     internal FoodLedger FoodWeek( int body ) => _food.Last[body];
@@ -43,7 +43,7 @@ internal sealed partial class FleetSimulation {
     internal int FoodFreeSpace( int body ) => Math.Max( 0, FoodCapacity( body ) - _food.Stock[body] );
 
     // What body's colonists eat in a week, after rations.
-    internal int FoodDemand( int body ) => HomeworldExports( body ) || body == Homeworld ? 0 : Rationed( body, _population[body] * Food.Consumption );
+    internal int FoodDemand( int body ) => HomeworldExports( body ) ? 0 : Rationed( body, _population[body] * Food.Consumption );
     private int Rationed( int body, int demand ) => _food.Rationing[body] ? (demand * Food.RationPercent + 50) / 100 : demand;
 
     internal static bool IsFoodFacility( PlanetFacility facility ) =>
@@ -95,7 +95,7 @@ internal sealed partial class FleetSimulation {
 
     // Advance notice: a colony that is already short, or whose own farms would empty its stores within the warning
     // window while no route is feeding it.
-    internal bool FoodWarning( int body ) => FoodActive && body != Homeworld && _population[body] > 0 &&
+    internal bool FoodWarning( int body ) => FoodActive && !HomeworldExports( body ) && _population[body] > 0 &&
         (_food.Shortage[body] > 0 || FoodRunway( body ) <= Food.WarningWeeks && FoodRouteTo( body ) < 0);
 
     internal int Workers( int body ) => Math.Max( 0, _population[body] - _food.DependantsAt( body ) );
@@ -106,7 +106,7 @@ internal sealed partial class FleetSimulation {
 
     // Whether a colony's online rig or lab has its crew.
     internal bool Staffed( int body, PlanetFacility facility ) {
-        if ( !FoodActive || body == Homeworld || _population[body] == 0 || Food.Staff[(int)facility] == 0 ) return false;
+        if ( !FoodActive || HomeworldExports( body ) || _population[body] == 0 || Food.Staff[(int)facility] == 0 ) return false;
         int workers = Workers( body );
         foreach ( var site in StaffedFacilities ) {
             int need = Food.Staff[(int)site];
@@ -123,14 +123,14 @@ internal sealed partial class FleetSimulation {
         facility is PlanetFacility.Mine or PlanetFacility.Lab && _food.Shortage[body] == 0 && Staffed( body, facility ) ? Food.CrewBonus : 0;
 
     // A colony yard stops building while its colonists go hungry.
-    private bool YardHungry( int body ) => FoodActive && body != Homeworld && _population[body] > 0 && _food.Shortage[body] > 0;
+    private bool YardHungry( int body ) => FoodActive && !HomeworldExports( body ) && _population[body] > 0 && _food.Shortage[body] > 0;
 
     // What keeps a colony from growing, or null when it will grow on its next growth date.
     internal string? GrowthLimit( int body ) {
         if ( _population[body] == 0 ) return "NO COLONY";
         if ( _population[body] >= Colony( body ).Housing ) return "HOUSING FULL";
         if ( !ColonySupplied( body ) ) return "NEEDS POWER OR DEPOT";
-        if ( !FoodActive || body == Homeworld ) return null;
+        if ( !FoodActive || HomeworldExports( body ) ) return null;
         if ( _food.Shortage[body] > 0 ) return "FOOD SHORTAGE";
         if ( _food.Rationing[body] ) return "ON RATIONS";
         int next = (_population[body] + 1) * Food.Consumption;
@@ -139,7 +139,7 @@ internal sealed partial class FleetSimulation {
 
     // The recovery order: a colony on rations eats less and stops growing.
     internal bool SetRationing( int body, bool rationing ) {
-        if ( !FoodActive || body <= 0 || body >= _bodyStore.Poses.Length || body == Homeworld || _population[body] == 0 ) return false;
+        if ( !FoodActive || body <= 0 || body >= _bodyStore.Poses.Length || HomeworldExports( body ) || _population[body] == 0 ) return false;
         _food.Rationing[body] = rationing;
         return true;
     }
@@ -154,7 +154,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private void AddDependant( int body ) {
-        if ( FoodActive && body != Homeworld ) ++_food.Cohorts( body )[0];
+        if ( FoodActive && !HomeworldExports( body ) ) ++_food.Cohorts( body )[0];
     }
 
     // The weekly settlement, on the production cycle.
@@ -180,7 +180,7 @@ internal sealed partial class FleetSimulation {
         _food.Last[body] = week;
         bool shortfall = week.Shortfall > 0;
         week = default;
-        if ( body == Homeworld ) return;
+        if ( HomeworldExports( body ) ) return;
         _food.Shortage[body] = shortfall ? _food.Shortage[body] + 1 : 0;
         if ( _food.Shortage[body] > Food.GraceWeeks && _population[body] > 0 ) Depart( body );
         AgeCohorts( body );
@@ -255,7 +255,7 @@ internal sealed partial class FleetSimulation {
         if ( (uint)origin >= (uint)_bodyStore.Poses.Length || (uint)destination >= (uint)_bodyStore.Poses.Length ) return "UNKNOWN WORLD";
         if ( origin == destination ) return "PICK ANOTHER DESTINATION";
         if ( !FoodAccount( origin ) ) return "ORIGIN HAS NO FOOD STORE";
-        if ( destination == Homeworld || _population[destination] == 0 ) return "DESTINATION NEEDS A COLONY";
+        if ( HomeworldExports( destination ) || _population[destination] == 0 ) return "DESTINATION NEEDS A COLONY";
         var unit = new FleetSelection( squad );
         if ( !CanReach( unit, origin ) || !CanReach( unit, destination ) ) return "OUTSIDE FREIGHTER RANGE";
         if ( FoodRouteOf( squad ) < 0 && Array.FindIndex( _food.Routes, route => !route.Active ) < 0 ) return "ROUTE LIMIT REACHED";
