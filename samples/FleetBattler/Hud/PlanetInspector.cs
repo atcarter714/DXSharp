@@ -49,7 +49,7 @@ internal sealed partial class FleetHud {
     };
 
     private void FlightCard( Layout layout, FleetSimulation fleet, FleetSelection unit, float speed ) {
-        float top = layout.FleetControls( fleet ) + 82;
+        float top = layout.FlightCardTop( fleet );
         if ( top + 80 >= layout.Bottom ) return;
         PanelAt( 14, top, 157, 74, SpaceDraw.Cyan );
         var phase = fleet.RoutePhase( unit );
@@ -281,5 +281,6 @@ internal sealed partial class FleetHud {
         internal float SiteRow( int rows, bool catalog ) =>
             rows <= 8 ? InspectorRow : MathF.Min( 30, (InspectorHeight - SiteTop - (catalog ? 8 : 22)) / rows );
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
+        internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.Solar ? 103 : 82);
     }
 }
