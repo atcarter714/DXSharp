@@ -19,8 +19,9 @@ internal readonly record struct Drive( double DryTons, double PropellantTons, do
     internal static double BurnSeconds( double tons, double dv, double thrustKn, double exhaustKmS ) =>
         tons * (1 - Math.Exp( -dv / exhaustKmS )) / Flow( thrustKn, exhaustKmS );
 
-    internal double FullDeltaV => DeltaV( FullTons, DryTons, ExhaustKmS );
-    internal double FullAcceleration => Acceleration( ThrustKn, FullTons );
+    internal double LoadedTons => FullTons + CargoCapacity;
+    internal double FullDeltaV => DeltaV( LoadedTons, DryTons + CargoCapacity, ExhaustKmS );
+    internal double FullAcceleration => Acceleration( ThrustKn, LoadedTons );
 
     private static Dictionary<string, Drive>? _hulls;
 
