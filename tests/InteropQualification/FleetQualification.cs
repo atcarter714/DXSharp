@@ -2092,7 +2092,7 @@ internal static class FleetQualification {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         var selection = new CommandSelection( fleet.Capacity );
         Require( fleet.SelectExpedition( selection ) == 2 && selection.Ships[0] && selection.Ships[1] &&
-            FleetHud.StarDate( 0 ) == new DateOnly( 2075, 1, 1 ) && FleetHud.StarDate( 1440 ) == new DateOnly( 2075, 1, 2 ),
+            FleetHud.StarDate( 0 ) == new DateOnly( 2050, 4, 1 ) && FleetHud.StarDate( 1440 ) == new DateOnly( 2050, 4, 2 ),
             "the suggested crew selects an idle scout and constructor and the star date derives from ticks" );
         var route = new GalaxyRoute( 0, FleetSimulation.Proxima, "", "LOCKED", 2 );
         var solNode = FleetHud.GalaxyNodePixel( 0, 660, 500, true );
