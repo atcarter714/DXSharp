@@ -315,6 +315,9 @@ internal sealed partial class FleetHud {
             }
         }
 
+        if ( fleet.Solar && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship ) )
+            DrawLocalSensors( layout, fleet, frame.Selected.Ship, panels.ShipDetails );
+
         if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, frame.Speed );
 
         if ( frame.Drag is { } box ) {
@@ -571,6 +574,10 @@ internal sealed partial class FleetHud {
         }
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
+            if ( fleet.Solar ) {
+                var scope = SensorArea( layout, panels.ShipDetails );
+                if ( scope.W >= 142 && Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
+            }
             if ( panels.ShipDetails ) {
                 var panel = SelectionDetailsArea( layout );
                 if ( Contains( p, panel.X, panel.Y, panel.Z, panel.W ) ) return new( HudAction.Panel );
@@ -610,6 +617,46 @@ internal sealed partial class FleetHud {
             if ( rowY % 27 < 21 ) return new( HudAction.Planet, 1 + (int)(rowY / 27) );
         }
         return new( HudAction.Panel );
+    }
+
+    private static Vector4 SensorArea( Layout layout, bool details ) {
+        float bottom = layout.Bottom - 6;
+        float top = details ? SelectionDetailsArea( layout ).Y + SelectionDetailsArea( layout ).W + 6 : 242;
+        return new( layout.Right, top, 171, Math.Min( 166, bottom - top ) );
+    }
+
+    // Local geometric contact scope. This is not an omniscient galaxy map or a camera feed.
+    private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship, bool details ) {
+        var panel = SensorArea( layout, details );
+        if ( panel.W < 142 ) return;
+        float x = panel.X, y = panel.Y;
+        PanelAt( x, y, panel.Z, panel.W, SpaceDraw.Cyan );
+        _canvas.Text( "LOCAL SENSOR SCOPE", x + 9, y + 8, 1.1f, White );
+        const float range = 50000;
+        float cx = x + 85, cy = y + 77, radius = 49;
+        _canvas.Rect( cx - radius, cy - radius, radius * 2, radius * 2, Well );
+        _canvas.Rect( cx - radius, cy, radius * 2, 1, Label );
+        _canvas.Rect( cx, cy - radius, 1, radius * 2, Label );
+        for ( int ring = 1; ring <= 2; ++ring ) {
+            float r = radius * ring / 2;
+            for ( int i = 0; i < 64; ++i ) {
+                float angle = i * MathF.Tau / 64;
+                _canvas.Rect( cx + MathF.Cos( angle ) * r, cy + MathF.Sin( angle ) * r, 1, 1, Label );
+            }
+        }
+        var origin = fleet.Positions[ship];
+        int contacts = 0;
+        for ( int other = 0; other < fleet.Count; ++other ) {
+            if ( other == ship || !fleet.Alive( other ) ) continue;
+            var delta = WorldPoint.Delta( fleet.Positions[other], origin );
+            if ( delta.LengthSquared() > range * range ) continue;
+            ++contacts;
+            var tint = fleet.SideOf( other ) == 0 ? SpaceDraw.Cyan : SpaceDraw.Amber;
+            _canvas.Rect( cx + delta.X / range * radius - 2, cy - delta.Y / range * radius - 2, 4, 4, tint );
+        }
+        _canvas.Rect( cx - 2, cy - 2, 5, 5, White );
+        _canvas.FitText( $"50,000 KM / {contacts} CONTACTS", x + 9, y + 132, 153, .95f, Label );
+        if ( panel.W >= 157 ) _canvas.Text( "ECLIPTIC / SHIP RELATIVE", x + 9, y + 147, .85f, Label );
     }
 
     private static bool Contains( Vector2 p, float x, float y, float width, float height ) =>
