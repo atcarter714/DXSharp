@@ -5,14 +5,16 @@ namespace FleetBattler.Orbits;
 // moonlets) is met the same way as a ship: the pilot matches its orbit about the planet and holds station behind it.
 internal enum TransitObjective : byte { Fuel, Balanced, Time }
 
-internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN, double Epoch = 0, TransitObjective Objective = TransitObjective.Fuel ) {
+internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN,
+    double Epoch = 0, TransitObjective Objective = TransitObjective.Fuel, OrbitalElements? BerthOrbit = null ) {
     internal static PilotGoal Orbit( int body, double radius ) => new( body, radius );
     internal static PilotGoal Meet( int ship, double standoff = 10 ) => new( -1, 0, ship, standoff );
-    internal bool HasBerth => double.IsFinite( BerthPhase ) && Radius > 0;
+    internal bool HasBerth => Radius > 0 && (BerthOrbit.HasValue || double.IsFinite( BerthPhase ));
 
     // A station in a planet's sphere follows a circular orbit. At a moonlet without its own sphere, it follows
     // the moonlet's orbit about the parent with a small separation along the track.
     internal (Vector3d Position, Vector3d Velocity) BerthAt( Ephemeris system, double time ) {
+        if ( BerthOrbit is { } orbit ) return Kepler.State( orbit, system.Mu[Body], time );
         if ( system.SphereOfInfluence[Body] <= 0 ) {
             double period = system.Period( Body );
             double gap = Radius * (1 + BerthPhase / Math.Tau);
@@ -236,12 +238,13 @@ internal static class Pilot {
         }
 
         internal double Standoff => Goal.Ship >= 0 || Goal.HasBerth ? Goal.Standoff : Math.Max( 3 * System.Radius[Goal.Body], 20 );
-        internal bool CircularBerth => Goal.HasBerth && System.SphereOfInfluence[Goal.Body] > 0;
+        internal bool CircularBerth => Goal.HasBerth && Goal.BerthOrbit is null && System.SphereOfInfluence[Goal.Body] > 0;
 
         // The ship or moonlet to meet at time t, relative to its frame, with the standoff point behind it. A ship is
         // assumed to coast on its present conic.
         internal (Vector3d Position, Vector3d Velocity) TargetAt( double t ) {
             var goal = Goal;
+            if ( goal.BerthOrbit is not null ) return goal.BerthAt( System, t );
             if ( CircularBerth ) {
                 double speed = Math.Sqrt( System.Mu[goal.Body] / goal.Radius );
                 return goal.BerthAt( System, t - Standoff / speed );
@@ -676,6 +679,7 @@ internal static class Pilot {
     private static double AimPeriod( in Context c, int aim ) {
         if ( aim >= 0 ) return c.System.Period( aim );
         var goal = c.Goal;
+        if ( goal.BerthOrbit is { } berth ) return berth.Period( c.System.Mu[goal.Body] );
         if ( goal.HasBerth && c.System.SphereOfInfluence[goal.Body] > 0 )
             return Math.Tau * Math.Sqrt( Math.Pow( goal.Radius, 3 ) / c.System.Mu[goal.Body] );
         if ( goal.Ship < 0 ) return c.System.Period( goal.Body );
@@ -842,6 +846,7 @@ internal static class Pilot {
         if ( arrived ) {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
+            if ( c.Goal.BerthOrbit is not null ) return;
             if ( c.CircularBerth ) KeepBerth( c );
             else Keep( c, position + velocity.Normalized * c.Standoff, velocity );
             return;

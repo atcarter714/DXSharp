@@ -10,7 +10,7 @@ internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, in
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
-internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working );
+internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working, OrbitalElements? LocalOrbit = null );
 
 internal sealed partial class FleetSimulation {
     internal const int FacilityCount = SiteStore.FacilityCount;
@@ -163,12 +163,14 @@ internal sealed partial class FleetSimulation {
         var plan = Facility( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
+            var localOrbit = Solar ? LocalConstructionOrbit( worker, body ) : null;
             var berth = Solar ? FacilityOrbit( body, facility ) : default;
+            if ( localOrbit is { } parked ) berth.X = (float)parked.SemiMajorAxis;
             var orbit = Solar ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
             orbit.Construction = (byte)((int)facility + 1);
             orbit.Service = ServiceOrder.None;
             orbit.ServiceTicks = 0;
-            Construction( body, facility ) = new( worker, Solar ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false );
+            Construction( body, facility ) = new( worker, Solar ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
@@ -255,7 +257,19 @@ internal sealed partial class FleetSimulation {
 
     private PilotGoal ConstructionBerth( int body, PlanetFacility facility ) {
         var orbit = FacilityOrbit( body, facility );
-        return new( body, orbit.X, Standoff: 12, BerthPhase: orbit.Y, Epoch: SolSeconds( _ephemerisEpoch ) );
+        return new( body, orbit.X, Standoff: 12, BerthPhase: orbit.Y, Epoch: SolSeconds( _ephemerisEpoch ),
+            BerthOrbit: Construction( body, facility ).LocalOrbit );
+    }
+
+    // A constructor already parked here can assemble a new site in its own orbit.
+    private OrbitalElements? LocalConstructionOrbit( FleetSelection worker, int body ) {
+        int ship = RouteShip( worker );
+        var flight = _flight!;
+        if ( ship < 0 || flight.Body[ship] != body || flight.Mode[ship] != FlightMode.Coast ||
+             flight.Planned[ship] || _pilots!.Phase[ship] != PilotPhase.Arrived ) return null;
+        var orbit = Kepler.Elements( flight.Position[ship], flight.Velocity[ship], SolSystem.Mu[body], SolNow );
+        return orbit.Bound && orbit.Periapse > SolSystem.Radius[body] && orbit.Apoapse < SolSystem.SphereOfInfluence[body] * .5
+            ? orbit : null;
     }
 
     private Vector2 FacilityOrbit( int body, PlanetFacility facility ) {

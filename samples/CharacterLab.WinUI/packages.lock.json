@@ -54,8 +54,8 @@
         "type": "Project",
         "dependencies": {
           "DXSharp.Native": "[0.4.0-preview.4, )",
-          "Microsoft.Direct3D.D3D12": "[1.620.2, 1.620.2]",
-          "Microsoft.Direct3D.DXC": "[1.9.2609.5, 1.9.2609.5]"
+          "Microsoft.Direct3D.D3D12": "[1.722.1-preview, )",
+          "Microsoft.Direct3D.DXC": "[1.10.2611.19, )"
         }
       },
       "dxsharp.framework": {
@@ -77,15 +77,15 @@
       },
       "Microsoft.Direct3D.D3D12": {
         "type": "CentralTransitive",
-        "requested": "[1.620.2, )",
-        "resolved": "1.620.2",
-        "contentHash": "qSho5Lzlw6UjIHa/nEVwWK/gE2Mt7q7N2bixymflJ5QcvCWRqpatUuhkXWyW7AHex8K6yZyaEHyqx9xmXL5KLA=="
+        "requested": "[1.722.1-preview, )",
+        "resolved": "1.722.1-preview",
+        "contentHash": "W0vAoiukHqLR4+SZo1VqMM1YtRfbE8y/IWfM6vn4ViZdt1UUSyiiHUWGdf/GR9c5wtgEYu6uqnWW+FlQdV4Mjg=="
       },
       "Microsoft.Direct3D.DXC": {
         "type": "CentralTransitive",
-        "requested": "[1.9.2609.5, )",
-        "resolved": "1.9.2609.5",
-        "contentHash": "jTWr7a2bMpqV+b0Uc7oxOo8ualplaUw3fsQ+p0kp9TwlWvvmREvt3SA4+Drl2Y0M31iscqZolrL3vpdnLoPpdg=="
+        "requested": "[1.10.2611.19, )",
+        "resolved": "1.10.2611.19",
+        "contentHash": "/KcbAFpwpsEzEWeYEzAJmxvaMO9YGNs9tg/b4ZfjPC488KZ0QOQJoURSJ8wUIH2PIOXCBsbDGSHaVXe/ZIGT3A=="
       },
       "Microsoft.WindowsAppSDK.WinUI": {
         "type": "CentralTransitive",
@@ -112,7 +112,39 @@
         "contentHash": "qg1i+NHihXVKLKYacGKrauhSQIGL31eBWcTC4Vc7jnGmBFj87LkRuCdXB5aDZisWMRnB6x2mcfwYXQxMWEG/lw=="
       }
     },
+    "net10.0-windows10.0.26100/win-arm64": {
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.3719.77",
+        "contentHash": "t+ucyKw5NTwMjsUrDF6R9Lk40lpcKQD1/HgyGFxl49tdA4h9dKlsj6FYGEmDRpFNfnTpENuTypMcdbrlkqBdDA=="
+      },
+      "Microsoft.WindowsAppSDK.Foundation": {
+        "type": "Transitive",
+        "resolved": "2.7.0",
+        "contentHash": "20RAdyrhDL5i5T1kHaIWzDf8oDQ8SiKSCuAVje0Y4zFKLO/OSlxoTl2omjl43CEvEbRm7A+T6CxxfjUtj6rTjA==",
+        "dependencies": {
+          "Microsoft.WindowsAppSDK.Base": "[2.7.0, 3.0.0)",
+          "Microsoft.WindowsAppSDK.InteractiveExperiences": "[2.7.0, 3.0.0)"
+        }
+      }
+    },
     "net10.0-windows10.0.26100/win-x64": {
+      "Microsoft.Web.WebView2": {
+        "type": "Transitive",
+        "resolved": "1.0.3719.77",
+        "contentHash": "t+ucyKw5NTwMjsUrDF6R9Lk40lpcKQD1/HgyGFxl49tdA4h9dKlsj6FYGEmDRpFNfnTpENuTypMcdbrlkqBdDA=="
+      },
+      "Microsoft.WindowsAppSDK.Foundation": {
+        "type": "Transitive",
+        "resolved": "2.7.0",
+        "contentHash": "20RAdyrhDL5i5T1kHaIWzDf8oDQ8SiKSCuAVje0Y4zFKLO/OSlxoTl2omjl43CEvEbRm7A+T6CxxfjUtj6rTjA==",
+        "dependencies": {
+          "Microsoft.WindowsAppSDK.Base": "[2.7.0, 3.0.0)",
+          "Microsoft.WindowsAppSDK.InteractiveExperiences": "[2.7.0, 3.0.0)"
+        }
+      }
+    },
+    "net10.0-windows10.0.26100/win-x86": {
       "Microsoft.Web.WebView2": {
         "type": "Transitive",
         "resolved": "1.0.3719.77",

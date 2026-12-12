@@ -1,3 +1,4 @@
+using System.Numerics;
 using DXSharp.Interop;
 using Windows.Win32.Graphics.Direct3D12;
 using Windows.Win32.Graphics.Dxgi.Common;
@@ -119,13 +120,17 @@ public sealed unsafe partial class GraphicsDevice {
         CreateTexture2D( description, descriptors, renderTarget: false );
 
     /// <summary>Creates a sampled texture that can also be bound as a single color target.</summary>
-    public Texture2D CreateRenderTexture( Texture2DDescription description, DescriptorPool descriptors ) {
+    public Texture2D CreateRenderTexture( Texture2DDescription description, DescriptorPool descriptors ) =>
+        CreateRenderTexture( description, descriptors, optimizedClearColor: null );
+
+    /// <summary>Creates a sampled color target with an optional optimized clear color in RGBA order.</summary>
+    public Texture2D CreateRenderTexture( Texture2DDescription description, DescriptorPool descriptors, Vector4? optimizedClearColor ) {
         if ( description.SubresourceCount != 1 || description.Cube )
             throw new ArgumentException( "A render texture must have one mip and one slice.", nameof(description) );
-        return CreateTexture2D( description, descriptors, renderTarget: true );
+        return CreateTexture2D( description, descriptors, renderTarget: true, optimizedClearColor );
     }
 
-    /// <summary>Creates a render-target view for a texture created with <see cref="CreateRenderTexture"/>.</summary>
+    /// <summary>Creates a render-target view for a texture created with <see cref="CreateRenderTexture(Texture2DDescription, DescriptorPool)"/>.</summary>
     public RenderTargetView CreateRenderTargetView( Texture2D texture, DescriptorHeap heap, uint index ) {
         ArgumentNullException.ThrowIfNull( texture );
         if ( (texture.Resource.Native.Interface.GetDesc().Flags & D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) == 0 )
@@ -133,7 +138,8 @@ public sealed unsafe partial class GraphicsDevice {
         return CreateRenderTargetView( texture.Resource, heap, index );
     }
 
-    private Texture2D CreateTexture2D( Texture2DDescription description, DescriptorPool descriptors, bool renderTarget ) {
+    private Texture2D CreateTexture2D( Texture2DDescription description, DescriptorPool descriptors, bool renderTarget,
+        Vector4? optimizedClearColor = null ) {
         ArgumentNullException.ThrowIfNull( descriptors ); RequireSameDevice( descriptors.Heap );
         if ( descriptors.Kind != DescriptorKind.Resource || !descriptors.ShaderVisible ) throw new ArgumentException( "Use a shader-visible resource descriptor pool.", nameof(descriptors) );
         var native = description.NativeDescription( );
@@ -159,7 +165,17 @@ public sealed unsafe partial class GraphicsDevice {
         if ( size == ulong.MaxValue || size == 0 ) throw new NotSupportedException( "The resource has no valid copy layout." );
         using var resourceCleanup = new ResourceCreation( );
         var memory = new D3D12_HEAP_PROPERTIES { Type = D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask = 1, VisibleNodeMask = 1 };
-        var resource = CreateCommittedResource( native, memory, ResourceState.CopyDestination ); resourceCleanup.Resource = resource;
+        D3D12_CLEAR_VALUE? optimizedClear = null;
+        if ( optimizedClearColor is { } color ) {
+            D3D12_CLEAR_VALUE clear = new( ) { Format = description.Format };
+            clear.Anonymous.Color[0] = color.X;
+            clear.Anonymous.Color[1] = color.Y;
+            clear.Anonymous.Color[2] = color.Z;
+            clear.Anonymous.Color[3] = color.W;
+            optimizedClear = clear;
+        }
+        var resource = CreateCommittedResource( native, memory, ResourceState.CopyDestination, optimizedClear: optimizedClear );
+        resourceCleanup.Resource = resource;
         var view = descriptors.Allocate( );
         try {
             D3D12_SHADER_RESOURCE_VIEW_DESC? srv = null;

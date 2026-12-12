@@ -5,8 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DXSharp/DXSharp.csproj" />
-    <PackageReference Include="Microsoft.Windows.SDK.Win32Metadata" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.SDK.Win32Metadata" VersionOverride="[56.0.13-preview]" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" VersionOverride="[0.3.49-beta]" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Direct3D.DXC" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 </Project>

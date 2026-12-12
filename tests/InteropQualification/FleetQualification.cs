@@ -46,6 +46,7 @@ internal static class FleetQualification {
         VerifyTrafficSense( );
         VerifyAttitude( );
         VerifyClock( );
+        VerifyMarsConstruction( );
         VerifyScoutToMars( );
         VerifyLunarRoute( );
         OrbitQualification.Run( );
@@ -587,6 +588,29 @@ internal static class FleetQualification {
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
         Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
+    }
+
+    private static void VerifyMarsConstruction( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int mars = SolarCatalog.Find( "mars" );
+        FleetSelection scout = new( 0 ), constructor = new( 1 );
+        Require( fleet.BeginSurvey( scout, mars ) && fleet.Orbit( constructor, mars ), "the scout and constructor depart for Mars" );
+        AdvanceUntil( fleet, () => fleet.Planet( mars ).Surveyed && fleet.RoutePhase( constructor ) == NavigationPhase.Parked,
+            "Mars is surveyed and its constructor reaches parking orbit", Pacing.Ticks( 1000 ) );
+        double fuelAtMars = fleet.SolDeltaV( 1 );
+        Require( fleet.BuildFacility( mars, PlanetFacility.Skimmer, constructor ),
+            "the Mars constructor accepts an orbital extraction order" );
+        Require( !fleet.SiteEnRoute( mars, PlanetFacility.Skimmer ),
+            "the new orbital extraction site is within working range of the parked constructor" );
+        int deadline = fleet.Tick + fleet.ConstructionDuration( PlanetFacility.Skimmer ) + Pacing.Ticks( 30 );
+        while ( fleet.Tick < deadline && fleet.SiteRemaining( mars, PlanetFacility.Skimmer ) > 0 &&
+                fleet.RoutePhase( constructor ) != NavigationPhase.Stranded ) fleet.Step( );
+        Require( fleet.SiteRemaining( mars, PlanetFacility.Skimmer ) == 0,
+            $"Mars orbital extraction comes online ({fleet.SiteRendezvousDiagnostic( constructor, mars, PlanetFacility.Skimmer )})" );
+        Require( fleet.SolBody( 1 ) == mars && fleet.SolDeltaV( 1 ) == fuelAtMars,
+            "a constructor can assemble the site from its parking orbit without spending propellant" );
+        Console.WriteLine( "PASS: parked Mars constructor commissions orbital extraction." );
     }
 
     private static void VerifyScoutToMars( ) {

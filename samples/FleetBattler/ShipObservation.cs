@@ -11,6 +11,7 @@ namespace FleetBattler;
 // so the read/write transitions also order reuse of the fixed-size surface between frames.
 internal sealed class ShipObservation : IDisposable {
     private const uint Width = 320, Height = 180;
+    private static readonly Vector4 ClearColor = new( 0, 0, 0, 1 );
     private readonly DescriptorPool _descriptors;
     private readonly DescriptorHeap _targets;
     private readonly Texture2D _image;
@@ -42,7 +43,7 @@ internal sealed class ShipObservation : IDisposable {
     internal ShipObservation( GraphicsDevice device, ShaderCompiler compiler ) {
         _descriptors = device.CreateDescriptorPool( 1 );
         _targets = device.CreateRenderTargetHeap( 1 );
-        _image = device.CreateRenderTexture( new( Width, Height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ), _descriptors );
+        _image = device.CreateRenderTexture( new( Width, Height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ), _descriptors, ClearColor );
         _target = device.CreateRenderTargetView( _image, _targets, 0 );
         _depth = device.CreateDepthTarget( Width, Height );
         using var root = device.CreateTextureRootSignature( 4, linearFiltering: true, wrap: false );
@@ -62,7 +63,7 @@ internal sealed class ShipObservation : IDisposable {
         var view = camera.Frame( fleet, (float)Width / Height, interpolation );
         commands.Transition( _image, ResourceState.CopyDestination, ResourceState.RenderTarget );
         commands.SetRenderTarget( _target, _depth, clearDepth: true );
-        commands.Clear( _target, 0, 0, 0 );
+        commands.Clear( _target, ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W );
         commands.SetViewport( Width, Height );
         SpaceDraw.Record( commands, assets.Space, assets.Moon, assets.UseMoonMap, fleet, unit,
             view.ViewProjection, view.InverseViewProjection, (int)Width, (int)Height, view.HalfHeight,
