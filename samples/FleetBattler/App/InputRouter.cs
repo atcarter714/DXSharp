@@ -278,6 +278,10 @@ internal sealed class InputRouter {
                     case HudAction.Rations: _player.ToggleRations( hit.Index ); break;
                     case HudAction.FoodRoute: _player.StartFoodRoute( hit.Index ); break;
                     case HudAction.EndFoodRoute: _player.EndFoodRoute( hit.Index ); break;
+                    case HudAction.Exchange: _player.Exchange( hit.Index / 4, hit.Index % 4 ); break;
+                    case HudAction.TradePact: _player.SignPact( hit.Index ); break;
+                    case HudAction.Mediate: _player.Mediate( ); break;
+                    case HudAction.BackClaim: _player.BackClaim( hit.Index ); break;
                     case HudAction.BuildLayer: _player.Panels.CatalogLayer = _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
                     case HudAction.Colonize: _player.Settle( hit.Index ); break;
                     case HudAction.Climate:

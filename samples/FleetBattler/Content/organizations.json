@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "about": "The two belt organizations of the Sol campaign, the Ceres Combine and the Helix Survey Consortium, and the exchange they share with the player. Each keeps its own food, ore, energy and science, works its home body once per campaign week, and takes a few seeded decisions: trade with the other, press a contested claim, or invest in research. Prices are energy per unit and move with what the organizations hold. Skirmish and sandbox scenarios have no organizations. A content pack can override any row by id.",
+  "organizations": [
+    { "id": "market", "foodBase": 4, "oreBase": 2, "minPercent": 50, "maxPercent": 300, "spreadPercent": 20, "pactSpreadPercent": 8,
+      "impactPercent": 1, "driftPercent": 25, "lot": 10, "targetWeeks": 8,
+      "note": "Prices in energy per unit. A unit bought from the exchange raises its price by impactPercent and a unit sold lowers it; each week a price moves driftPercent of the way to its target: base when the organizations together hold targetWeeks of their combined use, dearer when they hold less and cheaper when they hold more. The player pays the ask and receives the bid, spreadPercent apart, or pactSpreadPercent with an organization they have a pact with. Trades go in lots." },
+    { "id": "standing", "start": 40, "pact": 70, "tradeGain": 1, "backGain": 20, "mediateCost": 60, "mediateGain": 8, "disputeLoss": 2, "tensionStep": 10, "tensionLimit": 100,
+      "note": "Standing runs 0 to 100. Each lot traded with an organization earns tradeGain; backing one side of a dispute earns backGain from it and costs as much with the other; mediating costs mediateCost energy and earns mediateGain from both. Each week a dispute stays open both organizations think disputeLoss less of the player. A claim pressed adds tensionStep tension, and at tensionLimit the claim becomes a dispute that halts trade between the two." },
+    { "id": "decisions", "maxActions": 2, "salt": 4027, "researchCost": 40, "levelBonusPercent": 15, "maxLevel": 4, "reserveWeeks": 3,
+      "note": "Each organization takes at most maxActions seeded decisions a week. A level of research costs researchCost science and raises its home output by levelBonusPercent, up to maxLevel. An organization keeps reserveWeeks of its own consumption back from trade." },
+    { "id": "Compact", "home": "ceres", "claim": "vesta", "exchange": "OCCATOR EXCHANGE", "claimName": "RHEASILVIA CLAIM",
+      "foodOutput": 2, "oreOutput": 30, "foodUse": 12, "oreUse": 6, "foodStorage": 240, "oreStorage": 900,
+      "food": 60, "ore": 200, "energy": 240, "energyIncome": 20, "energyStorage": 800, "science": 2,
+      "note": "The Ceres Combine mines Ceres under its concession and buys most of its food." },
+    { "id": "Consortium", "home": "titan", "claim": "vesta", "exchange": "SHANGRI-LA DEPOT", "claimName": "VESTA SURVEY CHARTER",
+      "foodOutput": 18, "oreOutput": 3, "foodUse": 8, "oreUse": 10, "foodStorage": 400, "oreStorage": 300,
+      "food": 120, "ore": 40, "energy": 200, "energyIncome": 16, "energyStorage": 800, "science": 6,
+      "note": "The Helix Survey Consortium runs hydroponic farms on Titan and survey science, and buys ore for its instruments." }
+  ]
+}

@@ -68,6 +68,7 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyProximaColony );
+        AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1789,6 +1790,121 @@ internal static class FleetQualification {
         Require( proxima.FoodShortageWeeks( receiver ) == 0 && proxima.ColonistsDeparted == 0 && proxima.Colony( receiver ).Population >= 6,
             $"the farmed colony stays fed ({proxima.FoodStock( receiver )} food, {proxima.Colony( receiver ).Population} settlers)" );
         Console.WriteLine( $"PASS: Proxima colony (seed 37, light {light}%, greenhouse {greenhouse} of {full}, bioreactor online in week {weeks} with {lowest} food at the lowest, then {proxima.Colony( receiver ).Population} settlers fed; the control colony fell to {control.Colony( receiver ).Population})." );
+    }
+
+    // The belt organizations keep their own books, decide on a seeded schedule, trade with the player without creating
+    // or losing anything, and fall into a dispute over Vesta that the player can mediate or settle.
+    private static void VerifyOrganizations( ) {
+        var table = FleetSimulation.Belt;
+        var scenario = ScenarioCatalog.Load( "belt-exchange" );
+        const int combine = 0, helix = 1, earth = FleetSimulation.Homeworld;
+        Require( table.Charters is [{ Faction: FactionId.Compact, Home: SolarCatalog.Ceres, Claim: SolarCatalog.Vesta },
+                { Faction: FactionId.Consortium, Home: SolarCatalog.Titan, Claim: SolarCatalog.Vesta }] && table.MaxActions <= 4,
+            "the Combine works Ceres, Helix works Titan, and both claim Vesta" );
+        FleetSimulation Start( uint seed ) {
+            var sim = new FleetSimulation( 3, seed, frontier: true );
+            sim.StartScenario( scenario );
+            return sim;
+        }
+        Require( !new FleetSimulation( 3, 37 ).OrganizationsActive && !new FleetSimulation( 3, 37, frontier: true ).OrganizationsActive,
+            "skirmish and sandbox games have no organizations" );
+        var sim = Start( 37 );
+        var twin = Start( 37 );
+        var other = Start( 38 );
+        Require( sim.OrganizationsActive && sim.OrganizationName( combine ) == Factions.Name( FactionId.Compact ) &&
+            sim.OrganizationOwning( SolarCatalog.Ceres ) == combine && sim.OrganizationOwning( SolarCatalog.Titan ) == helix &&
+            sim.OrganizationOwning( SolarCatalog.Vesta ) == -1 && sim.OrganizationOwning( earth ) == -1 &&
+            sim.OrganizationStock( combine, Commodity.Ore ) == table.Charters[combine].Opening[(int)Commodity.Ore] &&
+            sim.OrganizationEnergy( helix ) == table.Charters[helix].Energy && sim.Standing( helix ) == table.StartStanding,
+            "Belt Exchange opens both organizations on their charters, with Vesta unsettled" );
+
+        int Held( FleetSimulation s, Commodity c ) => s.OrganizationStock( combine, c ) + s.OrganizationStock( helix, c ) +
+            (c == Commodity.Food ? s.FoodStock( earth ) : s.Ore);
+        int Energy( FleetSimulation s ) => s.Energy + s.OrganizationEnergy( combine ) + s.OrganizationEnergy( helix );
+        // The same trades on both copies keep them identical.
+        void Trade( Action<FleetSimulation> orders ) {
+            orders( sim );
+            orders( twin );
+            orders( other );
+        }
+        int food = Held( sim, Commodity.Food ), ore = Held( sim, Commodity.Ore ), energy = Energy( sim ), playerEnergy = sim.Energy;
+        int ask = sim.LotAsk( Commodity.Food, helix ), bid = sim.LotBid( Commodity.Food, helix ), price = sim.PricePercent( Commodity.Food );
+        int bought = 0, sold = 0;
+        Trade( s => bought = s.BuyLot( Commodity.Food, helix ) );
+        Require( ask > bid && bought == table.Lot && sim.Energy == playerEnergy - ask && Held( sim, Commodity.Food ) == food &&
+            Energy( sim ) == energy && sim.PricePercent( Commodity.Food ) == price + table.Lot * table.ImpactPercent &&
+            sim.Standing( helix ) == table.StartStanding + table.TradeGain && sim.Ore == twin.Ore,
+            $"a lot of Titan food costs {ask} energy, lands in Earth's export store and moves the price, with nothing created or lost" );
+        int oreBid = sim.LotBid( Commodity.Ore, helix );
+        Trade( s => sold = s.SellLot( Commodity.Ore, helix ) );
+        Require( sold == table.Lot && Held( sim, Commodity.Ore ) == ore && Energy( sim ) == energy &&
+            sim.Energy == playerEnergy - ask + oreBid,
+            $"a lot of ore sold to Helix earns {oreBid} energy, again with every unit and every point accounted for" );
+        Require( sim.TradeBlock( Commodity.Food, combine, buy: true ) is null || sim.OrganizationSurplus( combine, Commodity.Food ) == 0,
+            "the Combine only sells food it can spare" );
+
+        int week = Pacing.Table.ProductionCycleTicks, opened = 0, decisions = sim.OrganizationDecisions;
+        bool diverged = false, haltedTrade = true;
+        for ( int w = 1; w <= 104 && opened == 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) {
+                sim.Step( );
+                twin.Step( );
+                other.Step( );
+            }
+            Require( sim.StateHash( ) == twin.StateHash( ) && sim.OrganizationWeek == w, $"the same seed reproduces week {w} of the organizations" );
+            diverged |= sim.StateHash( ) != other.StateHash( );
+            Require( sim.OrganizationDecisions - decisions == 2 * table.MaxActions, $"each organization takes {table.MaxActions} decisions in week {w}" );
+            decisions = sim.OrganizationDecisions;
+            for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org ) {
+                var charter = table.Charters[org];
+                for ( int c = 0; c < OrganizationTable.CommodityCount; ++c )
+                    Require( sim.OrganizationStock( org, (Commodity)c ) is var held && held >= 0 && held <= charter.Storage[c], $"{charter.Faction} keeps its {(Commodity)c} within its storage" );
+                Require( sim.OrganizationEnergy( org ) >= 0 && sim.OrganizationEnergy( org ) <= charter.EnergyStorage && sim.OrganizationLevel( org ) <= table.MaxLevel &&
+                    sim.Standing( org ) is >= 0 and <= 100, $"{charter.Faction}'s energy, research and standing stay in bounds" );
+                for ( int slot = table.MaxActions; slot < 4; ++slot )
+                    Require( sim.OrganizationDecision( org, slot ) == OrganizationAction.None, "no organization acts beyond its weekly limit" );
+            }
+            for ( int c = 0; c < OrganizationTable.CommodityCount; ++c )
+                Require( sim.PricePercent( (Commodity)c ) >= table.MinPercent && sim.PricePercent( (Commodity)c ) <= table.MaxPercent, "exchange prices stay in their band" );
+            if ( sim.DisputeOpen ) opened = w;
+        }
+        Require( diverged, "a different campaign seed takes different decisions" );
+        int exchanges = sim.OrganizationExchanges;
+        Require( opened > 0 && sim.DisputesOpened == 1 && sim.ClaimTension == table.TensionLimit && exchanges > 0,
+            $"the two organizations trade with each other ({exchanges} times) until the pressed Vesta claim becomes a dispute" );
+        int standingAtDispute = sim.Standing( helix );
+        for ( int i = 0; i < week; ++i ) {
+            sim.Step( );
+            twin.Step( );
+        }
+        for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org )
+            for ( int slot = 0; slot < table.MaxActions; ++slot )
+                haltedTrade &= sim.OrganizationDecision( org, slot ) is not (OrganizationAction.Trade or OrganizationAction.Press);
+        Require( haltedTrade && sim.OrganizationExchanges == exchanges && sim.DisputeWeeks == 2 && sim.Standing( helix ) == Math.Max( 0, standingAtDispute - table.DisputeLoss ),
+            "while the dispute is open neither side trades with the other or presses further, and the player loses standing" );
+
+        int beforeMediation = sim.Energy, combineStanding = sim.Standing( combine );
+        Require( sim.MediationBlock( ) is null && sim.Mediate( ) && sim.Energy == beforeMediation - table.MediateCost && !sim.DisputeOpen &&
+            sim.ClaimOwner == -1 && sim.ClaimTension == 0 && sim.Standing( combine ) == Math.Min( 100, combineStanding + table.MediateGain ) &&
+            sim.MediationBlock( ) == "NO DISPUTE",
+            $"mediation costs {table.MediateCost} energy, leaves Vesta shared and lifts both standings" );
+        int helixStanding = twin.Standing( helix ), combineAgainst = twin.Standing( combine );
+        Require( twin.BackClaim( helix ) && twin.ClaimOwner == helix && twin.OrganizationOwning( SolarCatalog.Vesta ) == helix && !twin.DisputeOpen &&
+            twin.Standing( helix ) == Math.Min( 100, helixStanding + table.BackGain ) && twin.Standing( combine ) == Math.Max( 0, combineAgainst - table.BackGain ),
+            "backing Helix awards it Vesta, and the Combine holds it against the player" );
+
+        // Helix sells food and buys ore: trading both ways with it earns the standing for a pact, which narrows its spread.
+        int lots = 0;
+        while ( twin.PactBlock( helix ) == "STANDING TOO LOW" && lots < 60 ) {
+            int moved = twin.SellLot( Commodity.Ore, helix ) + twin.BuyLot( Commodity.Food, helix );
+            if ( moved == 0 ) break;
+            lots += moved / table.Lot;
+        }
+        int wideAsk = twin.LotAsk( Commodity.Food, helix ), wideBid = twin.LotBid( Commodity.Food, helix );
+        Require( twin.PactBlock( helix ) is null && twin.ProposePact( helix ) && twin.HasPact( helix ) && twin.PactBlock( helix ) == "PACT SIGNED" &&
+            twin.LotAsk( Commodity.Food, helix ) < wideAsk && twin.LotBid( Commodity.Food, helix ) > wideBid && !twin.HasPact( combine ),
+            $"after {lots} more lots Helix signs a trade pact and quotes a narrower spread" );
+        Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

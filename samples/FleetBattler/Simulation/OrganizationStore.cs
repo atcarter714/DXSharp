@@ -1,0 +1,29 @@
+namespace FleetBattler;
+
+// What an organization did with one of its weekly decisions.
+internal enum OrganizationAction : byte { None, Idle, Trade, Press, Research }
+
+// The belt organizations' books as structure-of-arrays, indexed by organization (OrganizationTable.Members order) and,
+// for stores, by organization * CommodityCount + commodity. Each organization's food, ore, energy and science are its
+// own: nothing here is shared with the player's faction. Data only; Organizations changes it.
+internal sealed class OrganizationStore {
+    internal const int Count = 2;
+
+    internal readonly int[] Stock = new int[Count * OrganizationTable.CommodityCount];
+    internal readonly int[] Energy = new int[Count], Science = new int[Count], Level = new int[Count];
+    // Consecutive weeks an organization could not feed its people from its own store.
+    internal readonly int[] Hungry = new int[Count];
+    // The player's standing with each organization, 0 to 100, and whether they have signed a trade pact.
+    internal readonly int[] Standing = new int[Count];
+    internal readonly bool[] Pact = new bool[Count];
+    // Each organization's decisions last week, MaxActions slots each.
+    internal readonly OrganizationAction[] Last = new OrganizationAction[Count * 4];
+    // The exchange price of each commodity as a percent of its base.
+    internal readonly int[] PricePercent = new int[OrganizationTable.CommodityCount];
+    // Tension over the contested claim, the weeks an open dispute has run (zero when none is open), and the
+    // organization the claim was awarded to, or -1 while it is unsettled.
+    internal int Tension, Dispute, ClaimOwner = -1;
+    // Trades counts the player's lots; Exchanges the trades the organizations made with each other.
+    internal int Week, Decisions, Trades, Exchanges, Disputes, Settlements;
+    internal bool Open;
+}
