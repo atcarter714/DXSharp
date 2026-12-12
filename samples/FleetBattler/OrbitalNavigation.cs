@@ -96,9 +96,10 @@ internal sealed partial class FleetSimulation {
 
     internal float NavigationRadius => TrueScale ? Physical.EdgeAu * AuKm : BoardRadius * (Frontier ? 2.28f : 1);
     internal bool CanReach( FleetSelection unit, int body ) => !RequiresDrive( body ) || DriveUpgrade || !IsPlayerSquad( unit.Squad ) ||
-        TrueScale && body != CelestialSystem.OuterBelt && Physical.HeliocentricAxis( body ) <= UnpoweredReach( Flight( unit.Squad ).Range );
+        TrueScale && !(IsSol && body == CelestialSystem.OuterBelt) && Physical.HeliocentricAxis( body ) <= UnpoweredReach( Flight( unit.Squad ).Range );
 
-    internal bool RequiresDrive( int body ) => TrueScale && (body == CelestialSystem.OuterBelt || Physical.HeliocentricAxis( body ) > UnpoweredReach( 1 ));
+    // Sol's Kuiper belt marker always needs the drive; elsewhere only distance counts.
+    internal bool RequiresDrive( int body ) => TrueScale && (IsSol && body == CelestialSystem.OuterBelt || Physical.HeliocentricAxis( body ) > UnpoweredReach( 1 ));
 
     // Heliocentric reach in board radii before the drive upgrade, for a hull's range multiplier.
     private static float UnpoweredReach( float range ) => SolarCatalog.Axis( SolarCatalog.Scale.UnpoweredReachAu * range );
@@ -107,9 +108,10 @@ internal sealed partial class FleetSimulation {
         !Frontier || !IsPlayerSquad( unit.Squad ) ||
         WorldPoint.DistanceSquared( target, _bodyStore.Poses[0].Center ) <= MathF.Pow( TrueScale ? SolarReach( unit ) : BoardRadius * (DriveUpgrade ? 2.04f : 1.26f) * Flight( unit.Squad ).Range, 2 );
 
-    // How far from the Sun, in km, a player's ships may be sent into open space in Sol.
+    // How far from the star, in km, a player's ships may be sent into open space at true scale: no farther than just
+    // inside the chart's edge.
     private float SolarReach( FleetSelection unit ) => AuKm * Flight( unit.Squad ).Range *
-        (DriveUpgrade ? SolarCatalog.Scale.SystemEdgeAu * .96f : SolarCatalog.Scale.UnpoweredReachAu);
+        (DriveUpgrade ? Physical.EdgeAu * .96f : MathF.Min( SolarCatalog.Scale.UnpoweredReachAu, Physical.EdgeAu * .96f ));
 
     internal float RouteProgress( FleetSelection unit ) {
         var leg = EffectiveOrder( unit ).Transfer;

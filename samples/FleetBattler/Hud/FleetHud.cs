@@ -49,7 +49,8 @@ internal sealed partial class FleetHud {
                 occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
             }
             _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                new( occluder, center.W ), packedSpin | ((uint)i << 1) | occluderEighths << 23, light, GlyphKind.Body );
+                new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
+                GlyphKind.Body );
         }
         HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, HudRenderer.WorldSpritesOffset );
     }

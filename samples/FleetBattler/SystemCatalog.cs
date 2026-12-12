@@ -18,6 +18,12 @@ internal sealed class SystemCatalog {
     internal readonly float LuminositySolar;
     // Radius of the navigable chart in AU.
     internal readonly float EdgeAu;
+    // The star's surface temperature in kelvin, which colours it.
+    internal readonly int TemperatureK;
+    // The belt the board's particles and rings draw, inner and outer edge in AU, and any further rings the chart traces
+    // (Sol's Kuiper belt).
+    internal readonly (float Inner, float Outer) BeltAu;
+    internal readonly float[] RingsAu;
     // The fixture's version and the date its values were read, for a measured system; 0 and empty for Sol.
     internal readonly int Fixture;
     internal readonly string Retrieved;
@@ -43,7 +49,9 @@ internal sealed class SystemCatalog {
         Bodies = Load( file, ephemeris );
         _reach = BuildReach( Bodies );
         if ( system == 0 ) {
-            (LuminositySolar, EdgeAu, Fixture, Retrieved) = (1, SolarCatalog.Scale.SystemEdgeAu, 0, "");
+            (LuminositySolar, EdgeAu, TemperatureK, Fixture, Retrieved) = (1, SolarCatalog.Scale.SystemEdgeAu, 5772, 0, "");
+            BeltAu = (SolarCatalog.MainBeltInnerAu, SolarCatalog.MainBeltOuterAu);
+            RingsAu = [SolarCatalog.KuiperInnerAu, SolarCatalog.KuiperOuterAu];
             return;
         }
         using var data = FleetContent.Read( file, "system" );
@@ -52,10 +60,15 @@ internal sealed class SystemCatalog {
         var row = rows[0];
         LuminositySolar = CatalogJson.Number( row, "luminositySolar", 1e-5f, 1e6f, float.NaN );
         EdgeAu = CatalogJson.Number( row, "edgeAu", .05f, 200, float.NaN );
+        TemperatureK = CatalogJson.Int( row, "temperatureK", 1500, 50_000, 0 );
         Fixture = CatalogJson.Int( row, "fixture", 1, 1000, 0 );
         Retrieved = row.TryGetProperty( "retrieved", out var date ) ? date.GetString( ) ?? "" : "";
-        if ( float.IsNaN( LuminositySolar ) || float.IsNaN( EdgeAu ) || Fixture == 0 || Retrieved.Length == 0 )
-            throw new InvalidDataException( $"{file}.json's system row needs luminositySolar, edgeAu, fixture and retrieved." );
+        BeltAu = (CatalogJson.Number( row, "beltInnerAu", .01f, 200, float.NaN ), CatalogJson.Number( row, "beltOuterAu", .01f, 200, float.NaN ));
+        RingsAu = [];
+        if ( !(BeltAu.Inner < BeltAu.Outer && BeltAu.Outer < EdgeAu) )
+            throw new InvalidDataException( $"{file}.json's system row needs beltInnerAu below beltOuterAu, inside edgeAu." );
+        if ( float.IsNaN( LuminositySolar ) || float.IsNaN( EdgeAu ) || TemperatureK == 0 || Fixture == 0 || Retrieved.Length == 0 )
+            throw new InvalidDataException( $"{file}.json's system row needs luminositySolar, edgeAu, temperatureK, fixture and retrieved." );
         for ( int i = 1; i < Bodies.Length; ++i )
             if ( Bodies[i].Parent == 0 && HeliocentricAxis( i ) >= EdgeAu * SolarCatalog.Scale.EarthOrbit )
                 throw new InvalidDataException( $"{file}.json body {Bodies[i].Id} orbits outside edgeAu." );

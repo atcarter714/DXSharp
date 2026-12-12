@@ -27,7 +27,8 @@ void ExpandOrbits(uint3 thread : SV_DispatchThreadID) {
     float3 accelerationBound = abs(Project(arc.radial.xyz, 0)) + abs(Project(arc.tangent.xyz, 0));
     float2 pending[18];
     pending[0] = float2(-arc.pivot.w, arc.pivot.w);
-    int depth = 1;
+    // An empty arc (a system with fewer orbits than the buffer holds) emits nothing.
+    int depth = arc.pivot.w > 0 ? 1 : 0;
     [loop] for (int visit = 0; visit < 96 && depth > 0 && count < capacity; ++visit) {
         float2 interval = pending[--depth];
         float middle = (interval.x + interval.y) * 0.5;

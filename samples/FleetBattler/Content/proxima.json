@@ -9,9 +9,12 @@
       "archive": "NASA Exoplanet Archive",
       "archiveUrl": "https://exoplanetarchive.ipac.caltech.edu/overview/proxima%20Cen",
       "luminositySolar": 0.00158,
-      "luminositySource": "Faria et al. 2022, log10 L = -2.8",
+      "temperatureK": 2900,
+      "luminositySource": "Faria et al. 2022: log10 L = -2.8 and Teff 2900 K",
       "distanceParsec": 1.30119,
       "edgeAu": 6,
+      "beltInnerAu": 2.2,
+      "beltOuterAu": 2.8,
       "note": "edgeAu is the navigable chart's radius, a game choice past the candidate planet c and the fictional belt."
     }
   ],
@@ -72,7 +75,7 @@
       "index": 3,
       "name": "EMBER",
       "archiveName": "Proxima Cen d",
-      "kind": "HOT SUB-EARTH",
+      "kind": "INNER SUB-EARTH",
       "parent": 0,
       "axisAu": 0.02885,
       "eccentricity": 0.04,

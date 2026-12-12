@@ -184,7 +184,10 @@ internal sealed partial class FleetSimulation {
         if ( charter == ReceiverCharter.Shared ) {
             Refund( new( 0, 0, 30 ) );
         } else {
-            var point = _bodyStore.Poses[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
+            // The rival arrives beside the parked expedition: on the board just off the planet, at true scale on the same
+            // parking orbit, a few kilometres along it.
+            var point = _bodyStore.Poses[Homeworld].Center + (TrueScale
+                ? new System.Numerics.Vector2( OrbitRadius( Homeworld, 1 ), 15 ) : new System.Numerics.Vector2( 45, 15 ));
             int rival = AddSquad( 2, (int)FactionId.Rival, point, design: new( WeaponKind.Rail, false ) );
             Orbit( new( rival ), Homeworld );
         }

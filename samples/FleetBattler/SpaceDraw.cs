@@ -337,7 +337,7 @@ internal static class SpaceDraw {
             if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy);
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
-            uint slots = solar ? SolarSlots : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
+            uint slots = solar ? (SiteTint.z > .5 ? (uint)(SiteTint.z + .5) : SolarSlots) : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
             // The camera's axes, from the rows of the orthographic inverse: across, up the screen, and into it.
             float3 right = normalize(InverseViewProjection[0].xyz), up = normalize(InverseViewProjection[1].xyz);
             float3 toward = -normalize(InverseViewProjection[2].xyz);
@@ -452,7 +452,7 @@ internal static class SpaceDraw {
             }
             // The star's w is its temperature; a generated system adds its surface seed as the fraction, which the
             // star shader cannot see and the planet shader reads back with frac().
-            if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount
+            if ( i == 0 ) projected.W = fleet.TrueScale ? fleet.Physical.TemperatureK : fleet.SystemIndex >= CelestialSystem.AuthoredCount
                 ? Exoplanets.Get( fleet.SystemIndex ).Temperature + SurfaceCatalog.SystemSeed( fleet.SystemIndex ) : 5772;
             values[5 + i] = projected;
         }
@@ -476,8 +476,8 @@ internal static class SpaceDraw {
         }
         values[12] = fleet.TrueScale ? new Vector4( 1, 0, 0, 0 ) : fleet.ChartOnly ? new Vector4( 0, 1, 0, 0 ) : fleet.Frontier ? Vector4.Zero : tint;
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
-        // under 2^24, so the float carries it exactly.
-        if ( fleet.Frontier && !fleet.TrueScale ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
+        // under 2^24, so the float carries it exactly. Sol leaves it zero and paints its own bodies.
+        if ( fleet.Frontier && !fleet.IsSol ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
         values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ) / worldPerPixel, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;

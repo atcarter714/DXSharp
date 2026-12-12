@@ -49,12 +49,14 @@ internal sealed partial class FleetSimulation {
     internal static bool IsFoodFacility( PlanetFacility facility ) =>
         facility is PlanetFacility.Hydroponics or PlanetFacility.Greenhouse or PlanetFacility.Bioreactor;
 
-    // Percent of Earth's sunlight at the body, from its heliocentric distance in Sol (a moon takes its planet's), capped
-    // at Earth's. Other systems have no physical sunlight model yet and count as fully lit.
+    // Percent of Earth's sunlight at the body, capped at Earth's: the star's luminosity over the square of the body's
+    // distance (a moon takes its planet's). Proxima b gets about two thirds. Board systems have no physical starlight
+    // and count as fully lit.
     internal int Sunlight( int body ) {
         if ( !TrueScale || body <= 0 || body >= _bodyStore.Poses.Length ) return 100;
         float au = SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) );
-        return au <= 1 ? 100 : (int)MathF.Round( 100 / (au * au) );
+        float luminosity = Physical.LuminositySolar;
+        return au * au <= luminosity ? 100 : (int)MathF.Round( 100 * luminosity / (au * au) );
     }
 
     // A farm's weekly food: greenhouses grow in proportion to their sunlight; grow lights and bioreactors do not care.

@@ -89,6 +89,7 @@ internal static class FleetQualification {
         VerifyOrbits( );
         VerifyAudio( );
         VerifyExpedition( );
+        VerifyProximaTrueScale( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
     }
 
@@ -317,9 +318,10 @@ internal static class FleetQualification {
                 (slots.Giant == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.IceGiant )) == (profile.OuterClass == BodyClass.IceGiant),
                 $"system {system} dresses its worlds from its profile" );
         }
-        Require( SurfaceCatalog.ForSystem( 0 ) == SurfaceCatalog.Solar && SurfaceCatalog.ForSystem( 1 ) == SurfaceCatalog.Classic &&
+        Require( SurfaceCatalog.ForSystem( 0 ) == SurfaceCatalog.Solar && SurfaceCatalog.ForSystem( 1 ) == SurfaceCatalog.Proxima &&
+            SurfaceCatalog.ForSystem( 2 ) == SurfaceCatalog.Classic &&
             Enumerable.Range( CelestialSystem.AuthoredCount, 40 ).Select( SurfaceCatalog.SystemSeed ).Distinct( ).Count( ) > 30,
-            "Sol keeps its bodies, authored systems keep the classic look, and generated systems differ" );
+            "Sol keeps its bodies, Proxima paints its measured worlds, other authored systems keep the classic look, and generated systems differ" );
 
         // The shader table always holds every slot, with no trailing comma or bad number.
         string hlsl = catalog.Hlsl( );
@@ -1058,7 +1060,7 @@ internal static class FleetQualification {
 
         // Sol's pilots fly true conics, so the scripted pass is refused there; the board systems beyond Sol still fly it.
         Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ), "Sol refuses a scripted flyby" );
-        var flyby = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        var flyby = new FleetSimulation( 3, 37, frontier: true, system: 2 );
         Require( flyby.FlyPast( scout, FleetSimulation.Homeworld ), "plot a powered approach, ballistic assist and capture" );
         int flightTicks = flyby.RouteTicks( scout );
         bool gravityAssist = false, braking = false;
@@ -2279,7 +2281,7 @@ internal static class FleetQualification {
     }
 
     private static void VerifySolarPresentation( ) {
-        var (inner, outer) = ComputeTraffic.Belt( solar: true );
+        var (inner, outer) = ComputeTraffic.Belt( SystemCatalog.Sol );
         Require( inner > SolarCatalog.Get( 7 ).Axis && outer < SolarCatalog.Get( 2 ).Axis &&
             SolarCatalog.Get( SolarCatalog.Ceres ).Axis is var ceres && ceres > inner && ceres < outer,
             "the main belt lies between Mars and Jupiter and contains Ceres" );
@@ -2432,6 +2434,48 @@ internal static class FleetQualification {
             remote.ShipName( 1 ) == "MARINER" && remote.Hull( 1 ) == 102 && remote.Shield( 1 ) == 28 &&
             remote.Armor( 1 ) == 23 && remote.Loadout( 1 ) == hull.Design,
             "expedition arrival consumes its manifest once and preserves the frigate's fit and condition" );
+    }
+
+    // Proxima flies at true scale from its fixture: the measured worlds, the red dwarf's light, a belt the scout reaches on
+    // its own engines, and an expedition that parks in orbit of the Receiver World rather than on a board.
+    private static void VerifyProximaTrueScale( ) {
+        var proxima = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        Require( proxima.TrueScale && !proxima.IsSol && proxima.Bodies.Length == SystemCatalog.Proxima.Count &&
+            proxima.BoardRadius == FleetSimulation.AuKm && proxima.BodyName( FleetSimulation.Homeworld ) == "RECEIVER WORLD" &&
+            !new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale,
+            "Proxima reads its fixture at true scale; the other authored systems stay on the board" );
+        double axisKm = WorldPoint.Distance( proxima.Bodies[FleetSimulation.Homeworld].Center, proxima.Bodies[0].Center );
+        Require( Math.Abs( axisKm / FleetSimulation.AuKm - 0.04856 ) < 0.04856 * 0.03,
+            $"the Receiver World orbits 0.0486 AU from the star ({axisKm / FleetSimulation.AuKm:F4} AU)" );
+        Require( proxima.Sunlight( FleetSimulation.Homeworld ) is >= 64 and <= 70 && proxima.Sunlight( 2 ) < 2 &&
+            new FleetSimulation( 3, 37, frontier: true ).Sunlight( FleetSimulation.Homeworld ) == 100,
+            $"a red dwarf lights its close world at about two thirds of Earth's sunlight ({proxima.Sunlight( FleetSimulation.Homeworld )}%)" );
+        Require( !proxima.RequiresDrive( CelestialSystem.OuterBelt ) &&
+            proxima.RequiresDrive( 2 ) == (SystemCatalog.Proxima.HeliocentricAxis( 2 ) > SolarCatalog.Axis( SolarCatalog.Scale.UnpoweredReachAu )),
+            "the Cinder Belt is in reach without the deep-space drive, the candidate planet only past the unpowered reach" );
+        var (inner, outer) = ComputeTraffic.Belt( proxima );
+        Require( inner < SystemCatalog.Proxima.Get( CelestialSystem.OuterBelt ).Axis && outer > SystemCatalog.Proxima.Get( CelestialSystem.OuterBelt ).Axis &&
+            ComputeTraffic.Belt( SystemCatalog.Sol ) != (inner, outer),
+            "Proxima's belt particles fill the Cinder Belt, not Sol's main belt" );
+        Require( SurfaceCatalog.BodySlot( proxima, CelestialSystem.OuterBelt ) == SurfaceCatalog.ArchetypeSlot( SurfaceArchetype.Asteroid ) &&
+            SurfaceCatalog.BodySlot( new FleetSimulation( 3, 37, frontier: true ), CelestialSystem.OuterBelt ) == CelestialSystem.OuterBelt,
+            "a Proxima body past the backdrop wears its class's style, a Sol body its own" );
+
+        var remote = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
+        var hull = new ExpeditionHull( HullRole.Frigate, remote.FrigateDesign, 102, 28, 23, FleetStance.Passive, "MARINER" );
+        Require( remote.Receive( new Expedition( FleetSimulation.Proxima, 120, [hull], new( 45, 20 ) ), 120 ), "the expedition arrives" );
+        int ship = Enumerable.Range( 0, 8 ).First( i => remote.ShipName( i ) == "MARINER" );
+        var mariner = new FleetSelection( remote.SquadronOf( ship ), ship );
+        Require( remote.CanReach( mariner, CelestialSystem.OuterBelt ) && !remote.FlyPast( mariner, 3 ),
+            "the expedition can fly to the belt on its own engines, and true-scale pilots refuse a scripted flyby in Proxima too" );
+        var world = remote.Bodies[FleetSimulation.Homeworld];
+        double sphere = SystemCatalog.Proxima.Ephemeris.SphereOfInfluence[FleetSimulation.Homeworld];
+        double parked = WorldPoint.Distance( remote.Center( mariner ), world.Center );
+        for ( int i = 0; i < 600; ++i ) remote.Step( );
+        world = remote.Bodies[FleetSimulation.Homeworld];
+        double later = WorldPoint.Distance( remote.Center( mariner ), world.Center );
+        Require( parked > world.Radius && parked < sphere && later > world.Radius && later < sphere,
+            $"the expedition parks in orbit of the Receiver World and stays there ({parked:F0} km, then {later:F0} km; sphere {sphere:F0} km)" );
     }
 
     private static void VerifyAudio( ) {

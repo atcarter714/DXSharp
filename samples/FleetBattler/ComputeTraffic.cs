@@ -105,7 +105,7 @@ internal sealed class ComputeTraffic : IDisposable {
         constants[6] = (uint)fleet.SystemIndex;
         int count = Math.Min( PrimaryBodies, fleet.Bodies.Length );
         constants[7] = (uint)count;
-        var (inner, outer) = Belt( fleet.TrueScale );
+        var (inner, outer) = Belt( fleet );
         constants[8] = BitConverter.SingleToUInt32Bits( inner );
         constants[9] = BitConverter.SingleToUInt32Bits( outer );
         constants[10] = BitConverter.SingleToUInt32Bits( fleet.TrueScale ? SolarCatalog.Scale.EarthOrbit : 0 );
@@ -165,9 +165,11 @@ internal sealed class ComputeTraffic : IDisposable {
     internal static float RenderTime( int tick, float interpolation ) =>
         (float)(Math.Max( 0, tick - 1 + (double)interpolation ) * FleetSimulation.StepSeconds);
 
-    internal static (float Inner, float Outer) Belt( bool solar ) => solar
-        ? (SolarCatalog.Axis( SolarCatalog.MainBeltInnerAu ), SolarCatalog.Axis( SolarCatalog.MainBeltOuterAu ))
-        : (0.59f, 0.74f);
+    // The belt the particles fill, in board radii: a true-scale system's own (Sol's main belt, Proxima's Cinder Belt),
+    // or the classic board's ring.
+    internal static (float Inner, float Outer) Belt( FleetSimulation fleet ) => fleet.TrueScale ? Belt( fleet.Physical ) : (0.59f, 0.74f);
+    internal static (float Inner, float Outer) Belt( SystemCatalog system ) =>
+        (SolarCatalog.Axis( system.BeltAu.Inner ), SolarCatalog.Axis( system.BeltAu.Outer ));
 
     internal void RecordDebris( GraphicsCommandList commands, Matrix4x4 viewProjection, int width, int height, float halfHeight ) {
         if ( DebrisCount == 0 ) return;

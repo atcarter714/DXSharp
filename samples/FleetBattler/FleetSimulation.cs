@@ -104,7 +104,7 @@ internal sealed partial class FleetSimulation {
         PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
-        _physical = frontier && system == 0 ? SystemCatalog.Sol : null;
+        _physical = frontier ? SystemCatalog.For( system ) : null;
         _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
         _rivalPatrol = rivalPatrol;
@@ -137,7 +137,9 @@ internal sealed partial class FleetSimulation {
             if ( IsSol ) OpenFrontier( );
             else {
                 var contact = system switch { 3 => FactionId.Compact, 4 or 5 => FactionId.Consortium, _ => FactionId.Merchants };
-                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + new Vector2( 30, 5 ), HullRole.Freighter );
+                // At true scale a berth is the body's parking orbit, kilometres out; a board keeps its fixed offset.
+                var berth = TrueScale ? new Vector2( OrbitRadius( 2, 1 ), 0 ) : new Vector2( 30, 5 );
+                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + berth, HullRole.Freighter );
                 Park( merchant, 2 );
                 if ( system >= 3 ) {
                     var visitor = contact == FactionId.Compact ? FactionId.Consortium : FactionId.Compact;
@@ -156,7 +158,7 @@ internal sealed partial class FleetSimulation {
     internal int WorldTick => _ephemerisEpoch + Tick;
 
     internal void AlignEphemeris( int campaignTick ) {
-        if ( ExpeditionArrived || TrueScale ) return;
+        if ( ExpeditionArrived || IsSol ) return;
         _ephemerisEpoch = campaignTick - Tick;
         RematchOrbits( );
     }
