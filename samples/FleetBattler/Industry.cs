@@ -63,7 +63,8 @@ internal sealed partial class FleetSimulation {
     private int ScienceInterval => FrontierProgression ? EconomyInterval * 2 : EconomyInterval;
     internal bool Established => Frontier && Solar;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + (Researched( ResearchCatalog.Current.Resolve( "ParallelComputing" ) ) ? 1 : 0);
+    private int ResearchBaseRate => FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / ResearchWork( Tech( topic ) ) : 0;
     internal bool HabitationUpgrade => Researched( ResearchTopic.Habitation );
