@@ -53,7 +53,12 @@ internal sealed partial class FleetSimulation {
                 double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons;
                 if ( flight.Tons[recipient] < full && flight.Tons[donor] > flight.DryTons[donor] ) {
                     double amount = SharePropellant( flight, donor, recipient, full );
-                    if ( amount <= 0 ) continue;
+                    if ( amount <= 0 ) {
+                        // The pilot's normal arrival slack is wider than the transfer envelope.
+                        // Replan rather than holding an unusable rendezvous indefinitely.
+                        pilots.Assign( flight, donor, PilotGoal.Meet( recipient, 5 ) );
+                        continue;
+                    }
                     if ( pilots.Phase[recipient] == PilotPhase.Stranded )
                         pilots.Assign( flight, recipient, pilots.Goal[recipient] );
                 }
