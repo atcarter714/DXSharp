@@ -20,6 +20,9 @@
     { "id": "cargo.Freighter", "value": 40, "note": "Food one freighter hull carries per trip." },
     { "id": "staff.Mine", "value": 2, "note": "Workers a colony extraction rig needs for its crew bonus." },
     { "id": "staff.Lab", "value": 2, "note": "Workers a colony research lab needs for its crew bonus." },
+    { "id": "energy.Hydroponics", "value": 1, "note": "Weekly energy each online orbital hydroponics module draws for its grow lights." },
+    { "id": "energy.Bioreactor", "value": 2, "note": "Weekly energy each online bioreactor farm draws. It grows food anywhere, sunlight or not." },
+    { "id": "greenhouse-min-light", "value": 25, "note": "Percent of Earth's sunlight below which surface greenhouses cannot be built. Their output scales with the light they get." },
     { "id": "crew-bonus", "value": 1, "note": "Extra weekly output of a staffed, fed colony rig or lab." }
   ]
 }

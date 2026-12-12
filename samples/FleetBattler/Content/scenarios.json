@@ -100,7 +100,7 @@
     {
       "id": "lunar-larder",
       "name": "Lunar Larder",
-      "description": "Three settlers hold a landing depot at Luna with four weeks of food. Run Earth's surplus out on the freighter, build orbital hydroponics with your constructors, and keep the colony fed while it grows.",
+      "description": "Three settlers hold a landing depot at Luna with four weeks of food. Run Earth's surplus out on the freighter, raise greenhouses on the surface or orbital hydroponics with your constructors, and keep the colony fed while it grows.",
       "ore": 160,
       "energy": 90,
       "science": 40,

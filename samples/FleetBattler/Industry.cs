@@ -87,8 +87,8 @@ internal sealed partial class FleetSimulation {
         StructureOutput( PlanetFacility.Soletta ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (NavalUsed + 1) / 2 +
         (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 +
-        // Grow lights run on power: each hydroponics module draws a unit of energy a week.
-        _sites.OnlineCount( PlanetFacility.Hydroponics, Tick ) -
+        // Grow lights and bioreactors run on power, at the weekly draw food.json gives each farm.
+        FarmEnergy( ) -
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
         (Researched( ResearchTopic.ConvoyWindows ) ? Tech( ResearchTopic.ConvoyWindows ).UpkeepReduction : 0) );
     internal int ScienceIncome => StructureOutput( PlanetFacility.Lab ) + StructureOutput( PlanetFacility.Observatory );

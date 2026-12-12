@@ -46,14 +46,35 @@ internal sealed partial class FleetSimulation {
     internal int FoodDemand( int body ) => HomeworldExports( body ) || body == Homeworld ? 0 : Rationed( body, _population[body] * Food.Consumption );
     private int Rationed( int body, int demand ) => _food.Rationing[body] ? (demand * Food.RationPercent + 50) / 100 : demand;
 
-    internal static bool IsFoodFacility( PlanetFacility facility ) => facility == PlanetFacility.Hydroponics;
+    internal static bool IsFoodFacility( PlanetFacility facility ) =>
+        facility is PlanetFacility.Hydroponics or PlanetFacility.Greenhouse or PlanetFacility.Bioreactor;
+
+    // Percent of Earth's sunlight at the body, from its heliocentric distance in Sol (a moon takes its planet's), capped
+    // at Earth's. Other systems have no physical sunlight model yet and count as fully lit.
+    internal int Sunlight( int body ) {
+        if ( !Solar || body <= 0 || body >= _bodyStore.Poses.Length ) return 100;
+        float au = SolarCatalog.AuOf( SolarCatalog.HeliocentricAxis( body ) );
+        return au <= 1 ? 100 : (int)MathF.Round( 100 / (au * au) );
+    }
+
+    // A farm's weekly food: greenhouses grow in proportion to their sunlight; grow lights and bioreactors do not care.
+    internal int FarmOutput( int body, PlanetFacility facility ) =>
+        facility == PlanetFacility.Greenhouse ? SiteOutput( body, facility ) * Sunlight( body ) / 100 : SiteOutput( body, facility );
+
+    // Weekly energy the online farms draw.
+    private int FarmEnergy( ) {
+        int draw = 0;
+        foreach ( var facility in Facilities )
+            if ( IsFoodFacility( facility ) ) draw += _sites.OnlineCount( facility, Tick ) * Food.Energy[(int)facility];
+        return draw;
+    }
 
     // What body grows in a week: its farms, and in Sol the homeworld's exportable surplus.
     internal int FoodProduction( int body ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return 0;
         int food = HomeworldExports( body ) ? Food.HomeworldSurplus : 0;
         foreach ( var facility in Facilities )
-            if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += SiteOutput( body, facility );
+            if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += FarmOutput( body, facility );
         return food;
     }
 

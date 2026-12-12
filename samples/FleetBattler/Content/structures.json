@@ -199,6 +199,36 @@
       "upgradeOre": 18,
       "upgradeEnergy": 12,
       "upgradeTicks": 300
+    },
+    {
+      "id": "Greenhouse",
+      "name": "Surface greenhouses",
+      "layer": "Surface",
+      "ore": 22,
+      "energy": 6,
+      "ticks": 120,
+      "output": 5,
+      "upgradeBonus": 3,
+      "buildRequires": "ClosedEcology",
+      "requires": "ClosedEcology",
+      "upgradeOre": 14,
+      "upgradeEnergy": 6,
+      "upgradeTicks": 300
+    },
+    {
+      "id": "Bioreactor",
+      "name": "Bioreactor farms",
+      "layer": "Surface",
+      "ore": 40,
+      "energy": 24,
+      "ticks": 180,
+      "output": 7,
+      "upgradeBonus": 4,
+      "buildRequires": "ClosedEcology",
+      "requires": "ClosedEcology",
+      "upgradeOre": 24,
+      "upgradeEnergy": 16,
+      "upgradeTicks": 420
     }
   ]
 }
