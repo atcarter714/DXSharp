@@ -87,7 +87,8 @@ internal sealed class ComputeTactics : ITacticalSolver, IDisposable {
         commands.Transition( _readings!, ResourceState.Common, ResourceState.UnorderedAccess );
         var jobs = new ComputeJobBatch( commands, _buffers );
         ReadOnlySpan<uint> counts = [(uint)request.ContactCount, (uint)request.ProbeCount, 0, 0];
-        jobs.Dispatch( _forces!, (uint)request.ProbeCount, GroupSize, readSlots: 0b011, writeSlots: 0b100, counts );
+        jobs.DispatchGroups( _forces!, DispatchGrid.ForElements( (uint)request.ProbeCount, 1, 1, GroupSize ),
+            readSlots: 0b011, writeSlots: 0b100, counts );
         commands.Transition( _readings!, ResourceState.UnorderedAccess, ResourceState.CopySource );
         commands.CopyBuffer( _readings!, _readbacks[slot]!, (ulong)request.ProbeCount * ReadingBytes );
         commands.Transition( _readings!, ResourceState.CopySource, ResourceState.Common );
