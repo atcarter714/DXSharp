@@ -116,9 +116,8 @@ internal sealed class CommandSelection {
         var centroid = sum.Mean( Count );
         for ( int squad = 0; squad < selectedPerSquad.Length; ++squad ) {
             if ( selectedPerSquad[squad] == 0 || selectedPerSquad[squad] != fleet.ShipCount( squad ) ) continue;
-            // Solar ships can be separated by millions of kilometres even in one fleet.
-            // Plot from each actual flight state instead of a detached squad centroid.
-            if ( fleet.Solar ) continue;
+            // Preserve squad-level order identity for complete selections. Sol's pilot
+            // already plans each member from its individual physical flight row.
             Order( new( squad ), fleet.Center( squad ) );
             selectedPerSquad[squad] = 0;
         }
