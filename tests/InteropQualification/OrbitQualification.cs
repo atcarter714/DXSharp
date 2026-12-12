@@ -132,10 +132,10 @@ internal static class OrbitQualification {
 
     private static void VerifyCalendar( ) {
         var calendar = CampaignCalendar.Current;
-        Require( calendar.Start == new DateTime( 2075, 1, 1, 0, 0, 0, DateTimeKind.Utc ) && Math.Abs( calendar.StartSeconds / Day - 27_393.5 ) < 1e-9 &&
-            CampaignCalendar.Format( calendar.StartSeconds + 1.5 * Day ) == "2075.01.02 12:00" && calendar.Warps[0] == 1 &&
+        Require( calendar.Start == new DateTime( 2050, 4, 1, 0, 0, 0, DateTimeKind.Utc ) && Math.Abs( calendar.StartSeconds / Day - 18352.5 ) < 1e-9 &&
+            CampaignCalendar.Format( calendar.StartSeconds + 1.5 * Day ) == "2050.04.02 12:00" && calendar.Warps[0] == 1 &&
             calendar.Warps[calendar.DefaultWarp] == Day && calendar.WarpNames.Length == calendar.Warps.Length,
-            "the campaign starts on 2075-01-01 at a day a second, with warps from real time up" );
+            "the campaign starts on 2050-04-01 at a day a second, with warps from real time up" );
     }
 
     private static void VerifyLambert( ) {
