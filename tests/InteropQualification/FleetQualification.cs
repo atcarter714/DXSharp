@@ -515,8 +515,10 @@ internal static class FleetQualification {
         Require( fleet.Tick - before is 479 or 480, "4x advances four times as many ticks" );
         before = fleet.Tick;
         for ( int frame = 0; frame < 120; ++frame ) clock.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false );
-        Require( fleet.Tick - before is 3839 or 3840 && SolarCatalog.CalendarDays( 60 ) == 1d / 24 &&
-            FleetClock.Change( FleetClock.DefaultSpeed, faster: false ) == .75f && FleetClock.Change( 16, faster: true ) == 32,
+        Require( fleet.Tick - before is 30719 or 30720 && SolarCatalog.CalendarDays( 60 ) == 1d / 24 &&
+            FleetClock.Change( FleetClock.DefaultSpeed, faster: false ) == .75f && FleetClock.Change( 16, faster: true ) == 32 && FleetClock.Change( 32, faster: true ) == 64 &&
+            FleetClock.Change( 64, faster: true ) == 128 && FleetClock.Change( 128, faster: true ) == 256 &&
+            FleetClock.Change( 256, faster: true ) == 256 && FleetClock.Change( 256, faster: false ) == 128,
             "one real second advances one campaign hour with fractional and high-speed controls" );
         clock.Reset( );
         before = fleet.Tick;
@@ -524,7 +526,7 @@ internal static class FleetQualification {
             afterStep: () => Thread.SpinWait( 100 ), workBudget: TimeSpan.FromTicks( 1 ) );
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
-        Require( fleet.Tick - before is 31 or 32, "yielding keeps the unprocessed ticks available for the next frame" );
+        Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
     }
 
     private static void VerifyScoutToMars( ) {
