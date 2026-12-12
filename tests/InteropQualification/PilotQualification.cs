@@ -20,6 +20,7 @@ internal static class PilotQualification {
         VerifyPhobosWithoutPropellant( );
         VerifySunOrbit( );
         VerifyRendezvous( );
+        VerifyFuelRescue( );
         VerifyFall( );
     }
 
@@ -218,6 +219,48 @@ internal static class PilotQualification {
 
     // A scout ordered to meet a corvette 30 degrees ahead of it, 20 km higher: an intercept, a velocity match, and
     // station kept 10 km behind.
+    // A dry ship in an unsupplied orbit receives fuel from a separately orbiting donor.
+    // Use the actual moving-target pilot and integrator, not a synthetic position reset.
+    private static void VerifyFuelRescue( ) {
+        int mars = Sol.Find( "mars" );
+        double radius = Sol.Radius[mars] + 500;
+        var flight = new Flight( );
+        var (position, velocity) = Circular( mars, radius );
+        int donor = flight.Add( "Scout", mars, position, velocity );
+        var (targetPosition, targetVelocity) = Circular( mars, radius + 20, Math.PI / 6 );
+        int recipient = flight.Add( "Scout", mars, targetPosition, targetVelocity );
+        var ships = flight.Ships;
+        ships.Tons[recipient] = ships.DryTons[recipient];
+        var original = PilotGoal.Orbit( mars, radius + 150 );
+        flight.Order( recipient, original );
+        Require( !flight.Fly( Day, 60, recipient ) &&
+            flight.Pilots.Phase[recipient] == PilotPhase.Stranded &&
+            flight.Pilots.Failure[recipient] == PilotFailure.Propellant,
+            "dry scout remains stranded in an unsupplied Mars orbit" );
+        flight.Order( donor, PilotGoal.Meet( recipient, 5 ) );
+        double transferred = 0;
+        for ( double end = flight.Time + 10 * Day; flight.Time < end; ) {
+            FlightSystem.Step( Sol, ships, flight.Time, 60 );
+            flight.Time += 60;
+            Pilot.Step( Sol, ships, flight.Pilots, flight.Time );
+            if ( flight.Pilots.Phase[donor] is PilotPhase.Stranded or PilotPhase.Lost ) break;
+            if ( flight.Pilots.Phase[donor] != PilotPhase.Arrived ) continue;
+            double before = ships.Tons[donor] + ships.Tons[recipient];
+            transferred = FleetSimulation.SharePropellant( ships, donor, recipient, Drive.Hulls["Scout"].FullTons );
+            if ( transferred <= 0 ) continue;
+            Require( Math.Abs( before - ships.Tons[donor] - ships.Tons[recipient] ) < 1e-9,
+                "physical rescue conserves total vessel mass at transfer" );
+            break;
+        }
+        Require( transferred > 0, $"fuel donor rendezvous succeeds ({flight.Pilots.Phase[donor]} / {flight.Pilots.Failure[donor]}, separation {(ships.Position[donor]-ships.Position[recipient]).Length:F2} km)" );
+        flight.Pilots.Release( donor );
+        ships.Planned[donor] = false;
+        flight.Order( recipient, original );
+        Require( flight.Fly( 10 * Day, 60, recipient ) && Round( flight.Orbit( recipient ), original.Radius ),
+            $"refueled scout resumes its original mission ({flight.Pilots.Phase[recipient]} / {flight.Pilots.Failure[recipient]})" );
+        Console.WriteLine( $"PASS: orbital fuel rescue transferred {transferred:F2} tonnes and resumed the stranded scout's mission." );
+    }
+
     private static void VerifyRendezvous( ) {
         int earth = Sol.Find( "earth" );
         var flight = new Flight( );

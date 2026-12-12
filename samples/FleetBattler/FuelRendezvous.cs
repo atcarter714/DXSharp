@@ -3,6 +3,17 @@ using FleetBattler.Orbits;
 namespace FleetBattler;
 
 internal sealed partial class FleetSimulation {
+    internal int FuelRecipient( FleetSelection unit ) {
+        int ship = RouteShip( unit );
+        if ( ship < 0 ) return -1;
+        var order = EffectiveOrder( new( SquadronOf( ship ), ship ) );
+        int target = order.FuelTarget - 1;
+        return Alive( target ) && ShipGeneration( target ) == order.FuelGeneration ? target : -1;
+    }
+
+    internal int CompletedFuelDeliveries { get; private set; }
+    internal double DeliveredPropellantTons { get; private set; }
+
     // Early recovery capability: ordinary ships can donate compatible drive propellant.
     // Dedicated cargo tankers can later use the same rendezvous protocol.
     internal bool OrderFuelRendezvous( int donor, int recipient ) {
@@ -59,6 +70,8 @@ internal sealed partial class FleetSimulation {
                         pilots.Assign( flight, donor, PilotGoal.Meet( recipient, 5 ) );
                         continue;
                     }
+                    ++CompletedFuelDeliveries;
+                    DeliveredPropellantTons += amount;
                     if ( pilots.Phase[recipient] == PilotPhase.Stranded )
                         pilots.Assign( flight, recipient, pilots.Goal[recipient] );
                 }
@@ -66,6 +79,7 @@ internal sealed partial class FleetSimulation {
             // Preserve actual position and velocity. End the delivery with an orbit order
             // at the donor's current radius rather than snapping back to its previous squad.
             int body = flight.Body[donor];
+            order = default; // Clear the delivery before SolOrder can reuse an existing order.
             order = SolOrder( new( SquadronOf( donor ), donor ), body, false, null, (float)flight.Position[donor].Length );
             PlanSol( new( SquadronOf( donor ), donor ) );
         }

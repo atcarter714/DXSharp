@@ -53,6 +53,8 @@ internal sealed partial class FleetHud {
         int ticks = fleet.ScheduledArrivalTicks( unit );
         int departure = fleet.DepartureTicks( unit );
         if ( navigation == NavigationPhase.Stranded ) length = CopyStatus( fleet.StrandedStatus( unit ), line );
+        else if ( fleet.FuelRecipient( unit ) is >= 0 and var recipient )
+            line.TryWrite( $"FUEL DELIVERY / {fleet.ShipName( recipient ) ?? FleetSimulation.RoleName( fleet.Role( fleet.SquadronOf( recipient ) ) )}", out length );
         else if ( departure > 0 ) line.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
         else if ( ticks > 0 ) line.TryWrite( $"ARRIVAL IN {TimeLeft( ticks, speed )}", out length );
         else if ( navigation != NavigationPhase.Parked ) length = CopyStatus( PhaseName( navigation ), line );
@@ -65,7 +67,7 @@ internal sealed partial class FleetHud {
                 _canvas.FitText( $"AUTO REFUEL IN ORBIT AT {fleet.BodyName( local.Body )}", x + 11, y + detailTop, 275, 1, EnergyTint );
             else {
                 _canvas.FitText( "AUTO REFUEL IN ORBIT AT EARTH, LUNA, OR COLONIES", x + 11, y + detailTop, 275, 1, EnergyTint );
-                _canvas.FitText( "ONLINE DEPOTS AND SKIMMERS ALSO REFUEL", x + 11, y + detailTop + 13, 275, 1, EnergyTint );
+                _canvas.FitText( "SELECT DONOR / SHIFT-RIGHT-CLICK THIS SHIP", x + 11, y + detailTop + 13, 275, 1, EnergyTint );
             }
             detailTop += 30;
         }
