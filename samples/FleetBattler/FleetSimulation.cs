@@ -85,6 +85,8 @@ internal sealed partial class FleetSimulation {
         internal byte Body, Construction;
         internal ServiceOrder Service;
         internal int Enemy, ServiceTicks;
+        // Friendly fuel rendezvous target plus one; generation guards reused ship slots.
+        internal int FuelTarget, FuelGeneration;
         // A contact too far off to chase straight (see FleetCombat.LongChase), plus one. The order flies a planned
         // transfer to the contact's planet and becomes an attack once the contact is within reach (see FollowPursuit).
         internal int Pursuit;
@@ -466,6 +468,7 @@ internal sealed partial class FleetSimulation {
         AdvanceProduction( );
         AdvanceIndustry( );
         AdvanceShipService( );
+        AdvanceFuelRendezvous( );
         ++Tick;
         // Campaign events, dispatches and the Proxima receiver, which read the finished tick.
         AdvanceFrontier( );
