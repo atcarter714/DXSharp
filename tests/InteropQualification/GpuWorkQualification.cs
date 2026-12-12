@@ -64,7 +64,40 @@ internal static class GpuWorkQualification {
         Require(second.CompletionValue>first.CompletionValue,"monotonic slot reuse");
         readback.Read<uint>(data);
         for(uint i=0;i<count;i++) Require(data[i]==i+14,"reused command slot result");
-        Console.WriteLine("PASS: GPU workload scheduler, 3D dispatch, UAV hazards, fence completion and recording recovery.");
+        var cpu = new ThreadPoolWorkScheduler(2);
+        uint[] prepared = new uint[count];
+        var preparation = cpu.Schedule(new Prepare(prepared), prepared.Length, 32);
+        using var upload = device.CreateBuffer(bytes, BufferMemory.Upload);
+        var third = gpu.Schedule(commands => {
+            upload.Write<uint>(prepared);
+            commands.Transition(values,ResourceState.Common,ResourceState.CopyDestination);
+            commands.CopyBuffer(upload,values,bytes);
+            commands.Transition(values,ResourceState.CopyDestination,ResourceState.UnorderedAccess);
+            var sequence = new ComputeSequence(commands);
+            ComputeBufferBinding[] bindings = [new(0,values,ComputeBufferKind.UnorderedAccess,true)];
+            sequence.Dispatch(increment,grid,bindings,1,parameters);
+            sequence.Dispatch(increment,grid,bindings,1,parameters);
+            sequence.Transition(values,ResourceState.UnorderedAccess,ResourceState.CopySource);
+            commands.CopyBuffer(values,readback,bytes);
+            sequence.Transition(values,ResourceState.CopySource,ResourceState.Common);
+        },second,preparation);
+        third.Complete();
+        readback.Read<uint>(data);
+        var verified = new int[data.Length];
+        var verification = gpu.ScheduleCpu(cpu,new Verify(data,verified),data.Length,32,third);
+        cpu.Complete(verification);
+        Require(verified.All(value => value == 1),"CPU-GPU-CPU dependency results");
+        Console.WriteLine("PASS: GPU workload scheduler, 3D dispatch, UAV hazards, fence completion, recording recovery and CPU/GPU dependency bridges.");
+    }
+    private readonly record struct Prepare(uint[] Data) : IBatchJob {
+        public void Execute(WorkRange range) {
+            for(int i=range.Start;i<range.End;i++) Data[i]=(uint)i*3;
+        }
+    }
+    private readonly record struct Verify(uint[] Data,int[] Verified) : IBatchJob {
+        public void Execute(WorkRange range) {
+            for(int i=range.Start;i<range.End;i++) Verified[i]=Data[i]==(uint)i*3+14?1:0;
+        }
     }
     private static void Require(bool condition,string name) {
         if(!condition) throw new InvalidOperationException("GPU workload qualification: "+name);
