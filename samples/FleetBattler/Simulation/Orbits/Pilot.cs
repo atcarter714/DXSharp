@@ -480,6 +480,13 @@ internal static class Pilot {
             }
         }
         c.Leg = default;
+        // A safe bound eccentric orbit is already a valid Lambert departure state.
+        // Do not circularize a heliocentric transfer just because the destination changed.
+        var orbit = c.Orbit;
+        if ( c.Body == 0 && orbit.Bound && orbit.Periapse >= Safe( c.System, c.Body ) ) {
+            Depart( c, aim, radius );
+            return;
+        }
         if ( !Ready( c, out double settle ) ) {
             Settle( c, settle, false );
             return;
