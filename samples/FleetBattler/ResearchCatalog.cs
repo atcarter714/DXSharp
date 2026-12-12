@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace FleetBattler;
 
-internal enum ResearchBranch { Industry, Propulsion, Sensors, Warfare, Infrastructure, Doctrine, Count }
+internal enum ResearchBranch { Industry, Propulsion, Sensors, Warfare, Infrastructure, Doctrine, Computing, Count }
 internal enum ContentArt : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Receiver, Flyby, Burn }
 
 internal sealed record Technology( string Name, string Benefit, string Description, ContentArt Artwork,
