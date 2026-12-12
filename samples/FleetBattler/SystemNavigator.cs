@@ -10,15 +10,15 @@ internal static class SystemNavigator {
     // The star and planets in Sol; elsewhere every body but the belt.
     internal static bool IsMajor( FleetSimulation fleet, int body ) {
         if ( body < 0 || body >= fleet.Bodies.Length ) return false;
-        if ( !fleet.Solar ) return body != CelestialSystem.OuterBelt;
-        ref readonly var data = ref SolarCatalog.Get( body );
+        if ( !fleet.TrueScale ) return body != CelestialSystem.OuterBelt;
+        ref readonly var data = ref fleet.CatalogBody( body );
         return body == 0 || data.Parent == 0 && data.Class is not (BodyClass.SmallBody or BodyClass.Moon);
     }
 
     // The body that orbits the star directly: a moon's planet, or the body itself.
     internal static int Host( FleetSimulation fleet, int body ) {
-        if ( !fleet.Solar ) return body;
-        while ( body > 0 && SolarCatalog.Get( body ).Parent > 0 ) body = SolarCatalog.Get( body ).Parent;
+        if ( !fleet.TrueScale ) return body;
+        while ( body > 0 && fleet.CatalogBody( body ).Parent > 0 ) body = fleet.CatalogBody( body ).Parent;
         return body;
     }
 
@@ -49,19 +49,19 @@ internal static class SystemNavigator {
         }
         // A moon steps back to its own planet first.
         if ( current != host ) previous = host;
-        float au = fleet.Solar ? SolarCatalog.AuOf( StarDistance( fleet, current, interpolation ) / fleet.BoardRadius ) : -1;
+        float au = fleet.TrueScale ? SolarCatalog.AuOf( StarDistance( fleet, current, interpolation ) / fleet.BoardRadius ) : -1;
         return new( current, previous, next, focused, au );
     }
 
     // Frame the planet and its nearby moons. Distant satellites remain reachable by zooming out.
     internal static float FrameZoom( FleetSimulation fleet, int body ) {
-        if ( fleet.Solar && body == 0 ) return SolarCatalog.Axis( 1.7f ) * 1.15f;
+        if ( fleet.TrueScale && body == 0 ) return SolarCatalog.Axis( 1.7f ) * 1.15f;
         float extent = fleet.Bodies[body].Radius * 6 / fleet.BoardRadius;
-        if ( fleet.Solar ) {
+        if ( fleet.TrueScale ) {
             float nearby = fleet.Bodies[body].Radius * 30 / fleet.BoardRadius;
             float closest = float.PositiveInfinity;
             for ( int moon = 1; moon < CelestialSystem.BodyCount; ++moon ) {
-                ref readonly var satellite = ref SolarCatalog.Get( moon );
+                ref readonly var satellite = ref fleet.CatalogBody( moon );
                 if ( satellite.Parent != body ) continue;
                 closest = MathF.Min( closest, satellite.Axis );
                 if ( satellite.Axis <= nearby ) extent = MathF.Max( extent, satellite.Axis * 1.3f );

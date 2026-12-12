@@ -31,7 +31,7 @@ internal sealed partial class FleetHud {
             float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
             if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
                  center.Y + radius < 0 || center.Y - radius > height ) continue;
-            ref readonly var world = ref SolarCatalog.Get( i );
+            ref readonly var world = ref fleet.CatalogBody( i );
             var position = fleet.VisualBody( i, interpolation ).Center;
             float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
             uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
@@ -202,22 +202,22 @@ internal sealed partial class FleetHud {
         }
         Span<int> order = stackalloc int[frame.Bodies.Length];
         int ordered = 0;
-        for ( int rank = 0; rank <= (fleet.Solar ? 4 : 0); ++rank )
+        for ( int rank = 0; rank <= (fleet.TrueScale ? 4 : 0); ++rank )
             for ( int i = 0; i < order.Length; ++i )
-                if ( !fleet.Solar || LabelRank( i, frame.Planet ) == rank ) order[ordered++] = i;
+                if ( !fleet.TrueScale || LabelRank( fleet, i, frame.Planet ) == rank ) order[ordered++] = i;
         foreach ( int i in order ) {
-            if ( productionOwner[i] != i || fleet.Solar && frame.Bodies[i].W is < 0 or > 1 ) continue;
+            if ( productionOwner[i] != i || fleet.TrueScale && frame.Bodies[i].W is < 0 or > 1 ) continue;
             var body = frame.Bodies[i] / _canvas.Scale;
             var name = fleet.BodyName( i );
             float textWidth = _canvas.TextWidth( name.Length, 1 );
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             bool pinned = pinnedMoons[i];
             if ( pinned ) {
-                int host = SolarCatalog.Get( i ).Parent;
+                int host = fleet.CatalogBody( i ).Parent;
                 var parent = frame.Bodies[host] / _canvas.Scale;
                 int satelliteRow = 0;
                 for ( int moon = host + 1; moon < i; ++moon )
-                    if ( pinnedMoons[moon] && SolarCatalog.Get( moon ).Parent == host ) ++satelliteRow;
+                    if ( pinnedMoons[moon] && fleet.CatalogBody( moon ).Parent == host ) ++satelliteRow;
                 float edge = MathF.Max( parent.Z, _canvas.TextWidth( fleet.BodyName( host ).Length, 1 ) / 2 ) + 12;
                 y = parent.Y + 6 + 26 * satelliteRow;
                 x = parent.X + edge;
@@ -269,7 +269,7 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( fleet.Solar ) {
+        if ( fleet.TrueScale ) {
             float nearest = 56;
             Vector2 anchor = default;
             for ( int i = 0; i < frame.KuiperLabels.Length; ++i ) {
@@ -330,7 +330,7 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( fleet.Solar && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship ) )
+        if ( fleet.TrueScale && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship ) )
             DrawLocalSensors( layout, fleet, frame.Selected.Ship, panels.ShipDetails );
 
         if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, frame.Speed );
@@ -371,7 +371,7 @@ internal sealed partial class FleetHud {
             : fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
-        Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.Solar ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
+        Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.IsSol ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
         if ( navigating ) DrawNavigator( layout, fleet, frame.NavigatorView!.Value );
         if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch );
         if ( fleet.Frontier ) OperationsFeedback( layout, frame );
@@ -473,7 +473,7 @@ internal sealed partial class FleetHud {
         _canvas.Text( ">", x + bar.Z - 16, y + 13, 1.15f, view.Next >= 0 ? White : Disabled );
         if ( view.Current < 0 ) return;
         // A shaded disc in the body's own color stands in for its icon; clicking it focuses the body.
-        var color = fleet.Solar ? new Vector4( SolarCatalog.Get( view.Current ).Color, 1 ) : view.Current == 0 ? SpaceDraw.Amber : Label;
+        var color = fleet.TrueScale ? new Vector4( fleet.CatalogBody( view.Current ).Color, 1 ) : view.Current == 0 ? SpaceDraw.Amber : Label;
         _canvas.Add( new( x + 31, y + 4, 26, 26 ), color * 1.6f, 0, 0, GlyphKind.Disc );
         _canvas.FitText( fleet.BodyName( view.Current ), x + 63, y + 7, bar.Z - 92, 1.2f, view.Focused ? SpaceDraw.Cyan : White );
         Span<char> line = stackalloc char[28];
@@ -485,10 +485,10 @@ internal sealed partial class FleetHud {
     }
 
     // Lower ranks are labelled first: the selected body, the Sun, planets, then small bodies and moons.
-    private static int LabelRank( int body, int planet ) {
+    private static int LabelRank( FleetSimulation fleet, int body, int planet ) {
         if ( body == planet ) return 0;
         if ( body == 0 ) return 1;
-        ref readonly var data = ref SolarCatalog.Get( body );
+        ref readonly var data = ref fleet.CatalogBody( body );
         return data.Parent > 0 ? 4 : data.Class is BodyClass.SmallBody or BodyClass.Moon ? 3 : 2;
     }
 
@@ -589,7 +589,7 @@ internal sealed partial class FleetHud {
         }
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
-            if ( fleet.Solar ) {
+            if ( fleet.TrueScale ) {
                 var scope = SensorArea( layout, panels.ShipDetails );
                 if ( scope.W >= 142 && Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
                 var camera = ObservationArea( layout, panels.ShipDetails );
@@ -616,7 +616,7 @@ internal sealed partial class FleetHud {
             if ( Contains( p, bar.X + bar.Z - 26, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, 1 );
             if ( Contains( p, bar.X + 30, bar.Y, bar.Z - 60, bar.W ) ) return new( HudAction.Navigate, 0 );
         }
-        if ( Contains( p, layout.Width - 127, layout.Bottom + 14, 104, 21 ) ) return fleet.Solar ? new( HudAction.ExpeditionRoute ) : fleet.Frontier ? new( HudAction.Command, (int)CommandAction.Orders ) : new( HudAction.Wing );
+        if ( Contains( p, layout.Width - 127, layout.Bottom + 14, 104, 21 ) ) return fleet.IsSol ? new( HudAction.ExpeditionRoute ) : fleet.Frontier ? new( HudAction.Command, (int)CommandAction.Orders ) : new( HudAction.Wing );
         if ( !panels.OutlinerCollapsed && p.X >= 23 && p.X < 162 && p.Y >= 106 ) {
             float rowY = p.Y - 106;
             int wanted = (int)(rowY / 24);
@@ -755,10 +755,10 @@ internal sealed partial class FleetHud {
                 ? Overlaps( label, InspectorX, 147, InspectorWidth, planet == 0 ? 60 : InspectorHeight )
                 : Overlaps( label, Right, 147, 171, planet > 0 ? 184 : planet == 0 ? 43 : 91 )) ||
             YardVisible && (!fleet.Frontier || planet < 0) && Overlaps( label, Right, Bottom - 71, 171, 63 ) ||
-            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.Solar ? 97 : 72 ) ||
+            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.TrueScale ? 97 : 72 ) ||
             fleet.Frontier && selected && details && planet < 0 && PlanetVisible && OverlapsDetails( label ) ||
-            fleet.Solar && selected && planet < 0 && SensorArea( this, details ) is { W: >= 142 } scope && Overlaps( label, scope.X, scope.Y, scope.Z, scope.W ) ||
-            fleet.Solar && selected && planet < 0 && ObservationArea( this, details ) is { W: > 0 } camera && Overlaps( label, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ||
+            fleet.TrueScale && selected && planet < 0 && SensorArea( this, details ) is { W: >= 142 } scope && Overlaps( label, scope.X, scope.Y, scope.Z, scope.W ) ||
+            fleet.TrueScale && selected && planet < 0 && ObservationArea( this, details ) is { W: > 0 } camera && Overlaps( label, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ||
             Overlaps( label, 14, Bottom, Width - 28, 50 );
 
         private bool OverlapsDetails( Vector4 label ) {

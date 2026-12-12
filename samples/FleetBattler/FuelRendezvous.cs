@@ -19,7 +19,7 @@ internal sealed partial class FleetSimulation {
     // Early recovery capability: ordinary ships can donate compatible drive propellant.
     // Dedicated cargo tankers can later use the same rendezvous protocol.
     internal bool OrderFuelRendezvous( int donor, int recipient ) {
-        if ( !Solar || donor == recipient || !Alive( donor ) || !Alive( recipient ) ||
+        if ( !TrueScale || donor == recipient || !Alive( donor ) || !Alive( recipient ) ||
              SideOf( donor ) != 0 || SideOf( recipient ) != 0 ) return false;
         var flight = _flight!;
         if ( (flight.CargoCapacity[donor] > 0 ? flight.CargoTons[donor] <= 0 : flight.Tons[donor] <= flight.InertTons( donor )) ||
@@ -53,7 +53,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private void AdvanceFuelRendezvous( ) {
-        if ( !Solar ) return;
+        if ( !TrueScale ) return;
         var flight = _flight!;
         var pilots = _pilots!;
         for ( int donor = 0; donor < Count; ++donor ) {

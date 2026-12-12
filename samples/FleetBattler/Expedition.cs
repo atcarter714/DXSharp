@@ -11,7 +11,7 @@ internal sealed partial class FleetSimulation {
     private static readonly ResourceCost ArrivalSupplies = new( 45, 20 );
     private bool _expeditionArrived, _expeditionDeparted;
     internal bool ExpeditionArrived => _expeditionArrived;
-    internal bool CanSeeContacts => !Frontier || Solar || _expeditionArrived;
+    internal bool CanSeeContacts => !Frontier || IsSol || _expeditionArrived;
     internal bool ChartOnly => Frontier && !CanSeeContacts;
 
     internal bool ExpeditionReadyInOrbit( int ship ) {
@@ -57,7 +57,7 @@ internal sealed partial class FleetSimulation {
 
     internal string? LaunchBlock( ReadOnlySpan<bool> selected ) {
         if ( _expeditionDeparted ) return "EXPEDITION ALREADY DISPATCHED";
-        if ( !Solar || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
+        if ( !IsSol || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
         if ( !FrontierProgression && ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
         if ( YardAt( Homeworld ) != 0 ) return "FINISH EARTH'S ORBITAL SHIPYARD";
         if ( SiteIntegrity( Homeworld, PlanetFacility.Yard ) < 50 ) return "RESTORE EARTH'S ORBITAL SHIPYARD";

@@ -314,6 +314,6 @@ internal sealed partial class FleetHud {
         internal float SiteRow( int rows, bool catalog ) =>
             rows <= 8 ? InspectorRow : MathF.Min( 30, (InspectorHeight - SiteTop - (catalog ? 8 : 22)) / rows );
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
-        internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.Solar ? 103 : 82);
+        internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.TrueScale ? 103 : 82);
     }
 }

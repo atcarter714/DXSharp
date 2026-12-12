@@ -414,7 +414,7 @@ internal static class FleetQualification {
             "moons that keep one face to their planet are recognised" );
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
-        Require( fleet.Solar, "the campaign opens in Sol" );
+        Require( fleet.IsSol && fleet.TrueScale, "the campaign opens in Sol, at true scale" );
         float worst = 1;
         for ( int check = 0; check < 9; ++check ) {
             foreach ( int body in new[] { moon, phobos, SolarCatalog.Charon, SolarCatalog.Triton } ) {
@@ -1185,7 +1185,7 @@ internal static class FleetQualification {
         }
 
         internal void Fly( int ticks ) {
-            if ( fleet.Solar ) {
+            if ( fleet.TrueScale ) {
                 FlySol( ticks );
                 return;
             }
@@ -2582,7 +2582,7 @@ internal static class FleetQualification {
     // the ship climbs out of a moon's sphere) a Hohmann transfer after the wait for its window; the real leg can take a
     // little longer, so a voyage is allowed a quarter more than its forecast.
     private static int Voyage( FleetSimulation fleet, FleetSelection unit ) =>
-        fleet.Solar ? fleet.RouteTicks( unit ) + fleet.RouteTicks( unit ) / 4 : fleet.RouteTicks( unit );
+        fleet.TrueScale ? fleet.RouteTicks( unit ) + fleet.RouteTicks( unit ) / 4 : fleet.RouteTicks( unit );
 
     // The first forecast can end at planetary arrival. The constructor still needs to rendezvous with the moving berth.
     private static int ConstructionLimit( FleetSimulation fleet, FleetSelection worker, PlanetFacility facility ) =>
@@ -2783,7 +2783,7 @@ internal static class FleetQualification {
     // limit is in ticks. By default it is fifteen days of campaign time in Sol (the 900 ticks it was when a tick was 24
     // calendar minutes) and 900 ticks on a board, whose tactical timings are not calendar time.
     private static void AdvanceUntil( FleetSimulation fleet, Func<bool> condition, string name, int limit = 0 ) {
-        if ( limit <= 0 ) limit = fleet.Solar ? Pacing.Ticks( 15 ) : 900;
+        if ( limit <= 0 ) limit = fleet.TrueScale ? Pacing.Ticks( 15 ) : 900;
         for ( int i = 0; i < limit && !condition( ); ++i ) fleet.Step( );
         Require( condition( ), name );
     }
@@ -3229,7 +3229,7 @@ internal static class FleetQualification {
         steady.LookAt( fleet, far );
         steady.ZoomBy( fleet, 1000, null );
         for ( int i = 0; i < 200; ++i ) steady.Update( fleet, 1, .05f );
-        var near = steady.Frame( fleet.BoardRadius, 16f / 9, fleet.Solar );
+        var near = steady.Frame( fleet.BoardRadius, 16f / 9, fleet.TrueScale );
         var screen = new Vector2( 1_600, 900 );
         var ship = far + new Vector2( .37f, -.21f );
         var shown = CommandSelection.Project( ship, near.Origin, near.ViewProjection, screen );

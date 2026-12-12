@@ -50,26 +50,26 @@ internal sealed class SystemCamera {
 
     internal SystemCamera( FleetSimulation fleet ) => Reset( fleet );
 
-    internal static float ClosestZoom( FleetSimulation fleet ) => fleet.Solar ? SolarCatalog.Scale.ClosestZoom : 0.045f;
+    internal static float ClosestZoom( FleetSimulation fleet ) => fleet.TrueScale ? SolarCatalog.Scale.ClosestZoom : 0.045f;
 
     internal static float OverviewZoom( FleetSimulation fleet ) =>
-        fleet.Solar ? fleet.NavigationRadius / fleet.BoardRadius * .88f : fleet.Frontier ? 2.8f : 2.5f;
+        fleet.TrueScale ? fleet.NavigationRadius / fleet.BoardRadius * .88f : fleet.Frontier ? 2.8f : 2.5f;
 
     // Sol opens on the homeworld framed with its moon, which at true scale is a few hundred thousand km across.
     internal static float DefaultZoom( FleetSimulation fleet ) =>
-        fleet.Solar ? SystemNavigator.FrameZoom( fleet, FleetSimulation.Homeworld ) : 0.85f;
+        fleet.TrueScale ? SystemNavigator.FrameZoom( fleet, FleetSimulation.Homeworld ) : 0.85f;
 
     // Home view: the homeworld in the solar system, the board's center elsewhere, with nothing gliding.
     internal void Reset( FleetSimulation fleet ) {
         Zoom = DefaultZoom( fleet );
         Yaw = 0;
         Tilt = CameraLimits.Current.TiltDefault;
-        Focus = fleet.Solar ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
+        Focus = fleet.TrueScale ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
         ViewFocus = Focus;
         ViewZoom = Zoom;
         ViewTilt = Tilt;
         ViewYaw = Yaw;
-        TrackedBody = fleet.Solar ? FleetSimulation.Homeworld : -1;
+        TrackedBody = fleet.TrueScale ? FleetSimulation.Homeworld : -1;
         TrackedUnit = null;
         _inspectUnit = false;
         _zoomingAtCursor = false;
@@ -96,7 +96,7 @@ internal sealed class SystemCamera {
         TrackedBody = -1;
         TrackedUnit = unit;
         _zoomingAtCursor = false;
-        _inspectUnit = inspect && fleet.Solar;
+        _inspectUnit = inspect && fleet.TrueScale;
         FollowAnchor = -1;
         Focus = UnitPosition( fleet, unit, interpolation );
         int parked = FollowBody( fleet, unit );
@@ -138,10 +138,10 @@ internal sealed class SystemCamera {
 
     // Zoom by wheel notches. When nothing is followed, the point under the cursor (anchor) stays put on screen.
     internal void ZoomBy( FleetSimulation fleet, float notches, WorldPoint? anchor ) {
-        float next = Math.Clamp( Zoom * MathF.Pow( fleet.Solar ? 0.8f : 0.85f, notches ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
+        float next = Math.Clamp( Zoom * MathF.Pow( fleet.TrueScale ? 0.8f : 0.85f, notches ), ClosestZoom( fleet ), OverviewZoom( fleet ) );
         if ( !Tracking && anchor is { } point ) {
             if ( next == Zoom ) return;
-            if ( fleet.Solar ) {
+            if ( fleet.TrueScale ) {
                 Focus = (ViewFocus + WorldPoint.Delta( point, ViewFocus ) * (1 - next / MathF.Max( ViewZoom, ViewLift ))).Clamp( fleet.NavigationRadius );
                 ViewZoom = MathF.Max( ViewZoom, ViewLift );
                 ViewLift = 0;
@@ -202,7 +202,7 @@ internal sealed class SystemCamera {
     // steps tens of kilometres at a time, coarser than a ship, so its depth range follows the view's size instead.
     internal CameraFrame Frame( FleetSimulation fleet, float aspect, float interpolation ) {
         float minimumEyeDistance = 0;
-        if ( fleet.Solar ) {
+        if ( fleet.TrueScale ) {
             float width = fleet.BoardRadius * MathF.Max( ViewZoom, ViewLift ) * MathF.Max( aspect, 1 / aspect );
             for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
                 var body = fleet.VisualBody( i, interpolation );
@@ -213,7 +213,7 @@ internal sealed class SystemCamera {
                     minimumEyeDistance = MathF.Max( minimumEyeDistance, (distance + extent) * 1.05f );
             }
         }
-        return Frame( fleet.BoardRadius, aspect, fleet.Solar, minimumEyeDistance );
+        return Frame( fleet.BoardRadius, aspect, fleet.TrueScale, minimumEyeDistance );
     }
 
     internal CameraFrame Frame( float boardRadius, float aspect, bool trueScale = false, float minimumEyeDistance = 0 ) {
@@ -247,7 +247,7 @@ internal sealed class SystemCamera {
         unit.IsShip ? fleet.VisualPosition( unit.Ship, interpolation ) : fleet.VisualCenter( unit, interpolation );
 
     private static int FollowBody( FleetSimulation fleet, FleetSelection unit ) =>
-        fleet.Solar ? fleet.SolFollowBody( unit ) : ParkedBody( fleet, unit );
+        fleet.TrueScale ? fleet.SolFollowBody( unit ) : ParkedBody( fleet, unit );
 
     // The body a unit sits parked around, or -1 while it flies or outside the campaign.
     internal static int ParkedBody( FleetSimulation fleet, FleetSelection unit ) {

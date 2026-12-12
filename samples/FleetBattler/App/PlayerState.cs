@@ -288,7 +288,7 @@ internal sealed class PlayerState {
 
     private void IssueTravel( bool survey ) {
         RouteNotice = Campaign.TravelBlock( Fleet, RouteTarget, Selection.Ships, survey );
-        if ( RouteNotice is not null && !survey && Fleet.FrontierProgression && Fleet.Solar && !Campaign.Arrived &&
+        if ( RouteNotice is not null && !survey && Fleet.FrontierProgression && Fleet.IsSol && !Campaign.Arrived &&
              RouteTarget == FleetSimulation.Proxima && SuggestedCrewBlock() is null ) {
             Fleet.SelectExpedition( Selection );
             RouteNotice = null;

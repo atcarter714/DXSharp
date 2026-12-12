@@ -64,8 +64,8 @@ internal sealed partial class FleetSimulation {
     }
 
     internal int FlybyDestination( int body ) {
-        if ( !Solar ) return body == Homeworld ? 3 : Homeworld;
-        int parent = SolarCatalog.Get( body ).Parent;
+        if ( !TrueScale ) return body == Homeworld ? 3 : Homeworld;
+        int parent = CatalogBody( body ).Parent;
         if ( parent > 0 && body != 3 ) return parent;
         return body switch {
             Homeworld => 3, 3 => 7, 2 => SolarCatalog.Europa, 8 => SolarCatalog.Titan,
@@ -75,7 +75,7 @@ internal sealed partial class FleetSimulation {
 
     internal bool FlyPast( FleetSelection unit, int body ) {
         // Sol's pilots fly real conics; a scripted pass past a body has no place among them.
-        if ( !Frontier || Solar || body <= 0 || body >= _bodyStore.Poses.Length || !CanReach( unit, body ) ) return false;
+        if ( !Frontier || TrueScale || body <= 0 || body >= _bodyStore.Poses.Length || !CanReach( unit, body ) ) return false;
         int target = FlybyDestination( body );
         if ( !CanReach( unit, target ) ) return false;
         var from = Center( unit );

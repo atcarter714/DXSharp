@@ -140,7 +140,7 @@ internal static class Program {
         using var menuArt = FleetHud.LoadMenuArtwork( device, commands );
         using var atlas = FleetHud.LoadAtlas( device, commands );
         using var particles = new SpaceParticles( device, commands, compiler, 2 );
-        using var orbitReadback = viewTest && fleet.Solar
+        using var orbitReadback = viewTest && fleet.TrueScale
             ? device.CreateBuffer( ComputeOrbitTracks.QualificationBytes, BufferMemory.Readback ) : null;
         if ( orbitReadback is not null ) orbitTracks.RecordQualification( commands, fleet, orbitReadback );
         commands.Close( );

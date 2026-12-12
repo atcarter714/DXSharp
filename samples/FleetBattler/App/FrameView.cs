@@ -68,13 +68,13 @@ internal sealed class FrameView( int siteSlots ) {
         float closest = 1;
         for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
             var screen = ScreenBodies[i];
-            if ( fleet.Solar && screen.W is < 0 or > 1 ) continue;
+            if ( fleet.TrueScale && screen.W is < 0 or > 1 ) continue;
             var label = BodyLabels[i];
             if ( label.Z > 0 && pixel.X >= label.X && pixel.X < label.X + label.Z &&
                  pixel.Y >= label.Y && pixel.Y < label.Y + label.W ) return i;
             float radius = MathF.Max( 8, screen.Z );
-            if ( fleet.Solar && SolarCatalog.Get( i ).Parent > 0 && label.Z <= 0 ) {
-                var parent = ScreenBodies[SolarCatalog.Get( i ).Parent];
+            if ( fleet.TrueScale && fleet.CatalogBody( i ).Parent > 0 && label.Z <= 0 ) {
+                var parent = ScreenBodies[fleet.CatalogBody( i ).Parent];
                 var separation = new Vector2( screen.X - parent.X, screen.Y - parent.Y );
                 if ( separation.LengthSquared( ) < MathF.Pow( MathF.Max( 8, parent.Z ) + radius, 2 ) ) continue;
             }

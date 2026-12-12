@@ -97,7 +97,7 @@ internal sealed partial class FleetSimulation {
         foreach ( var topic in scenario.Research ) PlayerFaction.Unlock( topic );
         // A seeded colony is surveyed, founded and supplied as if its colony ship had landed, then holds the scenario's food.
         foreach ( var colony in scenario.Colonies ) {
-            if ( !Solar || !Colonizable( colony.Body ) ) throw new InvalidDataException( $"Scenario colony at body {colony.Body} cannot be settled." );
+            if ( !TrueScale || !Colonizable( colony.Body ) ) throw new InvalidDataException( $"Scenario colony at body {colony.Body} cannot be settled." );
             _sites.Survey[colony.Body] = SurveyRequired;
             foreach ( var site in colony.Sites ) _sites[site][colony.Body] = 1;
             FoundColony( colony.Body, colony.Population );

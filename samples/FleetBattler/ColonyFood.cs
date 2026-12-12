@@ -52,8 +52,8 @@ internal sealed partial class FleetSimulation {
     // Percent of Earth's sunlight at the body, from its heliocentric distance in Sol (a moon takes its planet's), capped
     // at Earth's. Other systems have no physical sunlight model yet and count as fully lit.
     internal int Sunlight( int body ) {
-        if ( !Solar || body <= 0 || body >= _bodyStore.Poses.Length ) return 100;
-        float au = SolarCatalog.AuOf( SolarCatalog.HeliocentricAxis( body ) );
+        if ( !TrueScale || body <= 0 || body >= _bodyStore.Poses.Length ) return 100;
+        float au = SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) );
         return au <= 1 ? 100 : (int)MathF.Round( 100 / (au * au) );
     }
 

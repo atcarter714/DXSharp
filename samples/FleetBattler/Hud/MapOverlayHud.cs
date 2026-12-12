@@ -60,15 +60,16 @@ internal sealed partial class FleetHud {
 
     internal static void ResolveMapBodies( in FlightHudFrame frame, float scale, Span<int> owner, Span<bool> pinned ) {
         pinned.Clear( );
-        if ( !frame.Fleet.Solar ) {
+        if ( !frame.Fleet.TrueScale ) {
             for ( int i = 0; i < owner.Length; ++i ) owner[i] = i;
             return;
         }
-        var system = Orbits.Ephemeris.Sol;
+        var fleet = frame.Fleet;
+        var system = fleet.Physical.Ephemeris;
         float worldPerUiPixel = frame.WorldPerPixel * scale;
         for ( int i = 0; i < owner.Length; ++i ) {
             owner[i] = i;
-            if ( i == frame.TrackedBody || SolarCatalog.Get( i ).Parent is not (> 0 and var host) ) continue;
+            if ( i == frame.TrackedBody || fleet.CatalogBody( i ).Parent is not (> 0 and var host) ) continue;
             var orbit = system.Orbits[i];
             double extent = orbit.Apoapse;
             if ( i == frame.Planet || extent >= 42 * worldPerUiPixel ) {

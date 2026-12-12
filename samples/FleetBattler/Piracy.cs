@@ -94,7 +94,7 @@ internal sealed partial class FleetSimulation {
     // The guard rating of a body's defense platform: its output once online, scaled down as raiders damage it.
     internal int PlatformGuard( int body ) => SiteRemaining( body, PlanetFacility.Platform ) == 0 ? SiteOutput( body, PlanetFacility.Platform ) : 0;
 
-    private bool PirateRaidBody( int body ) => !Solar || body != Homeworld && SolarCatalog.Get( body ).Parent != Homeworld;
+    private bool PirateRaidBody( int body ) => !TrueScale || body != Homeworld && CatalogBody( body ).Parent != Homeworld;
 
     // Raiders go for the richest site they can take: one whose guard, as the tactical picture shows it, is under four fifths
     // of the raiders' own power plus any raiders already there. Nearer and richer sites score higher, and so do sites whose

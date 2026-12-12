@@ -19,7 +19,7 @@ internal sealed partial class FleetSimulation {
     internal const int RaidPreparation = 2400, PatrolInterval = 4200;
     internal const int FirstRaidEarliest = 7_200;
     internal int FirstRaidTick => FrontierProgression ? Pacing.Table.FirstRaidTicks : FirstRaidEarliest;
-    internal string Objective => !Solar ? !ExpeditionArrived ? "NO SOL SENSOR COVERAGE" : ReceiverSecured ? "FIRST CROSSING COMPLETE"
+    internal string Objective => !IsSol ? !ExpeditionArrived ? "NO SOL SENSOR COVERAGE" : ReceiverSecured ? "FIRST CROSSING COMPLETE"
         : ReceiverOnline ? "DEFEND THE PROXIMA RECEIVER" : "SURVEY RECEIVER WORLD / BUILD AN ORBITAL LAB"
         : RaidWarningTicks > 0 ? "PREPARE ESCORTS FOR THE INBOUND RAID"
         : AmberCount > 0 ? "PROTECT EXTRACTION AND INTERCEPT HOSTILES"
@@ -30,7 +30,7 @@ internal sealed partial class FleetSimulation {
     internal int RaidWarningTicks => _raidsLaunched == 0 ? Math.Max( 0, _raidTick - Tick ) : 0;
     internal EconomicCharter CharterEconomy { get; private set; }
     internal bool AdoptCharter( EconomicCharter charter ) {
-        if ( !Solar || _surveyedProspects == 0 || CharterEconomy != EconomicCharter.Pending ||
+        if ( !IsSol || _surveyedProspects == 0 || CharterEconomy != EconomicCharter.Pending ||
              charter is not (EconomicCharter.Extraction or EconomicCharter.Power) ) return false;
         CharterEconomy = charter;
         return true;
