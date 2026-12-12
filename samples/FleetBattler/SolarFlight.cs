@@ -178,7 +178,13 @@ internal sealed partial class FleetSimulation {
         new( start < 0 ? Tick : start, Math.Max( end, Tick + 1 ), from, to, default, default, default );
 
     // What a ship's pilot is told to do under an order.
-    private PilotGoal SolGoal( in Order order, int ship, int slot ) {
+    internal TransitObjective NavigationObjective { get; set; }
+    internal void CycleNavigationObjective( ) => NavigationObjective = (TransitObjective)(((int)NavigationObjective + 1) % 3);
+
+    private PilotGoal SolGoal( in Order order, int ship, int slot ) =>
+        SolGoalCore( order, ship, slot ) with { Objective = order.Objective };
+
+    private PilotGoal SolGoalCore( in Order order, int ship, int slot ) {
         int contact = order.Enemy - 1;
         if ( order.FuelTarget > 0 && Alive( order.FuelTarget - 1 ) &&
              ShipGeneration( order.FuelTarget - 1 ) == order.FuelGeneration )
