@@ -5,7 +5,9 @@ namespace FleetBattler;
 // A star system the campaign flies at true scale: its catalogue (names, classes, colours and board axes, one row per
 // body) and the ephemeris that places and flies it, read from the same content file. Sol reads bodies.json. Proxima
 // reads proxima.json, a fixture of measured values with each row's source, whose system table also gives the star's
-// luminosity and the navigable chart's edge. Any other system is drawn on the classic board (see CelestialSystem).
+// luminosity and the navigable chart's edge. Every other star is generated in the same format (see
+// StarSystemGenerator) and flown the same way, unless scale.json's star-systems row puts them back on the classic board
+// (see CelestialSystem).
 //
 // Physics asks a system for its catalogue and ephemeris; whether a system is Sol is a separate question for the story
 // (the homeworld's industry, the expedition, Sol's named moons), so a second true-scale system needs no Sol checks.
@@ -34,19 +36,35 @@ internal sealed class SystemCatalog {
     internal int Find( string id ) => Array.FindIndex( Bodies, body => string.Equals( body.Id, id, StringComparison.OrdinalIgnoreCase ) );
 
     private static SystemCatalog? _sol, _proxima;
+    private static readonly SystemCatalog?[] _generated = new SystemCatalog?[CelestialSystem.SystemCount];
     internal static SystemCatalog Sol => _sol ??= new( 0, "bodies", Orbits.Ephemeris.Sol );
     internal static SystemCatalog Proxima => _proxima ??= new( FleetSimulation.Proxima, "proxima", Orbits.Ephemeris.Load( "proxima" ) );
 
-    // The true-scale catalogue of a system, or null for a system drawn on the classic board.
-    internal static SystemCatalog? For( int system ) => system switch {
+    // A generated system is built once and kept: it depends only on the system's index.
+    internal static SystemCatalog Generated( int system ) {
+        if ( system < 2 || system >= CelestialSystem.SystemCount ) throw new ArgumentOutOfRangeException( nameof(system) );
+        if ( _generated[system] is { } built ) return built;
+        using var document = StarSystemGenerator.Build( system );
+        return _generated[system] = new( system, $"generated/{StarSystemGenerator.Slug( system )}",
+            Orbits.Ephemeris.Parse( document.RootElement, $"generated/{StarSystemGenerator.Slug( system )}" ), document );
+    }
+
+    // The true-scale catalogue of a system, or null for a system drawn on the classic board. Sol and Proxima are always
+    // true scale; the generated systems are too, unless scale.json or the caller asks for the board.
+    internal static SystemCatalog? For( int system, bool classicBoard = false ) => system switch {
         0 => Sol,
         FleetSimulation.Proxima => Proxima,
-        _ => null
+        _ when classicBoard || !SolarCatalog.Scale.StarSystemsTrueScale => null,
+        _ => Generated( system )
     };
 
-    private SystemCatalog( int system, string file, Orbits.Ephemeris ephemeris ) {
+    private SystemCatalog( int system, string file, Orbits.Ephemeris ephemeris, JsonDocument? generated = null ) {
         (System, File, Ephemeris) = (system, file, ephemeris);
-        Bodies = Load( file, ephemeris );
+        if ( generated is not null ) Bodies = Load( file, generated.RootElement, ephemeris );
+        else {
+            using var table = FleetContent.Read( file, "bodies" );
+            Bodies = Load( file, table.RootElement, ephemeris );
+        }
         _reach = BuildReach( Bodies );
         if ( system == 0 ) {
             (LuminositySolar, EdgeAu, TemperatureK, Fixture, Retrieved) = (1, SolarCatalog.Scale.SystemEdgeAu, 5772, 0, "");
@@ -54,8 +72,9 @@ internal sealed class SystemCatalog {
             RingsAu = [SolarCatalog.KuiperInnerAu, SolarCatalog.KuiperOuterAu];
             return;
         }
-        using var data = FleetContent.Read( file, "system" );
-        var rows = data.RootElement.GetProperty( "system" ).EnumerateArray( ).ToArray( );
+        var owned = generated is null ? FleetContent.Read( file, "system" ) : null;
+        using var ownedTable = owned;
+        var rows = (owned ?? generated!).RootElement.GetProperty( "system" ).EnumerateArray( ).ToArray( );
         if ( rows.Length != 1 ) throw new InvalidDataException( $"{file}.json needs exactly one system row." );
         var row = rows[0];
         LuminositySolar = CatalogJson.Number( row, "luminositySolar", 1e-5f, 1e6f, float.NaN );
@@ -79,9 +98,8 @@ internal sealed class SystemCatalog {
     // Planetary a and e are rounded from their sources. Distances follow scale.json, true proportions by default; sizes
     // stay enlarged so they read, and moon orbits keep their true size in radii of their enlarged planets. A body that
     // gives no period takes the one Kepler's third law gives about this system's star.
-    private static SolarBody[] Load( string file, Orbits.Ephemeris system ) {
-        using var data = FleetContent.Read( file, "bodies" );
-        var rows = data.RootElement.GetProperty( "bodies" ).EnumerateArray( ).ToArray( );
+    private static SolarBody[] Load( string file, JsonElement root, Orbits.Ephemeris system ) {
+        var rows = root.GetProperty( "bodies" ).EnumerateArray( ).ToArray( );
         if ( rows.Length != system.Count ) throw new InvalidDataException( $"{file}.json and its ephemeris disagree on how many bodies there are." );
         var bodies = new SolarBody[rows.Length];
         var planetRadii = new float[bodies.Length];

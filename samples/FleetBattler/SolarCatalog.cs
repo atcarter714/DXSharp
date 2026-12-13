@@ -20,6 +20,8 @@ internal readonly record struct SolarBody( string Name, string Kind, int Parent,
 internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
     float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels, float ShipSize,
     float ParkingSpeedKms, float MinShipPixels ) {
+    // Whether the stars beyond Sol and Proxima are generated at true scale (the default) or drawn on the classic board.
+    internal bool StarSystemsTrueScale { get; init; } = true;
 
     internal static SolarScale Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -35,6 +37,11 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
             Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ), Value( "parking-speed", "kms", 1, 20 ),
             Value( "min-ship-pixels", "pixels", 0, 32 ) );
         if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );
+        if ( rows.TryGetValue( "star-systems", out var stars ) ) {
+            if ( !stars.TryGetProperty( "trueScale", out var flag ) || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False) )
+                throw new InvalidDataException( "scale.json row 'star-systems' requires 'trueScale': true or false." );
+            scale = scale with { StarSystemsTrueScale = flag.GetBoolean( ) };
+        }
         return scale;
     }
 }
