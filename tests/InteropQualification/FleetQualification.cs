@@ -3121,6 +3121,17 @@ internal static class FleetQualification {
             Require( turned > expected * .6 && turned < expected * 1.6 && remote.MerchantCount > 0,
                 $"{CelestialSystem.Systems[system]}'s homeworld moves on its Kepler orbit ({turned:F4} rad in three days, {expected:F4} expected)" );
         }
+        // A campaign hands its board choice (the title menu's STAR SYSTEMS row) to every system it opens: true scale by
+        // default, from scale.json, and the compact board everywhere but Sol and Proxima when the player picks it.
+        foreach ( bool compact in new[] { false, true } ) {
+            var home = new FleetSimulation( 3, 41, frontier: true, classicBoard: compact );
+            var opened = new FleetCampaign( home, 41 );
+            int far = CelestialSystem.AuthoredCount + 9;
+            Require( home.ClassicBoard == compact && home.TrueScale && opened.System( FleetSimulation.Proxima ).TrueScale &&
+                opened.System( 2 ).TrueScale != compact && opened.System( far ).TrueScale != compact && opened.System( far ).ClassicBoard == compact,
+                $"a {(compact ? "compact" : "true-scale")} campaign opens every generated system on the board it chose" );
+        }
+        Require( !new FleetSimulation( 3, 41, frontier: true ).ClassicBoard, "scale.json starts campaigns at true scale" );
         Console.WriteLine( $"PASS: generated systems ({CelestialSystem.SystemCount - 2} true-scale systems, {string.Join( "/", classes )} M/K/G/F; " +
             $"Nereid's {SystemCatalog.For( 2 )!.Get( 1 ).Name} at {SystemCatalog.For( 2 )!.Ephemeris.Orbits[1].SemiMajorAxis / Au:F2} AU)." );
     }

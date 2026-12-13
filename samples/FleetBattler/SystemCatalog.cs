@@ -50,11 +50,12 @@ internal sealed class SystemCatalog {
     }
 
     // The true-scale catalogue of a system, or null for a system drawn on the classic board. Sol and Proxima are always
-    // true scale; the generated systems are too, unless scale.json or the caller asks for the board.
-    internal static SystemCatalog? For( int system, bool classicBoard = false ) => system switch {
+    // true scale; the generated systems are too, unless the caller asks for the board. A caller that does not say
+    // (null) takes scale.json's star-systems default, which is also what the title menu's STAR SYSTEMS row starts on.
+    internal static SystemCatalog? For( int system, bool? classicBoard = null ) => system switch {
         0 => Sol,
         FleetSimulation.Proxima => Proxima,
-        _ when classicBoard || !SolarCatalog.Scale.StarSystemsTrueScale => null,
+        _ when classicBoard ?? !SolarCatalog.Scale.StarSystemsTrueScale => null,
         _ => Generated( system )
     };
 

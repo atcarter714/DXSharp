@@ -48,6 +48,8 @@ internal sealed partial class FleetSimulation {
         return true;
     }
     internal bool Frontier { get; }
+    // Whether this campaign keeps generated star systems on the compact board instead of at true scale.
+    internal bool ClassicBoard { get; }
     internal int DispatchCount { get; private set; }
     internal int ActiveRaids => _raidsLaunched;
     internal bool Recovering => Established && CyanCount == 0 && !Won;
