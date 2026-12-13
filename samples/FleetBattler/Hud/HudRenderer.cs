@@ -23,6 +23,8 @@ internal static class HudRenderer {
         // axes. All zero (menus and other canvases with no camera) means a plain view from the system's north.
         cbuffer Hud : register(b0) { float4 Viewport; float4 ViewRight; float4 ViewUp; float4 ViewToward; };
         Texture2D<float4> Atlas : register(t0);
+        // The icon sheet: each icon at 64, 32 and 16 pixels, sixteen to a row, one strip per size (HudSprites.cs).
+        Texture2D<float4> Icons : register(t1);
         SamplerState ArtSampler : register(s0);
         struct Input { float4 rect : POSITION; float4 tint : COLOR; uint4 bits : TEXCOORD; };
         struct Output {
@@ -46,6 +48,8 @@ internal static class HudRenderer {
             float depth = sphere ? input.tint.w : input.bits.z == 6 ? 0.9994 : input.bits.z == 1 ? 0.04 : input.bits.z == 2 ? 0.025 : input.bits.z == 3 ? 0.018 : input.bits.z == 4 ? 0.014 : input.bits.z == 5 ? 0.015 : 0.01;
             output.position = float4(pixel/Viewport.xy*float2(2,-2)+float2(-1,1),depth*(input.bits.w == 0 ? 1 : input.bits.w == 1 ? 0.15 : input.bits.w == 2 ? 0.02 : 0.002),1);
             output.bits = input.bits.xyz;
+            // An icon draws from the strip nearest its size on screen: 0 for 64 pixels, 1 for 32, 2 for 16.
+            if (input.bits.z == 10) output.bits.y = input.rect.z > 40 ? 0 : input.rect.z > 20 ? 1 : 2;
             output.tint = input.tint;
             return output;
         }
@@ -61,6 +65,16 @@ internal static class HudRenderer {
                 float ring = 1-smoothstep(.06,.13,abs(d-.75));
                 float core = 1-smoothstep(.19,.43,d);
                 return float4(lerp(float3(.045,.067,.10),input.tint.rgb,max(core,ring*.87)),1);
+            }
+            if (input.bits.z == 10) {
+                float cell = 64 >> input.bits.y;
+                float top = input.bits.y == 0 ? 0 : input.bits.y == 1 ? 256 : 384;
+                // Stay half a texel inside the cell so filtering never reaches the next icon.
+                float2 inside = clamp(input.uv * cell, 0.5, cell - 0.5);
+                float2 texel = float2(input.bits.x % 16, input.bits.x / 16) * cell + float2(0, top) + inside;
+                float4 icon = Icons.SampleLevel(ArtSampler, texel / float2(1024, 448), 0);
+                clip(icon.a - 0.5);
+                return float4(input.tint.rgb * icon.rgb, 1);
             }
             if (input.bits.z == 8) return float4(pow(Atlas.Sample(ArtSampler,float2((input.uv.x+input.bits.x)*0.5,input.uv.y)).rgb,1.0/2.2),1);
             if (input.bits.z == 6) {
@@ -117,6 +131,10 @@ internal static class HudRenderer {
         }
         """;
 
+    // The HUD's root signature: the constants, then the art at t0 and the icon sheet at t1.
+    internal static RootSignature CreateRoot( GraphicsDevice device ) =>
+        device.CreateTextureRootSignature( ConstantCount, 2, linearFiltering: true, wrap: true );
+
     internal static PipelineState CreatePipeline( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) {
         string source = Shader( SurfaceCatalog.Current );
         return device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ),
@@ -127,9 +145,10 @@ internal static class HudRenderer {
             ], depthEnabled: true );
     }
 
-    // Uploads the canvas's glyphs and records their draw; texture is the art atlas or artwork the glyphs sample.
+    // Uploads the canvas's glyphs and records their draw; texture is the art atlas or artwork the glyphs sample, and icons
+    // the icon sheet.
     internal static void Draw( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, HudCanvas canvas,
-        int width, int height, SampledTexture2D texture, uint offset = 0 ) {
+        int width, int height, SampledTexture2D texture, SampledTexture2D icons, uint offset = 0 ) {
         var glyphs = canvas.Glyphs;
         if ( glyphs.IsEmpty ) return;
         upload.Write<HudGlyph>( glyphs, offset );
@@ -140,6 +159,7 @@ internal static class HudRenderer {
         ];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( constants ) );
         commands.SetGraphicsTexture( texture, 1 );
+        commands.SetGraphicsTexture( icons, 2 );
         commands.SetVertexBuffer( 0, upload, Stride, offset, (uint)glyphs.Length * Stride );
         commands.Draw( 6, (uint)glyphs.Length );
     }

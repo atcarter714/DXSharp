@@ -22,6 +22,8 @@
     <Compile Include="../../samples/FleetBattler/Voyages.cs" Link="Fleet/Voyages.cs" />
     <None Include="../../samples/FleetBattler/Art/*.jpg" Link="Art/%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../samples/FleetBattler/Art/HudIcons.png" Link="Art/HudIcons.png"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetContent.cs" Link="FleetContent.cs" />
     <Compile Include="../../samples/FleetBattler/CameraLimits.cs" Link="CameraLimits.cs" />
     <Compile Include="../../samples/FleetBattler/SystemCamera.cs" Link="SystemCamera.cs" />

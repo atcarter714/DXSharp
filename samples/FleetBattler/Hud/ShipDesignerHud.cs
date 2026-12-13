@@ -120,6 +120,11 @@ internal sealed class ShipDesigner {
 
 internal sealed partial class FleetHud {
     private static readonly string[] FitLabels = ["TANKS", "ENGINE", "HOLD", "GEAR"];
+
+    // The icon for a designer row and the option in it: a weapon shows its family, everything else its slot.
+    private static HudSprite RowSprite( int row, int option ) => ShipDesigner.IsFitRow( row )
+        ? HudSprites.For( ShipDesigner.FitOf( row ) )
+        : HudSprites.For( (ModuleSlot)row, row == (int)ModuleSlot.Weapon ? GameCatalog.Module( ModuleSlot.Weapon, option ).Family : default );
     private const float DesignerMinHeight = 310;
 
     private readonly record struct DesignerLayout( float X, float Y, float Width, float Height ) {
@@ -195,7 +200,9 @@ internal sealed partial class FleetHud {
             float label = a.FitWidth >= 215 ? 78 : 58;
             string name = ShipDesigner.IsFitRow( id ) ? FitLabels[(int)ShipDesigner.FitOf( id )] : ModuleLabels[id];
             _canvas.FitText( name, a.FitX + 5, row + 6, label - 6, 1, ShipDesigner.IsFitRow( id ) ? EnergyTint : Label );
-            _canvas.FitText( ShipDesigner.OptionName( id, designer.Installed( id ) ), a.FitX + label, row + 6, a.FitWidth - label - 5, 1, White );
+            _canvas.FitText( ShipDesigner.OptionName( id, designer.Installed( id ) ), a.FitX + label, row + 6, a.FitWidth - label - 19, 1, White );
+            Icon( RowSprite( id, designer.Installed( id ) ), a.FitX + a.FitWidth - 15, row + 3, 12,
+                ShipDesigner.IsFitRow( id ) ? EnergyTint : SpaceDraw.Cyan );
         }
         if ( rowCount == 0 )
             _canvas.FitText( "THIS HULL HAS NO FITTINGS HERE", a.FitX + 5, a.SlotY( 0, 1 ) + 6, a.FitWidth - 10, 1, Label );
@@ -249,7 +256,8 @@ internal sealed partial class FleetHud {
             bool unlocked = requirement is not { } needed || fleet.Researched( needed );
             float left = x + 12 + i * (cardWidth + 5);
             _canvas.Rect( left, a.ModuleY, cardWidth, 43, designer.Option == id ? Active : Well );
-            _canvas.FitText( ShipDesigner.OptionName( designer.Slot, id ), left + 4, a.ModuleY + 6, cardWidth - 8, 1, unlocked ? White : Disabled );
+            _canvas.FitText( ShipDesigner.OptionName( designer.Slot, id ), left + 4, a.ModuleY + 6, cardWidth - 22, 1, unlocked ? White : Disabled );
+            Icon( RowSprite( designer.Slot, id ), left + cardWidth - 16, a.ModuleY + 3, 13, unlocked ? SpaceDraw.Cyan : Disabled );
             if ( !unlocked ) {
                 _canvas.FitText( FleetSimulation.Tech( requirement!.Value ).Name, left + 4, a.ModuleY + 22, cardWidth - 8, 0.9f, Disabled );
                 continue;

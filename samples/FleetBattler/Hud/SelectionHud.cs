@@ -122,7 +122,8 @@ internal sealed partial class FleetHud {
         for ( int i = 0; i < (int)ModuleSlot.Count && detailTop + 31 + 14 * i < panel.W; ++i ) {
             float top = y + detailTop + 20 + 14 * i;
             _canvas.Rect( x + 9, top, 279, 13, Well );
-            Icon( i == (int)ModuleSlot.Power ? HudIcon.Energy : HudIcon.Design, x + 11, top + 2, 9, Label );
+            Icon( HudSprites.For( (ModuleSlot)i, GameCatalog.Module( ModuleSlot.Weapon, fit.Variant( ModuleSlot.Weapon ) ).Family ),
+                x + 11, top + 2, 9, Label );
             _canvas.Text( ModuleLabels[i], x + 27, top + 3, 0.93f, Label );
             _canvas.FitText( fit.Installed( (ModuleSlot)i ), x + 99, top + 3, 184, 0.93f, White );
         }

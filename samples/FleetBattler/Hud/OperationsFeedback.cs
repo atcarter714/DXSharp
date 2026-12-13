@@ -45,6 +45,8 @@ internal sealed partial class FleetHud {
             bool enRoute = !site.Producing && fleet.SiteEnRoute( site.Body, site.Facility );
             string status = enRoute ? "EN ROUTE" : site.Producing ? "BUILDING SHIP" : "CONSTRUCTION";
             if ( !_canvas.PlaceLabel( new( point.X - _canvas.TextWidth( status.Length, 1 ) / 2 - 2, point.Y + 10, _canvas.TextWidth( status.Length, 1 ) + 4, 18 ) ) ) continue;
+            // What is going up, beside how far along it is.
+            SiteIcon( site.Facility, point.X - 35, point.Y + 8, 12, !enRoute );
             Progress( point + new Vector2( -19, 12 ), 38, 1 - (float)site.Remaining / site.Duration, enRoute ? Label : SpaceDraw.Amber );
             _canvas.Text( status, point.X - _canvas.TextWidth( status.Length, 1 ) / 2, point.Y + 18, 1, enRoute ? Label : SpaceDraw.Amber );
         }

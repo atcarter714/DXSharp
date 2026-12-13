@@ -166,12 +166,11 @@ internal sealed partial class FleetHud {
             float top = y + SiteTop + 5 + row++ * pitch;
             string? block = catalog ? fleet.ConstructionBlock( body, facility, unit ) : null;
             bool available = catalog && block is null, online = remaining == 0, project = remaining > 0;
-            var tile = facility switch {
-                PlanetFacility.Mine or PlanetFacility.Skimmer or PlanetFacility.MassDriver => Tile.Mine,
-                PlanetFacility.Lab or PlanetFacility.Observatory => Tile.Lab, PlanetFacility.SurfaceStore => Tile.Mine, _ => Tile.Yard
-            };
             _canvas.Rect( x + 8, top, width - 16, pitch - 2, available || online ? Active : Well );
-            Art( tile, x + 9, top + 1, 32, pitch - 4, available || remaining >= 0 );
+            // The structure's icon on a dark tile, in the colour of what it makes.
+            float tile = pitch - 4, icon = MathF.Min( 26, tile - 2 );
+            _canvas.Rect( x + 9, top + 1, 32, tile, Well, 3 );
+            SiteIcon( facility, x + 25 - icon / 2, top + 1 + (tile - icon) / 2, icon, available || remaining >= 0 );
             _canvas.Text( plan.Name, x + 45, top + 3, 1, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );

@@ -12,27 +12,20 @@ internal sealed partial class FleetHud {
     private static readonly Vector4 PopulationTint = new( 0.86f, 0.8f, 0.98f, 1 );
     private static readonly Vector4 HungryTint = new( 1, 0.34f, 0.3f, 1 );
     private static readonly HudIcon[] BranchIcons = [HudIcon.Yard, HudIcon.Flyby, HudIcon.Signal, HudIcon.Ship, HudIcon.Build, HudIcon.Rally, HudIcon.Signal];
-    private static readonly ulong[] Icons = [
-        0x020e3ae7ddf1c, 0x00820c7e30c30, 0x0d8e7793dce36, 0x1ff1e3eef8e08, 0x08b1f77c70e08,
-        0x1fe0dd83760ff, 0x0f913a44e913e, 0x02041cfe20a22, 0x088a08fe70408, 0x18f5ff55ff5e3, 0x03c187f306180, 0x0437df1c7030c, 0x00020c3ffff00, 0x03870e7ff838e, 0x01993ffffc704,
-        0x071149ab2511c, // Chart
-        0x1830381038183, // Route
-        0x07041c457511c, // Signal
-        0x07040892f8e08, // Rally
-        0x05042a7cf1e18, // Launch
-        0x18e09c7d06e9c, // Crew
-        0x01061c7870604, // Play
-        0x0d9b366cd9b36, // Pause
-        0x1030411370c7c, // Flyby
-        0x20a229288a08, // Target
-        0x63bb8c000, // Link
-        0x20e2a38a8a08, // Food
-        0x1af5fffe01b36, // Population
-    ];
 
-    private void Icon( HudIcon icon, float x, float y, float size, Vector4 tint ) {
-        _canvas.Icon( Icons[(int)icon], x, y, size, tint );
-    }
+    private void Icon( HudIcon icon, float x, float y, float size, Vector4 tint ) =>
+        _canvas.Sprite( HudSprites.For( icon ), x, y, size, tint );
+
+    private void Icon( HudSprite sprite, float x, float y, float size, Vector4 tint ) => _canvas.Sprite( sprite, x, y, size, tint );
+
+    // A structure's icon in the colour of what it does.
+    private void SiteIcon( PlanetFacility facility, float x, float y, float size, bool lit = true ) =>
+        _canvas.Sprite( HudSprites.For( facility ), x, y, size, lit ? RoleTint( HudSprites.Role( facility ) ) : Disabled );
+
+    private static Vector4 RoleTint( SiteRole role ) => role switch {
+        SiteRole.Ore => OreTint, SiteRole.Energy => EnergyTint, SiteRole.Science => ScienceTint, SiteRole.Food => FoodTint,
+        SiteRole.People => PopulationTint, SiteRole.Defense => HostileTint, _ => SpaceDraw.Cyan
+    };
 
     private void IconButton( float x, float y, float width, HudIcon icon, ReadOnlySpan<char> title, bool enabled, bool active = false ) {
         _canvas.Rect( x, y, width, 21, active ? Active : Well );
