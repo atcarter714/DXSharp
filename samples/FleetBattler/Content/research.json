@@ -851,8 +851,8 @@
       "branch": "Computing",
       "era": "Orbit",
       "name": "Parallel Computing",
-      "benefit": "IMPROVE RESEARCH THROUGHPUT",
-      "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently.",
+      "benefit": "RESEARCH THROUGHPUT / DATACENTERS",
+      "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently, and open compute datacenters that trade power for research and production speed.",
       "artwork": "Lab",
       "work": 1700,
       "researchThroughput": 1,
@@ -1232,6 +1232,39 @@
       "requires": [
         "frontier.power-beaming",
         "deep.fusion-torch"
+      ]
+    },
+    {
+      "id": "sol.optical-interconnects",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Optical Interconnects",
+      "benefit": "+1 COMPUTE PER DATACENTER",
+      "description": "Photonic links between accelerator racks cut the time models spend waiting on each other. Every datacenter turns the same power into more research and faster production planning.",
+      "artwork": "Lab",
+      "energy": 30,
+      "science": 55,
+      "work": 2000,
+      "computeBonus": 1,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.neuromorphic-cores",
+      "branch": "Computing",
+      "era": "Jovian",
+      "name": "Neuromorphic Cores",
+      "benefit": "+1 COMPUTE PER DATACENTER",
+      "description": "Spiking processors run perception and planning models at a fraction of the power of conventional accelerators, so each datacenter's grid allocation goes further.",
+      "artwork": "Lab",
+      "energy": 40,
+      "science": 95,
+      "work": 3000,
+      "computeBonus": 1,
+      "requires": [
+        "sol.optical-interconnects",
+        "MachinePerception"
       ]
     },
     {

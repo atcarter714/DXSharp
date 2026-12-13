@@ -7,6 +7,11 @@
     { "id": "research-rate", "divisor": 3, "max": 8, "note": "Research work per tick is lab and observatory output divided by this, from 1 to max. One lab (6) works at 2, an upgraded lab (10) at 3, a lab and an observatory (16) at 5, so every lab and upgrade shortens projects while its science keeps them funded." },
     { "id": "reserve-match", "percent": 100, "note": "Each week stored science can add up to this share of the lab output going into the active project, so survey and event science helps without replacing labs." },
     { "id": "science-store", "base": 120, "lab": 50, "observatory": 80, "upgrade": 40, "note": "Science the faction can hold: a base allowance, plus each online lab or observatory and each finished upgrade of one. Science stores add their own on top." },
-    { "id": "science-grants", "percent": 50, "note": "Applied to the science that dispatch events and survey finds award. Ore and energy rewards are unchanged." }
+    { "id": "science-grants", "percent": 50, "note": "Applied to the science that dispatch events and survey finds award. Ore and energy rewards are unchanged." },
+    { "id": "structure-upkeep", "Mine": 1, "Lab": 2, "Depot": 1, "Yard": 3, "Habitat": 3, "Observatory": 2, "Skimmer": 1, "OrbitalStore": 1, "Platform": 2, "MassDriver": 2, "Datacenter": 6, "upgrade": 1, "note": "Weekly energy each online structure draws, plus upgrade for each finished upgrade package. Solar arrays, the soletta and surface warehouses draw nothing; farms draw their food.json energy on top. Datacenters burn the most: that power is what buys their compute." },
+    { "id": "fleet-upkeep", "naval": 1, "note": "Weekly energy per point of naval weight in service (a corvette weighs 1, heavier warships more). Research that reduces upkeep comes off the total." },
+    { "id": "homeworld-energy", "value": 6, "note": "Weekly energy Earth's own grid sets aside for the space programme, before any array is built." },
+    { "id": "solar-yield", "percent": 75, "note": "Share of a solar array's or soletta's rated output that reaches the grid in a campaign, after conversion and transmission losses." },
+    { "id": "datacenter", "manufacturingPercent": 12, "manufacturingMax": 48, "note": "Each powered datacenter shortens shipyard builds, structure construction and upgrades by this percent, up to manufacturingMax in all. Its compute (structures.json output, plus upgrades and computeBonus research) adds to the research rate. A grid with no stored energy and a weekly deficit cannot power them, and they stand idle." }
   ]
 }

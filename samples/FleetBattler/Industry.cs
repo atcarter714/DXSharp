@@ -72,7 +72,7 @@ internal sealed partial class FleetSimulation {
     }
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput;
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeOutput;
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( ScienceIncome / Economy.RateDivisor, 1, Economy.RateMax ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? ResearchScience( Tech( topic ) ) : 0;
@@ -96,10 +96,13 @@ internal sealed partial class FleetSimulation {
     internal YardLaunch LastLaunch { get; private set; }
     internal int ShipsLaunched { get; private set; }
     internal int CorvettesLaunched { get; private set; }
-    internal int EnergyIncome => (Established ? EarthOutput : 0) + StructureOutput( PlanetFacility.Solar ) +
-        StructureOutput( PlanetFacility.Soletta ) + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
-    internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (NavalUsed + 1) / 2 +
-        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3 +
+    // A campaign's homeworld grid and arrays deliver economy.json's share; a skirmish or sandbox keeps the catalogue figures.
+    internal int EnergyIncome => (Established ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
+        SolarYield( StructureOutput( PlanetFacility.Solar ) + StructureOutput( PlanetFacility.Soletta ) ) +
+        (CharterEconomy == EconomicCharter.Power ? 1 : 0);
+    internal int SolarYield( int rated ) => FrontierProgression ? rated * Economy.SolarYieldPercent / 100 : rated;
+    internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (FrontierProgression ? CampaignUpkeep( ) : (NavalUsed + 1) / 2 +
+        (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3) +
         // Grow lights and bioreactors run on power, at the weekly draw food.json gives each farm.
         FarmEnergy( ) -
         (Researched( ResearchTopic.FleetLogistics ) ? Tech( ResearchTopic.FleetLogistics ).UpkeepReduction : 0) -
@@ -151,7 +154,8 @@ internal sealed partial class FleetSimulation {
     // observatories. Only a frontier campaign has an economy; elsewhere every world reads zero.
     internal BodyOutput OutputAt( int body ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
-        int energy = (Established && body == Homeworld ? EarthOutput : 0) + Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta );
+        int energy = (Established && body == Homeworld ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
+            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ) );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
         int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
@@ -497,10 +501,12 @@ internal sealed partial class FleetSimulation {
     internal bool QueueShip( int body, HullBlueprint blueprint ) {
         if ( ShipOrderBlock( body, blueprint ) is not null ) return false;
         var hull = Hull( blueprint );
-        int index = _yardQueues.Add( body, new( blueprint, Blueprint( blueprint ), hull.Cost, hull.Duration ) );
+        // Powered datacenters shorten the build (see Power).
+        int duration = Manufactured( hull.Duration );
+        int index = _yardQueues.Add( body, new( blueprint, Blueprint( blueprint ), hull.Cost, duration ) );
         Spend( hull.Cost );
         ReserveShip( blueprint, 1 );
-        if ( index == 0 ) _yardQueues.ReadyTick[body] = Tick + hull.Duration;
+        if ( index == 0 ) _yardQueues.ReadyTick[body] = Tick + duration;
         return true;
     }
 

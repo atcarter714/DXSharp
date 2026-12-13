@@ -18,7 +18,7 @@ internal sealed partial class FleetSimulation {
         PlanetFacility.Mine, PlanetFacility.Observatory, PlanetFacility.Skimmer, PlanetFacility.Lab,
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
         PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver,
-        PlanetFacility.Hydroponics, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor
+        PlanetFacility.Hydroponics, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter
     ];
     internal SiteOrder LastStartedSite { get; private set; }
 
@@ -76,7 +76,7 @@ internal sealed partial class FleetSimulation {
     internal bool UpgradeSite( int body, PlanetFacility facility ) {
         if ( UpgradeBlock( body, facility ) is not null ) return false;
         var plan = SitePlan( facility );
-        UpgradeDeadline( body, facility ) = checked(Tick + plan.UpgradeTicks);
+        UpgradeDeadline( body, facility ) = checked(Tick + Manufactured( plan.UpgradeTicks ));
         Spend( plan.UpgradeCost );
         return true;
     }
@@ -190,11 +190,12 @@ internal sealed partial class FleetSimulation {
         return true;
     }
 
+    // How long a structure takes to build here, after any powered datacenters' speed-up (see Power).
     internal int ConstructionDuration( PlanetFacility facility ) {
-        if ( !FrontierProgression ) return Facility( facility ).Duration;
+        if ( !FrontierProgression ) return Manufactured( Facility( facility ).Duration );
         var table = Pacing.Table;
         int fixedTicks = table.StructureTicks[(int)facility];
-        return fixedTicks > 0 ? fixedTicks : Pacing.Scale( Facility( facility ).Duration, table.StructureScale );
+        return Manufactured( fixedTicks > 0 ? fixedTicks : Pacing.Scale( Facility( facility ).Duration, table.StructureScale ) );
     }
 
     internal FleetSelection? SiteWorker( int body, PlanetFacility facility ) => Construction( body, facility ).Worker;
