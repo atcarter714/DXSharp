@@ -19,7 +19,8 @@ internal readonly record struct StatModifier<T>( T Flat, T Scale ) where T : INu
 
 internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, ShieldModule Shielding = ShieldModule.Standard,
     ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise, HullFit Fit = default ) {
-    private ModuleDefinition WeaponStats => GameCatalog.Module( ModuleSlot.Weapon, Weapon == WeaponKind.Rail ? 1 : 0 );
+    private ModuleDefinition WeaponStats => GameCatalog.Module( ModuleSlot.Weapon, WeaponModule );
+    private int WeaponModule => Math.Max( 0, (int)Weapon - 1 );
     private ModuleDefinition ArmorStats => GameCatalog.Module( ModuleSlot.Armor, Plating ? 1 : 0 );
     private ModuleDefinition ShieldStats => GameCatalog.Module( ModuleSlot.Shield, (int)Shielding );
     private ModuleDefinition ComputerStats => GameCatalog.Module( ModuleSlot.Computer, (int)Computer );
@@ -31,7 +32,9 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, Shi
     internal int Range => WeaponStats.Range + ComputerStats.Range;
     internal int Reload => Math.Max( 8, WeaponStats.Reload + ComputerStats.Reload );
     internal int Damage => WeaponStats.Damage;
-    internal EffectStyle ShotEffect => WeaponStats.Effect ?? (Weapon == WeaponKind.Rail ? EffectStyle.Rail : EffectStyle.Pulse);
+    internal WeaponFamily Family => WeaponStats.Family;
+    internal EffectStyle ShotEffect => WeaponStats.Effect ?? Family switch {
+        WeaponFamily.Kinetic => EffectStyle.Rail, WeaponFamily.Missile => EffectStyle.Thermal, _ => EffectStyle.Pulse };
     internal ExhaustStyle Exhaust( HullRole role ) => DriveStats.Exhaust ?? (role switch {
         HullRole.Scout or HullRole.Prospector => ExhaustStyle.Ion,
         HullRole.Colony or HullRole.Carrier or HullRole.Titan => ExhaustStyle.Fusion,
@@ -47,12 +50,12 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, Shi
     internal float Handling( ) => ArmorStats.Handling * DriveStats.Handling;
     internal float Reach => DriveStats.Reach;
     internal int Variant( ModuleSlot slot ) => slot switch {
-        ModuleSlot.Weapon => Weapon == WeaponKind.Rail ? 1 : 0, ModuleSlot.Armor => Plating ? 1 : 0,
+        ModuleSlot.Weapon => WeaponModule, ModuleSlot.Armor => Plating ? 1 : 0,
         ModuleSlot.Shield => (int)Shielding, ModuleSlot.Computer => (int)Computer, ModuleSlot.Power => (int)Reactor,
         ModuleSlot.Drive => (int)Drive, _ => throw new ArgumentOutOfRangeException( nameof(slot) )
     };
     internal ShipDesign Install( ModuleSlot slot, int option ) => slot switch {
-        ModuleSlot.Weapon => this with { Weapon = option == 0 ? WeaponKind.Pulse : WeaponKind.Rail },
+        ModuleSlot.Weapon => this with { Weapon = (WeaponKind)(option + 1) },
         ModuleSlot.Armor => this with { Plating = option != 0 }, ModuleSlot.Shield => this with { Shielding = (ShieldModule)option },
         ModuleSlot.Computer => this with { Computer = (ComputerModule)option }, ModuleSlot.Power => this with { Reactor = (ReactorModule)option },
         ModuleSlot.Drive => this with { Drive = (DriveModule)option }, _ => throw new ArgumentOutOfRangeException( nameof(slot) )

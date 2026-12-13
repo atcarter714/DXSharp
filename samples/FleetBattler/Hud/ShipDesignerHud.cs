@@ -263,7 +263,7 @@ internal sealed partial class FleetHud {
             }
             var module = GameCatalog.Module( (ModuleSlot)designer.Slot, id );
             string performance = (ModuleSlot)designer.Slot switch {
-                ModuleSlot.Weapon => $"{module.Damage} DMG / {module.Range} RANGE",
+                ModuleSlot.Weapon => $"{FamilyLabels[(int)module.Family]} {module.Damage} DMG / {module.Range} RNG",
                 ModuleSlot.Armor or ModuleSlot.Shield => $"{module.Health} HP",
                 ModuleSlot.Power => $"{module.Supply} POWER SUPPLY",
                 ModuleSlot.Drive => $"{module.Handling:P0} HANDLING",
@@ -282,6 +282,8 @@ internal sealed partial class FleetHud {
         }
         _canvas.Overlay = 0;
     }
+
+    private static readonly string[] FamilyLabels = ["ENERGY", "KINETIC", "MISSILE"];
 
     internal static DesignerHit HitDesigner( Vector2 pixel, int width, int height, ShipDesigner designer ) {
         float scale = HudCanvas.ScaleFor( width, height );

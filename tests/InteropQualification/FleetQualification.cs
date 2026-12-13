@@ -79,6 +79,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyResearchTree );
         VerifyEraGates( );
         VerifyResearchGraph( );
+        VerifyWeaponResearch( );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -3106,7 +3107,7 @@ internal static class FleetQualification {
 
         var designer = new ShipDesigner( );
         designer.Open( sol, HullBlueprint.Destroyer );
-        var option = FleetHud.HitDesigner( new( 360, 408 ), 660, 500, designer );
+        var option = FleetHud.HitDesigner( new( 250, 408 ), 660, 500, designer );
         var weapon = FleetHud.HitDesigner( new( 212, 268 ), 660, 500, designer );
         Require( option == new DesignerHit( DesignerControl.Module, 1 ) && weapon == new DesignerHit( DesignerControl.Slot, 0 ),
             "the drawn module and slot positions are interactive" );
@@ -4329,6 +4330,70 @@ internal static class FleetQualification {
         Require( FleetHud.GraphFirstEra( ResearchEra.Orbit ) == 0 && FleetHud.GraphFirstEra( ResearchEra.Inner ) == 1 &&
             FleetHud.GraphFirstEra( ResearchEra.Interstellar ) == (int)ResearchEra.Count - FleetHud.GraphColumns,
             "the graph centres on the chosen era where it can" );
+    }
+
+    // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each
+    // family lands its damage differently on shields and armor.
+    private static void VerifyWeaponResearch( ) {
+        var catalog = ResearchCatalog.Current;
+        var kinds = new[] { WeaponKind.Coilgun, WeaponKind.Missile, WeaponKind.Laser, WeaponKind.MassDriver, WeaponKind.Lance, WeaponKind.Torpedo };
+        var eras = new[] { ResearchEra.Cislunar, ResearchEra.Cislunar, ResearchEra.Inner, ResearchEra.Belt, ResearchEra.Jovian, ResearchEra.Outer };
+        var families = new[] { WeaponFamily.Kinetic, WeaponFamily.Missile, WeaponFamily.Energy, WeaponFamily.Kinetic, WeaponFamily.Energy, WeaponFamily.Missile };
+        var basic = new ShipDesign( WeaponKind.Pulse, false );
+        bool ordered = true;
+        for ( int i = 0; i < kinds.Length; ++i ) {
+            var design = basic with { Weapon = kinds[i] };
+            var module = GameCatalog.Module( ModuleSlot.Weapon, design.Variant( ModuleSlot.Weapon ) );
+            ordered &= module.Requirement is { } topic && catalog[topic].Era == eras[i] && design.Family == families[i] &&
+                basic.Install( ModuleSlot.Weapon, design.Variant( ModuleSlot.Weapon ) ).Weapon == kinds[i] &&
+                ResearchUnlocks.Of( topic ).Contains( module.Name.ToUpperInvariant( ) );
+        }
+        Require( ordered && GameCatalog.Options( ModuleSlot.Weapon ).Length == 8 && basic.Family == WeaponFamily.Energy &&
+            (basic with { Weapon = WeaponKind.Rail }).Family == WeaponFamily.Kinetic,
+            "kinetic, missile and energy weapons open era by era, each behind its own research" );
+
+        var lance = basic with { Weapon = WeaponKind.Lance };
+        Require( !lance.Valid && (lance with { Reactor = ReactorModule.HighOutput }).Valid &&
+            (basic with { Weapon = WeaponKind.Coilgun }).Valid && (basic with { Weapon = WeaponKind.Missile }).Valid,
+            "the heaviest weapons need a high-output reactor; the first ones run on the standard reactor" );
+
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var coil = basic with { Weapon = WeaponKind.Coilgun };
+        string? before = fleet.DesignBlock( HullBlueprint.Corvette, coil );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "weapons.coilguns" ) );
+        Require( before == "A FITTED MODULE REQUIRES RESEARCH" && fleet.DesignBlock( HullBlueprint.Corvette, coil ) is null &&
+            fleet.SaveDesign( HullBlueprint.Corvette, coil ) && fleet.Blueprint( HullBlueprint.Corvette ).Weapon == WeaponKind.Coilgun,
+            "Coilgun Batteries let the corvette design carry coilguns" );
+
+        // Twenty damage against twenty shield and twenty armor: energy drains the shield, kinetic the armor, and a
+        // missile half of each.
+        foreach ( var (family, shield, armor) in new[] { (WeaponFamily.Energy, 0, 20), (WeaponFamily.Kinetic, 20, 0), (WeaponFamily.Missile, 10, 10) } ) {
+            var ships = new ShipStore( 2, refits: false );
+            var crews = new SquadStore( 2 );
+            crews.Place( 0, new FleetSimulation.Squad { Faction = (int)FactionId.Sol, First = 0, Count = 1, Alive = 1, Role = HullRole.Corvette } );
+            crews.Place( 1, new FleetSimulation.Squad { Faction = (int)FactionId.Rival, First = 1, Count = 1, Alive = 1, Role = HullRole.Corvette } );
+            ships.SquadOf[1] = 1;
+            ships.Positions[1] = new Vector2( 6, 0 );
+            ships.Hull[0] = ships.Hull[1] = 100;
+            ships.Shield[1] = ships.Armor[1] = 20;
+            var cells = new SpatialGrid( 2, navigationRadius: 20, cellSize: 2.55f );
+            cells.Insert( 1, ships.Positions[1] );
+            cells.Insert( 0, ships.Positions[0] );
+            var weapons = new WeaponSystem( ships, crews, cells, new EffectLog( 8 ), new ProfileCombatRules( new( WeaponKind.Pulse, 16, 20, 38, EffectStyle.Pulse, family ) ), frontier: true );
+            weapons.Resolve( fire: true );
+            Require( weapons.ShotsFired >= 1 && ships.Shield[1] == shield && ships.Armor[1] == armor && ships.Hull[1] == 100,
+                $"{family} damage lands on shield and armor as its family says ({ships.Shield[1]}/{ships.Armor[1]}/{ships.Hull[1]})" );
+        }
+    }
+
+    private sealed class ProfileCombatRules( WeaponProfile profile ) : ICombatRules {
+        public int Tick => 0;
+        public int SlotsInUse => 2;
+        public bool IsHostile( int faction, int toward ) => faction != toward;
+        public bool CanAutoFire( int ship ) => ship == 0;
+        public WeaponProfile Weapon( int ship ) => profile;
+        public void SquadDestroyed( int squad ) { }
     }
 
     private static void VerifySmallBodyArrivals( ) {

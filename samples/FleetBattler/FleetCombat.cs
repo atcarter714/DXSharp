@@ -159,7 +159,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
         int damage = design.Damage + (side == 0 ? FireControlDamage : 0) + (Math.Max( 0, NavalWeight( Role( SquadronOf( ship ) ) ) - 1 ) * 7);
         var effect = design.ShotEffect;
         if ( side == (int)FactionId.Sol && effect == EffectStyle.Pulse && PlayerFaction.PulseEffect is { } researched ) effect = researched;
-        return new( design.Weapon, range, damage, design.Reload, effect );
+        return new( design.Weapon, range, damage, design.Reload, effect, design.Family );
     }
 
     int ICombatRules.Tick => Tick;
