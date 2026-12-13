@@ -12,6 +12,8 @@ internal sealed class HudPanels {
     internal bool OutlinerCollapsed;
     internal FleetFilter OutlinerFilter;
     internal bool ShipDetails, BuildCatalog;
+    // Whether the shipyard lists warships rather than civilian hulls.
+    internal bool YardMilitary;
     // Whether the planet inspector shows the colony supply page in place of the site list.
     internal bool ColonyView;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;

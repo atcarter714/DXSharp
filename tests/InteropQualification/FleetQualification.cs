@@ -1250,6 +1250,23 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 300, 205 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ).Action == HudAction.BuildShip &&
             FleetHud.Hit( new( 357, 205 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ).Action == HudAction.Panel,
             "the shipyard design Add button and independent queue row have distinct hit regions" );
+        Span<HullBlueprint> civilian = stackalloc HullBlueprint[(int)HullBlueprint.Count], warships = stackalloc HullBlueprint[(int)HullBlueprint.Count];
+        int civilianCount = FleetSimulation.YardHulls( false, civilian ), warshipCount = FleetSimulation.YardHulls( true, warships );
+        Require( civilianCount + warshipCount == (int)HullBlueprint.Count &&
+            civilian[..civilianCount].SequenceEqual( [HullBlueprint.Scout, HullBlueprint.Miner, HullBlueprint.Colony, HullBlueprint.MiningShip, HullBlueprint.Tanker, HullBlueprint.Freighter] ) &&
+            warships[..warshipCount].SequenceEqual( [HullBlueprint.Corvette, HullBlueprint.Frigate, HullBlueprint.Destroyer, HullBlueprint.Cruiser, HullBlueprint.Battleship, HullBlueprint.Carrier, HullBlueprint.Titan] ),
+            "the shipyard splits every hull into a civilian tab and a warship tab" );
+        var militaryTab = new HudPanels { YardInspector = home, YardMilitary = true };
+        var yardGame = new FleetSimulation( 3, 37, frontier: true );
+        yardGame.StartScenario( ScenarioCatalog.Load( "assembly" ) );
+        Require( FleetHud.Hit( new( 150, 125 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ) == new HudHit( HudAction.YardTab, 0 ) &&
+            FleetHud.Hit( new( 250, 125 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ) == new HudHit( HudAction.YardTab, 1 ) &&
+            fleet.ShipOrderBlock( home, HullBlueprint.Corvette ) == "REQUIRES AN ORBITAL SHIPYARD" &&
+            FleetHud.Hit( new( 300, 160 ), 660, 500, fleet, home, militaryTab ).Action == HudAction.Panel &&
+            yardGame.ShipOrderBlock( home, HullBlueprint.Corvette ) is null &&
+            FleetHud.Hit( new( 300, 160 ), 660, 500, yardGame, home, militaryTab ) == new HudHit( HudAction.BuildShip, (int)HullBlueprint.Corvette ) &&
+            FleetHud.Hit( new( 300, 160 ), 660, 500, fleet, home, new HudPanels { YardInspector = home } ) == new HudHit( HudAction.BuildShip, (int)HullBlueprint.Scout ),
+            "the shipyard tabs switch between civilian hulls and warships; Add orders the hull on the row, and a dock without an orbital yard offers no warship" );
         Require( fleet.QueueShip( home, HullBlueprint.Miner ) && fleet.CancelShip( home, 0 ) &&
             fleet.YardQueue( home ).IsEmpty && fleet.Ore == originalOre && fleet.Energy == originalEnergy &&
             !fleet.CancelShip( home, 0 ), "civilian cancellation refunds ore and energy and releases the slot" );

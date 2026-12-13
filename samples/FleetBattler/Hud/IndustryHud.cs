@@ -57,10 +57,10 @@ internal sealed partial class FleetHud {
 
     private const float YardWidth = 422, YardTop = 61, YardHeight = 333;
     private const int YardPageSize = 5;
-    private const int YardPages = ((int)HullBlueprint.Count + YardPageSize - 1) / YardPageSize;
+    private static int YardPages( int hulls ) => Math.Max( 1, (hulls + YardPageSize - 1) / YardPageSize );
     private static float YardLeft( Layout layout ) => (layout.Width - YardWidth) / 2;
 
-    private void DrawShipyard( Layout layout, FleetSimulation fleet, int body, float speed, int page ) {
+    private void DrawShipyard( Layout layout, FleetSimulation fleet, int body, float speed, int page, bool military ) {
         float x = YardLeft( layout ), y = YardTop;
         _canvas.Overlay = 2;
         PanelAt( x, y, YardWidth, YardHeight, EnergyTint );
@@ -70,14 +70,20 @@ internal sealed partial class FleetHud {
         Button( x + 390, y + 8, 22, "X", true );
         Wallet( fleet, x + 216, y + 31 );
         _canvas.Rect( x + 220, y + 59, 1, 163, Well );
-        _canvas.Text( "SHIP DESIGNS", x + 11, y + 60, 1.15f, White );
+        // Civilian and military hulls sit on separate tabs; a civilian dock can still show the warships it cannot build.
+        Button( x + 10, y + 55, 99, "CIVILIAN", true, !military );
+        Button( x + 113, y + 55, 99, "MILITARY", true, military );
         _canvas.Text( "BUILD QUEUE", x + 233, y + 60, 1.15f, White );
 
         Span<char> label = stackalloc char[44];
         int length;
+        Span<HullBlueprint> hulls = stackalloc HullBlueprint[(int)HullBlueprint.Count];
+        int hullCount = FleetSimulation.YardHulls( military, hulls );
+        int pages = YardPages( hullCount );
+        page = Math.Clamp( page, 0, pages - 1 );
         int start = page * YardPageSize;
-        for ( int i = 0; i < YardPageSize && start + i < (int)HullBlueprint.Count; ++i ) {
-            var blueprint = (HullBlueprint)(start + i);
+        for ( int i = 0; i < YardPageSize && start + i < hullCount; ++i ) {
+            var blueprint = hulls[start + i];
             var hull = fleet.Hull( blueprint );
             float row = y + 80 + i * 45;
             _canvas.Rect( x + 10, row, 202, 41, Well );
@@ -109,21 +115,27 @@ internal sealed partial class FleetHud {
             Button( x + 386, row + 4, 20, "X", true );
         }
         Button( x + 10, y + 304, 24, "-", page > 0 );
-        Button( x + 186, y + 304, 24, "+", page + 1 < YardPages );
-        _canvas.Text( $"HULL CATALOG {page + 1}/{YardPages}", x + 42, y + 311, 1, Label );
+        Button( x + 186, y + 304, 24, "+", page + 1 < pages );
+        _canvas.Text( military ? $"WARSHIPS {page + 1}/{pages}" : $"CIVILIAN HULLS {page + 1}/{pages}", x + 42, y + 311, 1, Label );
         _canvas.Overlay = 0;
     }
 
-    private static HudHit HitShipyard( Layout layout, Vector2 p, FleetSimulation fleet, int body, int page ) {
+    private static HudHit HitShipyard( Layout layout, Vector2 p, FleetSimulation fleet, int body, int page, bool military ) {
         float x = YardLeft( layout ), y = YardTop;
         if ( !Contains( p, x, y, YardWidth, YardHeight ) ) return default;
         if ( Contains( p, x + 390, y + 8, 22, 21 ) ) return new( HudAction.CloseYard );
+        if ( Contains( p, x + 10, y + 55, 99, 21 ) ) return new( HudAction.YardTab, 0 );
+        if ( Contains( p, x + 113, y + 55, 99, 21 ) ) return new( HudAction.YardTab, 1 );
+        Span<HullBlueprint> hulls = stackalloc HullBlueprint[(int)HullBlueprint.Count];
+        int hullCount = FleetSimulation.YardHulls( military, hulls );
+        int pages = YardPages( hullCount );
+        page = Math.Clamp( page, 0, pages - 1 );
         if ( page > 0 && Contains( p, x + 10, y + 304, 24, 21 ) ) return new( HudAction.YardPage, page - 1 );
-        if ( page + 1 < YardPages && Contains( p, x + 186, y + 304, 24, 21 ) ) return new( HudAction.YardPage, page + 1 );
+        if ( page + 1 < pages && Contains( p, x + 186, y + 304, 24, 21 ) ) return new( HudAction.YardPage, page + 1 );
         int start = page * YardPageSize;
-        for ( int i = 0; i < YardPageSize && start + i < (int)HullBlueprint.Count; ++i )
-            if ( Contains( p, x + 170, y + 93 + i * 45, 37, 21 ) && fleet.ShipOrderBlock( body, (HullBlueprint)(start + i) ) is null )
-                return new( HudAction.BuildShip, start + i );
+        for ( int i = 0; i < YardPageSize && start + i < hullCount; ++i )
+            if ( Contains( p, x + 170, y + 93 + i * 45, 37, 21 ) && fleet.ShipOrderBlock( body, hulls[start + i] ) is null )
+                return new( HudAction.BuildShip, (int)hulls[start + i] );
         for ( int i = 0; i < fleet.YardQueue( body ).Length; ++i )
             if ( Contains( p, x + 386, y + 84 + i * 33, 20, 21 ) ) return new( HudAction.CancelShip, i );
         return new( HudAction.Panel );
