@@ -6,8 +6,9 @@ internal enum FleetStance { Normal, Aggressive, Passive, Mixed }
 internal enum ServiceOrder : byte { None, Repair, Refit, Retreat }
 
 internal sealed partial class FleetSimulation {
-    private static HullBlueprint FindWarshipBlueprint( HullRole role ) {
-        foreach ( var hull in WarshipBlueprints )
+    // The shipyard blueprint that builds a hull role, civilian or military.
+    private static HullBlueprint FindBlueprint( HullRole role ) {
+        for ( var hull = (HullBlueprint)0; hull < HullBlueprint.Count; ++hull )
             if ( BlueprintRole( hull ) == role ) return hull;
         return HullBlueprint.Corvette;
     }
@@ -61,8 +62,10 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier || service == ServiceOrder.None || !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) return false;
         int squad = SquadronOf( ship );
         if ( service == ServiceOrder.Repair && !NeedsRepair( ship ) ) return false;
-        var blueprint = Blueprint( FindWarshipBlueprint( Role( squad ) ) );
-        if ( service == ServiceOrder.Refit && (!IsWarship( Role( squad ) ) || _squads[squad].Count != 1 || !blueprint.Valid || blueprint == Loadout( ship )) )
+        var blueprint = Blueprint( FindBlueprint( Role( squad ) ) );
+        // Warships refit to their saved modules and fittings, civilian hulls to their saved fittings.
+        if ( service == ServiceOrder.Refit && (_squads[squad].Count != 1 || IsWarship( Role( squad ) ) && !blueprint.Valid ||
+                (IsWarship( Role( squad ) ) ? blueprint == Loadout( ship ) : blueprint.Fit == Loadout( ship ).Fit)) )
             return false;
         var unit = new FleetSelection( squad, ship );
         int yard = FindServiceYard( unit, _ships.Positions[ship] );
@@ -105,9 +108,12 @@ internal sealed partial class FleetSimulation {
                 if ( !CanAfford( cost ) ) continue;
                 Spend( cost );
                 ref var squad = ref _squads[SquadronOf( ship )];
-                if ( design.Plating != squad.Design.Plating ) _ships.Armor[ship] = (byte)design.Armor;
-                squad.Design = design;
-                _ships.Shield[ship] = (byte)Math.Min( _ships.Shield[ship], design.Shield );
+                bool warship = IsWarship( squad.Role );
+                if ( warship && design.Plating != squad.Design.Plating ) _ships.Armor[ship] = (byte)design.Armor;
+                bool refitted = design.Fit != squad.Design.Fit;
+                squad.Design = warship ? design : squad.Design with { Fit = design.Fit };
+                if ( warship ) _ships.Shield[ship] = (byte)Math.Min( _ships.Shield[ship], design.Shield );
+                if ( refitted && TrueScale ) RefitSolShip( ship );
             } else {
                 if ( Energy == 0 ) continue;
                 --Energy;

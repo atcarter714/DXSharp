@@ -78,6 +78,7 @@ internal static class GameCatalog {
         _ = Modules.Value;
         _ = Facilities.Value;
         _ = Names.Value;
+        Fittings.Validate( );
     }
 
     private static HullDefinition[] ReadHulls( ) {

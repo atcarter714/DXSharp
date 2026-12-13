@@ -114,6 +114,27 @@ internal sealed partial class FleetSimulation {
         return drive with { ExhaustKmS = drive.ExhaustKmS * percent / 100 };
     }
 
+    // A design's drive as the player's yards would build it today, for the ship designer.
+    internal Drive DesignDrive( HullRole role, HullFit fit ) => fit.Apply( ShipDrive( role, 0 ) );
+
+    // A ship's drive as built for its squad's design: the faction's drive with the design's tanks, engine and hold.
+    private Drive ShipDrive( int ship ) => ShipDrive( ship, Role( SquadronOf( ship ) ), _flight!.Faction[ship] );
+    private Drive ShipDrive( int ship, HullRole role, int faction ) => _squads[SquadronOf( ship )].Design.Fit.Apply( ShipDrive( role, faction ) );
+
+    // After a refit changes a ship's fittings, its flight row takes the new drive; propellant and cargo it can no
+    // longer hold are left at the yard, and a port fills the rest.
+    private void RefitSolShip( int ship ) {
+        if ( _flight is not { } flight || ship >= flight.Count ) return;
+        var drive = ShipDrive( ship );
+        double propellant = Math.Clamp( flight.Tons[ship] - flight.InertTons( ship ), 0, drive.PropellantTons );
+        flight.DryTons[ship] = drive.DryTons;
+        flight.ThrustKn[ship] = drive.ThrustKn;
+        flight.ExhaustKmS[ship] = drive.ExhaustKmS;
+        flight.CargoCapacity[ship] = drive.CargoCapacity;
+        flight.CargoTons[ship] = Math.Min( flight.CargoTons[ship], drive.CargoCapacity );
+        flight.Tons[ship] = drive.DryTons + flight.CargoTons[ship] + propellant;
+    }
+
     // Gives a new ship its flight row: in a circular orbit about the body whose sphere it starts in, prograde in the
     // ecliptic, and no lower than that body's parking orbit.
     private void PlaceSolShip( int ship, HullRole role, int faction ) {
@@ -129,7 +150,7 @@ internal sealed partial class FleetSimulation {
         double speed = Math.Sqrt( SolSystem.Mu[host] / offset.Length );
         var along = Vector3d.Cross( Vector3d.UnitZ, offset );
         if ( along.LengthSquared < 1e-12 ) along = Vector3d.UnitX;
-        _flight!.Put( ship, ShipDrive( role, faction ), host, offset, along.Normalized * speed, (byte)faction, faction == 0 );
+        _flight!.Put( ship, ShipDrive( ship, role, faction ), host, offset, along.Normalized * speed, (byte)faction, faction == 0 );
         _pilots!.Release( ship );
         _assigned![ship] = default;
         WriteSolShip( ship, snap: true );
@@ -342,7 +363,7 @@ internal sealed partial class FleetSimulation {
             var orbit = Kepler.Elements( flight.Position[ship], flight.Velocity[ship], SolSystem.Mu[body], SolNow );
             if ( !orbit.Bound || orbit.Periapse <= SolSystem.Radius[body] || orbit.Apoapse >= SolSystem.SphereOfInfluence[body] ) return;
         }
-        var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
+        var drive = ShipDrive( ship );
         bool refit = flight.ExhaustKmS[ship] < drive.ExhaustKmS;
         if ( !refit && flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] && flight.CargoTons[ship] >= flight.CargoCapacity[ship] ) return;
         // A port also refits a ship with the newest drive its faction has researched.
@@ -358,7 +379,7 @@ internal sealed partial class FleetSimulation {
 
     internal (float Fraction, double DeltaV, int Body)? Propellant( FleetSelection unit ) {
         if ( _flight is not { } flight || RouteShip( unit ) is not (>= 0 and var ship) ) return null;
-        var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
+        var drive = ShipDrive( ship );
         float fraction = drive.PropellantTons > 0 ? (float)Math.Clamp( (flight.Tons[ship] - flight.InertTons( ship )) / drive.PropellantTons, 0, 1 ) : 0;
         return (fraction, flight.DeltaVLeft( ship ), flight.Body[ship]);
     }

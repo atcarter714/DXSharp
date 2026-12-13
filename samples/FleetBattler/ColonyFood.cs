@@ -237,7 +237,7 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    internal int FoodCargo( int squad ) => Food.FreighterCargo * ShipCount( squad );
+    internal int FoodCargo( int squad ) => Food.FreighterCargo * ShipCount( squad ) * CargoPercent( squad ) / 100;
 
     private bool ValidFreighter( int squad ) => (uint)squad < (uint)SquadCount && IsPlayerSquad( squad ) &&
         Role( squad ) == HullRole.Freighter && ShipCount( squad ) > 0;

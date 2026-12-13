@@ -28,7 +28,7 @@ internal sealed partial class FleetSimulation {
              SideOf( donor ) != 0 || SideOf( recipient ) != 0 ) return false;
         var flight = _flight!;
         if ( (flight.CargoCapacity[donor] > 0 ? flight.CargoTons[donor] <= 0 : flight.Tons[donor] <= flight.InertTons( donor )) ||
-             flight.Tons[recipient] >= ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons + flight.CargoTons[recipient] )
+             flight.Tons[recipient] >= ShipDrive( recipient ).FullTons + flight.CargoTons[recipient] )
             return false;
         SetOrder( new( SquadronOf( donor ), donor ), new Order {
             Detached = true, FuelTarget = recipient + 1, FuelGeneration = ShipGeneration( recipient ),
@@ -49,7 +49,7 @@ internal sealed partial class FleetSimulation {
         var pilots = _pilots!;
         if ( flight.CargoCapacity[donor] <= 0 || flight.Mode[donor] != FlightMode.Coast || !RefuelsAt( flight.Body[donor] ) ||
              pilots.Phase[donor] is not (PilotPhase.Planning or PilotPhase.Arrived or PilotPhase.Trimming) ) return;
-        double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons + flight.CargoTons[recipient];
+        double full = ShipDrive( recipient ).FullTons + flight.CargoTons[recipient];
         double load = Math.Min( flight.CargoCapacity[donor], Math.Max( 0, full - flight.Tons[recipient] ) * DeliveryMargin );
         double unload = flight.CargoTons[donor] - load;
         if ( unload <= 0 ) return;
@@ -66,7 +66,7 @@ internal sealed partial class FleetSimulation {
     internal bool NeedsPropellant( int ship ) {
         if ( !TrueScale || !Alive( ship ) || SideOf( ship ) != 0 ) return false;
         var flight = _flight!;
-        var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
+        var drive = ShipDrive( ship );
         if ( flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] ) return false;
         if ( _pilots!.Phase[ship] == PilotPhase.Stranded ) return true;
         double left = flight.Tons[ship] - flight.InertTons( ship );
@@ -194,7 +194,7 @@ internal sealed partial class FleetSimulation {
                 valid = false;
             } else if ( valid && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
             if ( valid ) {
-                double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons;
+                double full = ShipDrive( recipient ).FullTons;
                 if ( flight.Tons[recipient] < full + flight.CargoTons[recipient] && (flight.CargoTons[donor] > 0 || flight.CargoCapacity[donor] == 0 && flight.Tons[donor] > flight.InertTons( donor )) ) {
                     double amount = SharePropellant( flight, donor, recipient, full );
                     if ( amount <= 0 ) {

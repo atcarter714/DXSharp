@@ -96,7 +96,7 @@ internal sealed partial class FleetSimulation {
         return SurveyProfile( body ).OrbitsAt( rate );
     }
 
-    private int ScanRate( FleetSelection unit ) => IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
+    private int ScanRate( FleetSelection unit ) => IsScoutSquad( unit.Squad ) ? Math.Max( 1, ScoutScanRate * WorkPercent( unit.Squad ) / 100 ) : 1;
 
     // How many more ticks an orbital survey of body needs once its unit is in its survey orbit, or the timed survey's
     // remaining ticks at a scan rate of 1.

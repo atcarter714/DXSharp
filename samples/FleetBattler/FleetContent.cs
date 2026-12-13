@@ -28,7 +28,7 @@ internal static class FleetContent {
             foreach ( var node in rows ) {
                 if ( node is not JsonObject row ) throw new InvalidDataException( $"Expected a record in {path}." );
                 string id = row["id"]?.ToString( ) ?? "";
-                if ( file == "modules" ) id = $"{row["slot"]}/{id}";
+                if ( file is "modules" or "fittings" ) id = $"{row["slot"]}/{id}";
                 if ( string.IsNullOrWhiteSpace( id ) || !seen.Add( id ) )
                     throw new InvalidDataException( $"Empty or duplicate ID '{id}' in {path}." );
                 if ( file == "models" && row["file"] is { } model )
