@@ -113,6 +113,7 @@
       "energy": 32,
       "science": 72,
       "work": 2400,
+      "surveys": ["saturn"],
       "requires": [
         "Astrometry",
         "Habitation"
@@ -540,6 +541,7 @@
       "energy": 38,
       "science": 85,
       "work": 2500,
+      "surveys": ["venus"],
       "requires": [
         "ClosedEcology",
         "OrbitalEngineering"
@@ -639,6 +641,7 @@
       "benefit": "UNLOCK THE ORBITAL MIRROR ARRAY",
       "description": "Build a segmented orbital reflector and a microwave relay to deliver power to the sites below. The mirrors require an inhabited construction base.",
       "artwork": "Yard",
+      "surveys": ["mercury"],
       "requires": [
         "frontier.habitat-segments",
         "ClimateEngineering"
@@ -1076,6 +1079,7 @@
       "science": 84,
       "work": 2600,
       "upkeepReduction": 1,
+      "surveys": ["jupiter"],
       "requires": [
         "solar.heat",
         "frontier.magnetoplasma"
@@ -1094,6 +1098,7 @@
       "science": 80,
       "work": 2500,
       "damageBonus": 2,
+      "surveys": ["io"],
       "requires": [
         "HeavyFrames",
         "OrbitalEngineering"
@@ -1112,6 +1117,7 @@
       "science": 90,
       "work": 2700,
       "surveyBonus": 2,
+      "surveys": ["uranus"],
       "requires": [
         "solar.pulsars",
         "MachinePerception"
@@ -1130,6 +1136,7 @@
       "science": 96,
       "work": 2900,
       "extractionBonus": 1,
+      "surveys": ["pluto"],
       "requires": [
         "sol.belt-foundries",
         "frontier.regolith-electrolysis"
@@ -1148,6 +1155,7 @@
       "science": 130,
       "work": 3400,
       "exhaustPercent": 400,
+      "surveys": ["titan"],
       "requires": [
         "Fusion",
         "frontier.magnetoplasma"
@@ -1166,6 +1174,7 @@
       "science": 120,
       "work": 3200,
       "crossing": true,
+      "surveys": ["europa"],
       "requires": [
         "ClosedEcology",
         "frontier.habitat-segments"
@@ -1184,6 +1193,7 @@
       "science": 124,
       "work": 3300,
       "crossing": true,
+      "surveys": ["ganymede"],
       "requires": [
         "frontier.power-beaming",
         "OrbitalEngineering"
@@ -1202,6 +1212,7 @@
       "science": 118,
       "work": 3100,
       "crossing": true,
+      "surveys": ["neptune"],
       "requires": [
         "solar.pulsars",
         "Astrometry"
@@ -1220,6 +1231,7 @@
       "science": 122,
       "work": 3200,
       "crossing": true,
+      "surveys": ["halley"],
       "requires": [
         "HeavyFrames",
         "frontier.capacitor-banks"
@@ -1305,6 +1317,7 @@
       "science": 146,
       "work": 3700,
       "surveyBonus": 4,
+      "surveys": ["triton"],
       "requires": [
         "deep.stellar-navigation",
         "frontier.phased-optics"

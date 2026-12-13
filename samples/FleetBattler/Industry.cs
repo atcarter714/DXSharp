@@ -215,6 +215,10 @@ internal sealed partial class FleetSimulation {
     // What still keeps an era's projects closed in a frontier campaign, such as "OPENS WITH 2 MORE SURVEYS", or null.
     internal string? EraLock( ResearchEra era ) => FrontierProgression ? PlayerFaction.EraLock( era ) : null;
 
+    // The first Sol body a campaign project still needs surveyed, by name, or null: shown on the graph ahead of the lock.
+    internal string? MissingSurvey( ResearchTopic topic ) =>
+        FrontierProgression && !Researched( topic ) ? PlayerFaction.MissingSurvey( Tech( topic ) ) : null;
+
     internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
 
     private string? ResearchLock( ResearchTopic topic ) {
@@ -236,6 +240,7 @@ internal sealed partial class FleetSimulation {
                 _ => "NEEDS FIELDWORK"
             };
         if ( EraLock( tech.Era ) is { } era ) return era;
+        if ( FrontierProgression && PlayerFaction.MissingSurvey( tech ) is { } body ) return $"SURVEY {body}";
         return null;
     }
 
@@ -475,6 +480,10 @@ internal sealed partial class FleetSimulation {
             return count;
         }
     }
+
+    // Whether this is Sol and the body research.json names by id has been surveyed in full here.
+    internal bool SurveyedSolBody( string id ) =>
+        IsSol && SolarCatalog.Find( id ) is var body and > 0 && body < _sites.Survey.Length && _sites.Survey[body] >= SurveyRequired;
 
     internal int SettledWorlds {
         get {

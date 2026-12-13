@@ -78,6 +78,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyHullFittings );
         AtDayWarp( VerifyResearchTree );
         VerifyEraGates( );
+        VerifySurveyFieldwork( );
         VerifyResearchGraph( );
         VerifyWeaponResearch( );
         AtDayWarp( VerifyLongChase );
@@ -4315,6 +4316,52 @@ internal static class FleetQualification {
         bool open = true;
         for ( var era = ResearchEra.Orbit; era < ResearchEra.Count; ++era ) open &= sandbox.EraLock( era ) is null;
         Require( open, "outside the campaign every era is open" );
+    }
+
+    // Later projects need field data from the far corners of Sol: research.json names the bodies, every name is a real
+    // body, and a campaign project waits for its survey once nothing else stands in the way. The graph tags projects with
+    // what they let the player build.
+    private static void VerifySurveyFieldwork( ) {
+        var catalog = ResearchCatalog.Current;
+        int gated = 0;
+        bool known = true;
+        for ( var topic = (ResearchTopic)0; (int)topic < catalog.Count; ++topic )
+            foreach ( string id in catalog[topic].Surveys ) { ++gated; known &= SolarCatalog.Find( id ) > 0; }
+        var climate = catalog.Resolve( "ClimateEngineering" );
+        Require( gated >= 10 && known && catalog[climate].Surveys.SequenceEqual( ["venus"] ) &&
+            catalog.Crossing.ToArray( ).Count( t => catalog[t].Surveys.Length > 0 ) == catalog.Crossing.Length,
+            $"research.json sends {gated} projects, every crossing project among them, to survey named Sol bodies" );
+
+        // Eight settled worlds open the giant planets' era; Climate Engineering then waits only for a survey of Venus.
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        ScenarioColony Colony( string id ) => scenario.Colonies[0] with { Body = SolarCatalog.Find( id ) };
+        ScenarioColony[] worlds = [scenario.Colonies[0], Colony( "mars" ), Colony( "ceres" ), Colony( "vesta" ), Colony( "pallas" ),
+            Colony( "psyche" ), Colony( "io" ), Colony( "europa" ), Colony( "callisto" )];
+        FleetSimulation Campaign( ScenarioColony[] colonies ) {
+            var sim = new FleetSimulation( 3, 37, frontier: true );
+            sim.StartScenario( scenario with { Colonies = colonies } );
+            for ( var era = ResearchEra.Orbit; era <= ResearchEra.Belt; ++era )
+                foreach ( var topic in catalog.Era( era ) ) sim.PlayerFaction.Unlock( topic );
+            foreach ( var required in catalog[climate].Requires ) sim.PlayerFaction.Unlock( required );
+            return sim;
+        }
+        var fleet = Campaign( worlds );
+        Require( fleet.EraLock( ResearchEra.Jovian ) is null && fleet.MissingSurvey( climate ) == "VENUS" &&
+            fleet.ResearchBlock( climate ) == "SURVEY VENUS" && !fleet.ResearchUnlocked( climate ),
+            $"Climate Engineering waits for a survey of Venus ({fleet.EraLock( ResearchEra.Jovian ) ?? fleet.ResearchBlock( climate )})" );
+        var venus = Campaign( [.. worlds, Colony( "venus" )] );
+        Require( venus.PlayerFaction.Surveyed( "venus" ) && venus.MissingSurvey( climate ) is null && venus.ResearchUnlocked( climate ),
+            $"a surveyed Venus opens Climate Engineering ({venus.ResearchBlock( climate )})" );
+        var sandbox = new FleetSimulation( 3, 37, frontier: true );
+        sandbox.StartScenario( scenario with { FrontierProgression = false } );
+        Require( sandbox.MissingSurvey( climate ) is null, "outside the campaign projects need no fieldwork" );
+
+        Require( ResearchUnlocks.Tag( ResearchTopic.Escorts ) is { } hull && hull.Contains( "HULL", StringComparison.Ordinal ) &&
+            ResearchUnlocks.Tag( catalog.Resolve( "sol.nuclear-electric" ) ) is { } ship && ship.Contains( "SHIP", StringComparison.Ordinal ) &&
+            ResearchUnlocks.Tag( catalog.Resolve( "frontier.soletta" ) ) is { } build && build.Contains( "BUILD", StringComparison.Ordinal ) &&
+            ResearchUnlocks.Tag( ResearchTopic.Industry ) is null,
+            "graph nodes tag the projects that open hulls, ship parts and structures" );
+        Console.WriteLine( $"PASS: survey fieldwork ({gated} projects need surveys; Climate Engineering waits for Venus)." );
     }
 
     // The research graph places every project once, under its same-era prerequisite, inside the area it draws in.

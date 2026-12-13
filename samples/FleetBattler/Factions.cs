@@ -41,6 +41,23 @@ internal sealed class CampaignFaction {
         return false;
     }
 
+    // The first Sol body a project's research.json "surveys" names that no system the faction holds has surveyed yet, by
+    // name, or null once every one has been.
+    internal string? MissingSurvey( Technology tech ) {
+        foreach ( string id in tech.Surveys )
+            if ( !Surveyed( id ) ) return SurveyName( id );
+        return null;
+    }
+
+    // Whether any system the faction holds has surveyed the Sol body with this bodies.json id in full.
+    internal bool Surveyed( string id ) {
+        foreach ( var system in _systems )
+            if ( system.SurveyedSolBody( id ) ) return true;
+        return false;
+    }
+
+    internal static string SurveyName( string id ) => SolarCatalog.Find( id ) is var body and >= 0 ? SolarCatalog.Get( body ).Name.ToUpperInvariant( ) : id.ToUpperInvariant( );
+
     // Worlds surveyed beyond each homeworld and worlds settled away from it, across every system the faction holds.
     internal (int Surveyed, int Settled) Milestones {
         get {
