@@ -183,7 +183,10 @@ internal sealed partial class FleetSimulation {
             SetOrder( worker, orbit );
         }
         Spend( plan.Cost );
-        _sites[facility][body] = Tick + ConstructionDuration( facility );
+        // A constructor's assembly gear shortens an orbital build.
+        int duration = ConstructionDuration( facility );
+        if ( plan.Layer == SiteLayer.Orbit ) duration = Math.Max( 1, duration * 100 / WorkPercent( unit!.Value.Squad ) );
+        _sites[facility][body] = Tick + duration;
         return true;
     }
 

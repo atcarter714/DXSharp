@@ -18,7 +18,7 @@ internal readonly record struct StatModifier<T>( T Flat, T Scale ) where T : INu
 }
 
 internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, ShieldModule Shielding = ShieldModule.Standard,
-    ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise ) {
+    ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise, HullFit Fit = default ) {
     private ModuleDefinition WeaponStats => GameCatalog.Module( ModuleSlot.Weapon, Weapon == WeaponKind.Rail ? 1 : 0 );
     private ModuleDefinition ArmorStats => GameCatalog.Module( ModuleSlot.Armor, Plating ? 1 : 0 );
     private ModuleDefinition ShieldStats => GameCatalog.Module( ModuleSlot.Shield, (int)Shielding );
@@ -40,9 +40,9 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, Shi
     internal int PowerAvailable => PowerStats.Supply;
     internal int PowerUsed => WeaponStats.Draw + ArmorStats.Draw + ShieldStats.Draw + ComputerStats.Draw + DriveStats.Draw;
     internal bool Valid => PowerUsed <= PowerAvailable;
-    internal int ExtraOre => WeaponStats.Ore + ArmorStats.Ore + ShieldStats.Ore + ComputerStats.Ore + PowerStats.Ore + DriveStats.Ore;
-    internal int ExtraEnergy => WeaponStats.Energy + ArmorStats.Energy + ShieldStats.Energy + ComputerStats.Energy + PowerStats.Energy + DriveStats.Energy;
-    internal int ExtraTicks => WeaponStats.Ticks + ArmorStats.Ticks + ShieldStats.Ticks + ComputerStats.Ticks + PowerStats.Ticks + DriveStats.Ticks;
+    internal int ExtraOre => WeaponStats.Ore + ArmorStats.Ore + ShieldStats.Ore + ComputerStats.Ore + PowerStats.Ore + DriveStats.Ore + Fit.Ore;
+    internal int ExtraEnergy => WeaponStats.Energy + ArmorStats.Energy + ShieldStats.Energy + ComputerStats.Energy + PowerStats.Energy + DriveStats.Energy + Fit.Energy;
+    internal int ExtraTicks => WeaponStats.Ticks + ArmorStats.Ticks + ShieldStats.Ticks + ComputerStats.Ticks + PowerStats.Ticks + DriveStats.Ticks + Fit.Ticks;
 
     internal float Handling( ) => ArmorStats.Handling * DriveStats.Handling;
     internal float Reach => DriveStats.Reach;

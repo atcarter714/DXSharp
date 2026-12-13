@@ -608,6 +608,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_reservedTravelBerths ); Append( (uint)_nextShipName );
             foreach ( int upgrade in _sites.Upgrades ) Append( (uint)upgrade );
             foreach ( var hull in WarshipBlueprints ) AppendDesign( Blueprint( hull ) );
+            AppendCivilFits( Append );
             Append( _expeditionArrived ? 1u : 0u ); Append( _expeditionDeparted ? 1u : 0u );
             Append( (uint)_nextPatrol ); Append( PaidPatrol ? 1u : 0u );
             Append( (uint)_nextFleetId ); Append( (uint)_raidTick ); Append( (uint)_raidsLaunched );
@@ -674,6 +675,9 @@ internal sealed partial class FleetSimulation {
         void AppendDesign( ShipDesign design ) {
             Append( (uint)design.Weapon ); Append( design.Plating ? 1u : 0u ); Append( (uint)design.Shielding );
             Append( (uint)design.Computer ); Append( (uint)design.Reactor ); Append( (uint)design.Drive );
+            // Fittings only join the hash once a design carries any, so older runs keep their hashes.
+            var fit = design.Fit;
+            if ( !fit.IsStandard ) { Append( 0x46495400u ); Append( fit.Tanks | (uint)fit.Engine << 8 | (uint)fit.Hold << 16 | (uint)fit.Gear << 24 ); }
         }
 
         void AppendOrder( Order order ) {

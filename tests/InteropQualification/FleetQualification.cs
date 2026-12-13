@@ -72,6 +72,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyCampaignEconomy );
         AtDayWarp( VerifyTankerRescue );
         AtDayWarp( VerifyCivilianAutomation );
+        AtDayWarp( VerifyHullFittings );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -2108,6 +2109,109 @@ internal static class FleetQualification {
             "AUTO gives the Lunar Larder freighter the Earth to Luna food run" );
         Console.WriteLine( $"PASS: civilian automation (Frontier, seed 37: prospector {belt}; tanker sent to a scout at Mars within " +
             $"{FleetSimulation.AutomationInterval} ticks; Lunar Larder freighter on Earth to Luna)." );
+    }
+
+    // Every hull takes fittings: the designer's civilian tab fits a tanker with a lean hold, research gates better
+    // tanks, the yard builds the saved fit into the true-scale flight row, and a refit at the yard changes it again.
+    private static void VerifyHullFittings( ) {
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var stock = FleetBattler.Orbits.Drive.Hulls["Tanker"];
+        Require( default( HullFit ).Apply( stock ) == stock && fleet.DesignDrive( HullRole.Tanker, default ) == stock &&
+            new HullFit( Hold: 2 ).FitsHull( HullRole.Tanker ) && !new HullFit( Hold: 2 ).FitsHull( HullRole.Scout ) &&
+            !new HullFit( Gear: 1 ).FitsHull( HullRole.Prospector ) && new HullFit( Gear: 3 ).FitsHull( HullRole.Prospector ) &&
+            new HullFit( Gear: 1 ).WorkPercent == 150 && new HullFit( Hold: 1 ).CargoPercent == 150,
+            "fittings suit only hulls with the slot and leave a standard hull as built" );
+        int stockOre = fleet.Hull( HullBlueprint.Tanker ).Cost.Ore;
+
+        // The civilian tab lists the tanker with tanks, an engine and a hold, and the slot rows are interactive.
+        var designer = new ShipDesigner( );
+        designer.Open( fleet, HullBlueprint.Corvette );
+        designer.Click( fleet, new( DesignerControl.Tab, 0 ) );
+        Require( !designer.Military && !FleetSimulation.IsMilitary( designer.Hull ), "the CIVIL tab opens a civilian hull" );
+        designer.Click( fleet, new( DesignerControl.Hull, (int)HullBlueprint.Tanker ) );
+        Span<int> rows = stackalloc int[ShipDesigner.MaxRows];
+        int tanks = ShipDesigner.FitRow + (int)FitSlot.Tanks, hold = ShipDesigner.FitRow + (int)FitSlot.Hold;
+        Require( ShipDesigner.Rows( HullBlueprint.Tanker, fleet.TrueScale, rows ) == 3 && rows[0] == tanks && rows[2] == hold &&
+            ShipDesigner.Rows( HullBlueprint.Destroyer, fleet.TrueScale, rows ) == ShipDesigner.MaxRows,
+            "a tanker's design lists tanks, engine and hold, and a warship adds its six combat slots" );
+        Require( Enumerable.Range( 0, 800 ).Any( py => FleetHud.HitDesigner( new( 640, py ), 1280, 800, designer ) == new DesignerHit( DesignerControl.Slot, hold ) ),
+            "the drawn hold row is interactive" );
+        designer.Click( fleet, new( DesignerControl.Slot, hold ) );
+        designer.Click( fleet, new( DesignerControl.Module, 2 ) );
+        designer.Release( new( DesignerControl.Slot, hold ) );
+        designer.Click( fleet, new( DesignerControl.Save ) );
+        var lean = fleet.DesignDrive( HullRole.Tanker, fleet.Blueprint( HullBlueprint.Tanker ).Fit );
+        Require( fleet.Blueprint( HullBlueprint.Tanker ).Fit == new HullFit( Hold: 2 ) && designer.Message == "DESIGN SAVED / NEW BUILDS AND REFITS" &&
+            stock.FullDeltaV < 5 && lean.FullDeltaV > 6, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
+
+        // Extended tanks wait for Fleet Logistics.
+        var logistics = ResearchCatalog.Current.Resolve( "FleetLogistics" );
+        designer.Click( fleet, new( DesignerControl.Slot, tanks ) );
+        designer.Click( fleet, new( DesignerControl.Module, 1 ) );
+        Require( designer.Option < 0 && designer.Message == $"REQUIRES {FleetSimulation.Tech( logistics ).Name}" &&
+            fleet.DesignBlock( HullBlueprint.Tanker, designer.Draft with { Fit = new( Tanks: 1, Hold: 2 ) } ) == "A FITTING REQUIRES RESEARCH",
+            "a fitting the faction hasn't researched can't be placed or saved" );
+        fleet.PlayerFaction.Unlock( logistics );
+        designer.Click( fleet, new( DesignerControl.Module, 1 ) );
+        designer.Release( new( DesignerControl.Module, 1 ) );
+        designer.Click( fleet, new( DesignerControl.Save ) );
+        var fit = fleet.Blueprint( HullBlueprint.Tanker ).Fit;
+        Require( fit == new HullFit( Tanks: 1, Hold: 2 ) && fleet.Hull( HullBlueprint.Tanker ).Cost.Ore > stockOre,
+            "researched tanks save and add to the hull's price" );
+
+        // The yard builds the saved fit, and the tanker flies with that drive.
+        var cost = fleet.Hull( HullBlueprint.Tanker ).Cost;
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, cost.Ore + 40 );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, cost.Energy + 10 );
+        Require( fleet.QueueShip( home, HullBlueprint.Tanker ), "the home yard queues the fitted tanker" );
+        int tanker = -1;
+        AdvanceUntil( fleet, ( ) => {
+            if ( fleet.LastLaunch.Hull == HullBlueprint.Tanker ) tanker = fleet.LastLaunch.Ship;
+            return tanker >= 0;
+        }, "the fitted tanker launches", Pacing.Ticks( 1000 ) );
+        var flight = fleet.SolFlight!;
+        var built = fleet.DesignDrive( HullRole.Tanker, fit );
+        int squad = fleet.SquadronOf( tanker );
+        Require( fleet.Fit( squad ) == fit && Math.Abs( flight.CargoCapacity[tanker] - built.CargoCapacity ) < 1e-6 &&
+            Math.Abs( flight.DryTons[tanker] - built.DryTons ) < 1e-6 && Math.Abs( flight.DeltaVLeft( tanker ) - built.FullDeltaV ) < 0.01,
+            $"the yard builds the tanker to its saved fittings ({built.FullDeltaV:F2} km/s laden)" );
+
+        // Saving a standard hold and ordering a refit puts the full hold back on the same ship. Refits need an orbital
+        // yard, so a starting constructor builds one at Earth first.
+        int constructor = -1;
+        for ( int candidate = 0; candidate < fleet.SquadCount && constructor < 0; ++candidate )
+            if ( fleet.IsPlayerSquad( candidate ) && fleet.Role( candidate ) == HullRole.Miner ) constructor = candidate;
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, 400 );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, 100 );
+        Require( constructor >= 0 && fleet.BuildYard( home, new( constructor ) ), "a starting constructor lays down the Earth orbital yard" );
+        AdvanceUntil( fleet, ( ) => fleet.YardCount == 1, "the Earth orbital yard comes online", Pacing.Ticks( 4000 ) );
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, 100 );
+        Require( fleet.SaveDesign( HullBlueprint.Tanker, fleet.Blueprint( HullBlueprint.Tanker ) with { Fit = new( Tanks: 1 ) } ) &&
+            fleet.OrderService( tanker, ServiceOrder.Refit ), "the tanker takes a refit order to the standard hold" );
+        AdvanceUntil( fleet, ( ) => fleet.Fit( squad ) == new HullFit( Tanks: 1 ), "the refit finishes at the yard", Pacing.Ticks( 2000 ) );
+        var refitted = fleet.DesignDrive( HullRole.Tanker, new( Tanks: 1 ) );
+        Require( Math.Abs( flight.CargoCapacity[tanker] - stock.CargoCapacity ) < 1e-6 && Math.Abs( flight.DryTons[tanker] - refitted.DryTons ) < 1e-6,
+            "the refit changes the flight row to the new hold" );
+
+        // Gear speeds a hull's work: a scout built with the wide search array scans half again as fast.
+        fleet.PlayerFaction.Unlock( ResearchTopic.WideSearch );
+        Require( fleet.SaveDesign( HullBlueprint.Scout, fleet.Blueprint( HullBlueprint.Scout ) with { Fit = new( Gear: 1 ) } ) &&
+            !fleet.SaveDesign( HullBlueprint.Scout, fleet.Blueprint( HullBlueprint.Scout ) with { Fit = new( Gear: 3 ) } ),
+            "a scout takes the search array but not a prospector's rig" );
+        cost = fleet.Hull( HullBlueprint.Scout ).Cost;
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, cost.Ore + 10 );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, cost.Energy + 10 );
+        Require( fleet.QueueShip( home, HullBlueprint.Scout ), "the home yard queues the fitted scout" );
+        int scout = -1;
+        AdvanceUntil( fleet, ( ) => {
+            if ( fleet.LastLaunch.Hull == HullBlueprint.Scout ) scout = fleet.SquadronOf( fleet.LastLaunch.Ship );
+            return scout >= 0;
+        }, "the fitted scout launches", Pacing.Ticks( 1000 ) );
+        Require( fleet.WorkPercent( scout ) == 150, "the scout launches with its search array" );
+        Console.WriteLine( $"PASS: hull fittings (Frontier, seed 37: lean hold and extended tanks take a laden tanker from {stock.FullDeltaV:F2} to " +
+            $"{built.FullDeltaV:F2} km/s; refit restores the {stock.CargoCapacity:F0} t hold; scout search array at 150%)." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

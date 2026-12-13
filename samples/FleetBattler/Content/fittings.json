@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "notes": "Hull fittings for every ship type. Percentages scale the hull's drive row in hulls.json (100 leaves it as built): propellant, dry mass, thrust, exhaust speed and cargo. work scales what the ship does: a scout's scan rate, a prospector's belt ore, a constructor's building speed. roles limits an option to those hulls; Hold fits only hulls with cargo (freighters and tankers). Costs are added to the hull's price and build time before campaign prices scale them.",
+  "fittings": [
+    { "slot": "Tanks", "id": 0, "name": "Standard tanks", "summary": "As built" },
+    { "slot": "Tanks", "id": 1, "name": "Extended tanks", "summary": "More propellant, a little heavier", "propellant": 135, "dry": 106, "ore": 4, "energy": 1, "ticks": 15, "requires": "FleetLogistics" },
+    { "slot": "Tanks", "id": 2, "name": "Cryogenic tanks", "summary": "Much more propellant, heavier", "propellant": 160, "dry": 110, "ore": 8, "energy": 4, "ticks": 30, "requires": "ColdTraps" },
+    { "slot": "Tanks", "id": 3, "name": "Light tanks", "summary": "Less propellant, quicker burns", "propellant": 70, "dry": 92 },
+
+    { "slot": "Engine", "id": 0, "name": "Nuclear-thermal", "summary": "As built" },
+    { "slot": "Engine", "id": 1, "name": "High-thrust nozzle", "summary": "Faster burns, a little less delta-v", "thrust": 160, "exhaust": 92, "dry": 105, "ore": 4, "energy": 2, "ticks": 15, "requires": "Radiators" },
+    { "slot": "Engine", "id": 2, "name": "Bimodal core", "summary": "More delta-v, slower burns", "thrust": 75, "exhaust": 110, "ore": 5, "energy": 3, "ticks": 20, "requires": "Drive" },
+    { "slot": "Engine", "id": 3, "name": "Magnetoplasma tuning", "summary": "Most delta-v, slowest burns", "thrust": 60, "exhaust": 115, "dry": 110, "ore": 9, "energy": 6, "ticks": 30, "requires": "frontier.magnetoplasma" },
+
+    { "slot": "Hold", "id": 0, "name": "Standard hold", "summary": "As built" },
+    { "slot": "Hold", "id": 1, "name": "Expanded hold", "summary": "Half again the cargo, heavier", "cargo": 150, "dry": 112, "ore": 5, "energy": 1, "ticks": 20, "requires": "HeavyIndustry" },
+    { "slot": "Hold", "id": 2, "name": "Lean hold", "summary": "Less cargo, more delta-v laden", "cargo": 60, "dry": 90 },
+
+    { "slot": "Gear", "id": 0, "name": "Standard kit", "summary": "As built" },
+    { "slot": "Gear", "id": 1, "name": "Wide search array", "summary": "Scans half again as fast", "roles": [ "Scout" ], "work": 150, "dry": 108, "energy": 3, "ticks": 10, "requires": "WideSearch" },
+    { "slot": "Gear", "id": 2, "name": "Neutron spectrometer", "summary": "Scans nearly twice as fast", "roles": [ "Scout" ], "work": 190, "dry": 112, "ore": 3, "energy": 5, "ticks": 20, "requires": "frontier.neutron-spectrometry" },
+    { "slot": "Gear", "id": 3, "name": "Thermal bore rig", "summary": "Mines half again as much ore", "roles": [ "Prospector" ], "work": 150, "dry": 110, "ore": 6, "energy": 2, "ticks": 20, "requires": "frontier.thermal-drill" },
+    { "slot": "Gear", "id": 4, "name": "Capture bags", "summary": "Mines twice the ore, heavy", "roles": [ "Prospector" ], "work": 200, "dry": 120, "ore": 10, "energy": 4, "ticks": 30, "requires": "frontier.asteroid-bagging" },
+    { "slot": "Gear", "id": 5, "name": "Assembly arms", "summary": "Builds stations a third faster", "roles": [ "Miner" ], "work": 135, "dry": 108, "ore": 5, "energy": 2, "ticks": 15, "requires": "AutonomousFabrication" },
+    { "slot": "Gear", "id": 6, "name": "Orbital foundry", "summary": "Builds stations twice as fast", "roles": [ "Miner" ], "work": 200, "dry": 125, "ore": 12, "energy": 6, "ticks": 40, "requires": "FoundryNetwork" }
+  ]
+}

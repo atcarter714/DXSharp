@@ -310,6 +310,8 @@ internal sealed partial class FleetSimulation {
     private static readonly ShipDesign HeavyTemplate = new( WeaponKind.Rail, true, Reactor: ReactorModule.HighOutput );
     internal ShipDesign FrigateDesign { get; private set; } = HeavyTemplate;
     private readonly ShipDesign?[] _heavyDesigns = new ShipDesign?[(int)HullBlueprint.Count];
+    // Civilian hulls only carry fittings, so their saved designs hold a fit and the default combat modules.
+    private readonly HullFit[] _civilFits = new HullFit[(int)HullBlueprint.Count];
     internal static ReadOnlySpan<HullBlueprint> WarshipBlueprints =>
         [HullBlueprint.Corvette, HullBlueprint.Frigate, HullBlueprint.Destroyer, HullBlueprint.Cruiser, HullBlueprint.Battleship, HullBlueprint.Carrier, HullBlueprint.Titan];
 
@@ -317,22 +319,48 @@ internal sealed partial class FleetSimulation {
         HullBlueprint.Corvette => Design,
         HullBlueprint.Frigate => FrigateDesign,
          >= HullBlueprint.Destroyer and <= HullBlueprint.Titan => _heavyDesigns[(int)hull] ?? HeavyTemplate,
+        _ when (uint)hull < (uint)HullBlueprint.Count => new ShipDesign( WeaponKind.Pulse, false ) with { Fit = _civilFits[(int)hull] },
         _ => default
     };
 
-    internal bool SaveDesign( HullBlueprint hull, ShipDesign design ) {
-        if ( !WarshipBlueprints.Contains( hull ) || !design.Valid ) return false;
-        for ( int i = 0; i < (int)ModuleSlot.Count; ++i ) {
+    // Why a design can't be saved for a hull, or null when it can: a reactor overload, a module or fitting the faction
+    // hasn't researched, or a fitting the hull has no slot for.
+    internal string? DesignBlock( HullBlueprint hull, ShipDesign design ) {
+        if ( (uint)hull >= (uint)HullBlueprint.Count ) return "UNKNOWN HULL";
+        var role = BlueprintRole( hull );
+        bool warship = WarshipBlueprints.Contains( hull );
+        if ( warship && !design.Valid ) return "REACTOR OVERLOAD / CHANGE MODULES";
+        if ( !design.Fit.FitsHull( role ) ) return "A FITTING DOES NOT SUIT THIS HULL";
+        for ( int i = 0; warship && i < (int)ModuleSlot.Count; ++i ) {
             var slot = (ModuleSlot)i;
             if ( GameCatalog.Module( slot, design.Variant( slot ) ).Requirement is { } requirement && !Researched( requirement ) )
-                return false;
+                return "A FITTED MODULE REQUIRES RESEARCH";
         }
+        for ( var slot = (FitSlot)0; slot < FitSlot.Count; ++slot )
+            if ( design.Fit.Fitted( slot ).Requirement is { } requirement && !Researched( requirement ) ) return "A FITTING REQUIRES RESEARCH";
+        return null;
+    }
+
+    internal bool SaveDesign( HullBlueprint hull, ShipDesign design ) {
+        if ( DesignBlock( hull, design ) is not null ) return false;
         switch ( hull ) {
             case HullBlueprint.Corvette: Design = design; break;
             case HullBlueprint.Frigate: FrigateDesign = design; break;
-            default: _heavyDesigns[(int)hull] = design; break;
+            case >= HullBlueprint.Destroyer and <= HullBlueprint.Titan: _heavyDesigns[(int)hull] = design; break;
+            default: _civilFits[(int)hull] = design.Fit; break;
         }
         return true;
+    }
+
+    // Saved civilian fits that differ from the hull as built, for the state hash.
+    private void AppendCivilFits( Action<uint> append ) {
+        for ( int hull = 0; hull < _civilFits.Length; ++hull ) {
+            var fit = _civilFits[hull];
+            if ( fit.IsStandard ) continue;
+            append( (uint)hull );
+            append( fit.Tanks | (uint)fit.Engine << 8 | (uint)fit.Hold << 16 | (uint)fit.Gear << 24 );
+        }
+        if ( _beltOreCarry != 0 ) append( 0x42454C54u ^ (uint)_beltOreCarry );
     }
 
     internal static int NavalWeight( HullRole role ) => GameCatalog.Hull( role ).Naval;
@@ -362,7 +390,9 @@ internal sealed partial class FleetSimulation {
     internal HullPlan Hull( HullBlueprint blueprint, ShipDesign design ) {
         var role = BlueprintRole( blueprint );
         var definition = GameCatalog.Hull( role );
-        if ( definition.Naval == 0 ) return new( definition.Name, role, Priced( definition.Cost ), BuildTicks( definition.Ticks ) );
+        if ( definition.Naval == 0 ) return new( definition.Name, role,
+            Priced( new( definition.Cost.Ore + design.Fit.Ore, definition.Cost.Energy + design.Fit.Energy, definition.Cost.Science ) ),
+            BuildTicks( definition.Ticks + design.Fit.Ticks ) );
         int ticks = Math.Max( 30, definition.Ticks - (IndustryUpgrade ? definition.ImprovedTicks : 0) ) + design.ExtraTicks;
         if ( Researched( ResearchTopic.ParallelSlips ) ) ticks = (ticks * 4 + 4) / 5;
         return new( definition.Name, role, Priced( new( Math.Max( 0, definition.Cost.Ore - (IndustryUpgrade ? definition.ImprovedOre : 0) ) + design.ExtraOre,
@@ -388,14 +418,19 @@ internal sealed partial class FleetSimulation {
         if ( closest >= 0 ) Orbit( unit, closest );
     }
 
+    // Belt ore in hundredths of a unit, so mining gear's fractions add up over payouts; what doesn't make a whole
+    // unit carries to the next one.
+    private int _beltOreCarry;
+
     private int BeltOreIncome( ) {
-        int income = 0;
+        int income = _beltOreCarry;
         for ( int squad = 0; squad < SquadCount; ++squad ) {
             if ( Role( squad ) != HullRole.Prospector || !IsPlayerSquad( squad ) ) continue;
             var order = _squads[squad].Order;
-            if ( MiningBelt( SystemIndex, order.Body - 1 ) && order.Transfer.End <= Tick ) income += ShipCount( squad );
+            if ( MiningBelt( SystemIndex, order.Body - 1 ) && order.Transfer.End <= Tick ) income += ShipCount( squad ) * WorkPercent( squad );
         }
-        return income;
+        _beltOreCarry = income % 100;
+        return income / 100;
     }
 
     internal bool HasFieldwork( ResearchFieldwork fieldwork ) {
