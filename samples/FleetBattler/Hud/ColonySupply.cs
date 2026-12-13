@@ -59,7 +59,8 @@ internal sealed partial class FleetHud {
         Line( text[..length], 4, White );
         if ( fleet.GrowthLimit( body ) is { } limit ) Line( limit, 5, Label, "GROWTH / " );
         else {
-            text.TryWrite( $"GROWTH / NEXT SETTLER IN {TimeLeft( fleet.GrowthRemaining( body ), speed )}", out length );
+            if ( fleet.WellFed( body ) ) text.TryWrite( $"GROWTH / WELL FED / NEXT SETTLER IN {TimeLeft( fleet.GrowthRemaining( body ), speed )}", out length );
+            else text.TryWrite( $"GROWTH / NEXT SETTLER IN {TimeLeft( fleet.GrowthRemaining( body ), speed )}", out length );
             Line( text[..length], 5, SpaceDraw.Cyan );
         }
         int shortage = fleet.FoodShortageWeeks( body );

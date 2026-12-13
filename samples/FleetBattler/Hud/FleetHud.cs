@@ -75,7 +75,7 @@ internal sealed partial class FleetHud {
         _canvas.FitText( fleet.SystemName, 23, 20, layout.ClockX - 32, 1.9f, White );
         text.TryWrite( $"ORE {fleet.Ore:D3}   SCI {fleet.Science:D3}", out int length );
         if ( !fleet.ChartOnly ) {
-            if ( fleet.Frontier ) Wallet( fleet, 23, 38 );
+            if ( fleet.Frontier ) Wallet( fleet, 23, 38, food: true );
             else _canvas.Text( text[..length], 23, 39, 1.05f, Label );
         }
         ClockPanel( layout, frame.CampaignTick, frame.Speed, frame.Paused, "GALAXY" );

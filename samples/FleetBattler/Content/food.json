@@ -4,7 +4,7 @@
   "food": [
     { "id": "consumption", "value": 1, "note": "Food each colonist eats per week." },
     { "id": "ration-percent", "value": 75, "note": "Share of normal consumption a colony on rations eats. Rationing stops growth but buys time." },
-    { "id": "founding-provisions", "value": 24, "note": "Food a colony ship lands with: eight weeks for its three founders." },
+    { "id": "founding-provisions", "value": 24, "note": "Food a colony ship lands with: eight weeks for its three founders. The yard that builds the ship loads it from its own food store." },
     { "id": "reliable-cover", "value": 4, "note": "Weeks of food a colony must still hold after the week's meals, at its next population, before it grows." },
     { "id": "warning-weeks", "value": 3, "note": "A colony warns when its own production would run its stores out within this many weeks." },
     { "id": "grace-weeks", "value": 3, "note": "Consecutive weeks of shortage a colony endures before settlers start to leave." },
@@ -23,6 +23,11 @@
     { "id": "energy.Hydroponics", "value": 1, "note": "Weekly energy each online orbital hydroponics module draws for its grow lights." },
     { "id": "energy.Bioreactor", "value": 2, "note": "Weekly energy each online bioreactor farm draws. It grows food anywhere, sunlight or not." },
     { "id": "greenhouse-min-light", "value": 25, "note": "Percent of Earth's sunlight below which surface greenhouses cannot be built. Their output scales with the light they get." },
-    { "id": "crew-bonus", "value": 1, "note": "Extra weekly output of a staffed, fed colony rig or lab." }
+    { "id": "staff.Observatory", "value": 2, "note": "Workers a colony observatory needs for its crew bonus." },
+    { "id": "staff.Datacenter", "value": 2, "note": "Technicians a colony datacenter needs for its crew bonus, which adds compute." },
+    { "id": "crew-bonus", "value": 1, "note": "Extra weekly output of a staffed, fed colony rig, lab or observatory, or extra compute from a staffed datacenter." },
+    { "id": "homeworld-opening-stock", "value": 48, "note": "Export food already in Earth's ports when a campaign opens: provisions for two colony ships." },
+    { "id": "abundance-weeks", "value": 8, "note": "Weeks of food a colony must hold, after its meals, to count as well fed." },
+    { "id": "abundance-growth-percent", "value": 75, "note": "A well-fed colony waits this share of the usual time between new settlers." }
   ]
 }

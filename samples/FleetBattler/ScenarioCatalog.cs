@@ -133,6 +133,7 @@ internal sealed partial class FleetSimulation {
             FoundColony( colony.Body, colony.Population );
             if ( colony.Food is { } food ) _food.Stock[colony.Body] = food;
         }
+        StockHomeworld( );
         WorldPoint home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );
         for ( int i = 0; i < scenario.Hulls.Length; ++i )
             Park( AddSquad( 1, 0, home + new Vector2( -5, 9 + 4 * i ), scenario.Hulls[i] ), Homeworld );

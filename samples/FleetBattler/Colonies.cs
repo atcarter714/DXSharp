@@ -159,9 +159,13 @@ internal sealed partial class FleetSimulation {
         if ( _population[body] > 0 && Tick >= _nextGrowth[body] && GrowthLimit( body ) is null ) {
             ++_population[body];
             AddDependant( body );
-            _nextGrowth[body] = Tick + ColonyGrowthInterval;
+            _nextGrowth[body] = Tick + GrowthInterval( body );
         }
     }
+
+    // Ticks between settlers: a well-fed colony waits food.json's abundance share of the usual interval.
+    internal int GrowthInterval( int body ) =>
+        WellFed( body ) ? Math.Max( 1, ColonyGrowthInterval * Food.AbundanceGrowthPercent / 100 ) : ColonyGrowthInterval;
 
     // Ticks until the colony on the body adds its next settler, once nothing limits its growth.
     internal int GrowthRemaining( int body ) => Math.Max( 0, _nextGrowth[body] - Tick );
