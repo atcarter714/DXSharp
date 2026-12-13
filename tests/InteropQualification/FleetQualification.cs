@@ -49,6 +49,7 @@ internal static class FleetQualification {
         VerifyMarsConstruction( );
         VerifyScoutToMars( );
         VerifyLunarRoute( );
+        VerifySmallBodyArrivals( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -529,6 +530,8 @@ internal static class FleetQualification {
             FleetBattler.Orbits.Pilot.ScoreCourse( time, 2, 100, 100, 10 ), "time objective prefers earlier arrival" );
         Require( FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 11, 1, 100, 10 ) >
             FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 4, 100, 100, 10 ), "feasible routes outrank infeasible routes" );
+        Require( FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 9.9, 1, 100, 10 ) >
+            FleetBattler.Orbits.Pilot.ScoreCourse( balanced, 8, 300, 100, 10 ), "routes that keep a propellant reserve outrank ones that arrive dry" );
     }
 
     private static void VerifyTankerCargo( ) {
@@ -4233,6 +4236,26 @@ internal static class FleetQualification {
         Require( player.Scenario == scenario && player.Home == next && player.Fleet == player.Campaign.System( 0 ) &&
             player.PendingStories.Count == scenario.Events.Length && player.Notices[0].Text is null && !player.Paused,
             "starting a new campaign records its scenario and clears the old campaign's notices" );
+    }
+
+    // Small bodies have spheres too small to stop in and wells too shallow to help: a scout reaching Pallas at eleven
+    // kilometres a second used to cross its sphere before the capture lit and hit the ground, and one sent to Ceres on
+    // the tanks it had before its drive refit ran dry halfway through the capture and flew on past. Each scout here
+    // brakes before the sphere where it must, settles into orbit and finishes the survey.
+    private static void VerifySmallBodyArrivals( ) {
+        foreach ( string id in new[] { "pallas", "psyche", "ceres" } ) {
+            int target = Ephemeris.Sol.Find( id );
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            var scout = new FleetSelection( 0 );
+            fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+            Require( fleet.BeginSurvey( scout, target ), $"the scout takes the {fleet.BodyName( target )} survey" );
+            int route = fleet.RouteTicks( scout ), limit = fleet.Tick + route + 60 * Pacing.TicksPerDay;
+            for ( ; fleet.Tick < limit && !fleet.HasDeposit( target ) && fleet.SolPhase( 0 ) != PilotPhase.Lost; fleet.Step( ) ) { }
+            Require( fleet.SolPhase( 0 ) != PilotPhase.Lost, $"the scout reaches {fleet.BodyName( target )} without hitting it" );
+            Require( fleet.HasDeposit( target ),
+                $"the scout completes the {fleet.BodyName( target )} survey ({fleet.SolPhase( 0 )}, {fleet.SolDeltaV( 0 ):F2} km/s left, day {fleet.Tick / Pacing.TicksPerDay} of {route / Pacing.TicksPerDay})" );
+            Console.WriteLine( $"PASS: {fleet.BodyName( target )} surveyed on day {fleet.Tick / Pacing.TicksPerDay} of a {route / Pacing.TicksPerDay}-day route with {fleet.SolDeltaV( 0 ):F2} km/s left" );
+        }
     }
 
     private static void Require( bool condition, string name ) {
