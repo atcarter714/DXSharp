@@ -4,7 +4,8 @@ namespace FleetBattler;
 
 internal enum HullRole : byte { Corvette, Scout, Miner, Freighter, Colony, Frigate, Prospector, Destroyer, Cruiser, Battleship, Carrier, Titan, Tanker }
 internal enum EconomicCharter { Pending, Extraction, Power }
-internal enum WeaponKind : byte { None, Pulse, Rail }
+// A ship's main battery. Past None, each value is weapon module id + 1 in modules.json, in the order research opens them.
+internal enum WeaponKind : byte { None, Pulse, Rail, Coilgun, Missile, Laser, MassDriver, Lance, Torpedo }
 internal enum FrontierEvent : byte { Arrival, Prospect, Distress, Raid, Counterattack, Secured, MerchantOffer, Interdiction }
 internal sealed partial class FleetSimulation {
     internal const int Homeworld = 1;

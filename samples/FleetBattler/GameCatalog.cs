@@ -56,9 +56,13 @@ internal sealed record HullDefinition( string Name, ResourceCost Cost, int Ticks
     FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks );
 
 internal enum EffectStyle { Pulse, Rail, Ion, Thermal }
+// How a weapon's damage lands: energy drains shields before armor, kinetic rounds go straight to armor, and a missile's
+// warhead splits its damage between the two.
+internal enum WeaponFamily { Energy, Kinetic, Missile }
 internal enum ExhaustStyle { Thermal, HighThrust, Ion, Fusion }
 internal sealed record ModuleDefinition( string Name, int Draw, int Supply, int Health, int Damage, int Range, int Reload,
-    int Ore, int Energy, int Ticks, float Handling, float Reach, ResearchTopic? Requirement, EffectStyle? Effect, ExhaustStyle? Exhaust );
+    int Ore, int Energy, int Ticks, float Handling, float Reach, ResearchTopic? Requirement, EffectStyle? Effect, ExhaustStyle? Exhaust,
+    WeaponFamily Family = WeaponFamily.Energy );
 
 internal static class GameCatalog {
     private static readonly Lazy<HullDefinition[]> Hulls = new( ReadHulls );
@@ -106,7 +110,7 @@ internal static class GameCatalog {
         foreach ( var row in rows.EnumerateArray() ) {
             var slot = CatalogJson.EnumId<ModuleSlot>( row.GetProperty( "slot" ) );
             if ( slot == ModuleSlot.Count ) throw new InvalidDataException( "Unknown module slot." );
-            int max = slot is ModuleSlot.Weapon or ModuleSlot.Armor ? 1 : 255;
+            int max = slot switch { ModuleSlot.Weapon => (int)WeaponKind.Torpedo - 1, ModuleSlot.Armor => 1, _ => 255 };
             int id = CatalogJson.Int( row, "id", 0, max );
             counts[(int)slot] = Math.Max( counts[(int)slot], id + 1 );
         }
@@ -123,7 +127,8 @@ internal static class GameCatalog {
                 CatalogJson.Int( row, "energy", 0, 100, 0 ), CatalogJson.Int( row, "ticks", 0, 480, 0 ),
                 CatalogJson.Number( row, "handling", 0.55f, 1.6f, 1 ), CatalogJson.Number( row, "reach", 1, 1.5f, 1 ),
                 CatalogJson.Requirement( row ), row.TryGetProperty( "effect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
-                row.TryGetProperty( "exhaust", out var exhaust ) ? CatalogJson.EnumId<ExhaustStyle>( exhaust ) : null );
+                row.TryGetProperty( "exhaust", out var exhaust ) ? CatalogJson.EnumId<ExhaustStyle>( exhaust ) : null,
+                row.TryGetProperty( "family", out var family ) ? CatalogJson.EnumId<WeaponFamily>( family ) : WeaponFamily.Energy );
         }
         if ( table.Any( row => row.Any( entry => entry is null ) ) ) throw new InvalidDataException( "Every module variant requires an entry." );
         return table;

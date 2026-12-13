@@ -3,7 +3,8 @@ using System.Numerics;
 namespace FleetBattler;
 
 // What a ship's guns do this tick: the kind of round, its reach and damage, how long it reloads, and how the shot looks.
-internal readonly record struct WeaponProfile( WeaponKind Kind, float Range, int Damage, int Reload, EffectStyle Effect );
+internal readonly record struct WeaponProfile( WeaponKind Kind, float Range, int Damage, int Reload, EffectStyle Effect,
+    WeaponFamily Family = WeaponFamily.Energy );
 
 // The campaign rules weapons need but don't own: diplomacy, research, crew orders and fleet bookkeeping.
 internal interface ICombatRules {
@@ -56,8 +57,11 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
                 WorldPoint.DistanceSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
                 ? preferred : canAutoFire ? FocusTarget( ship, side, weapon.Range, combatOnly: frontier && side == (int)FactionId.Raiders ) : -1;
             if ( target < 0 ) continue;
-            if ( weapon.Kind == WeaponKind.Rail ) ships.RailIncoming[target] = (ushort)Math.Min( 512, ships.RailIncoming[target] + weapon.Damage );
-            else ships.Incoming[target] = (byte)Math.Min( frontier ? 255 : FleetSimulation.HullCapacity, ships.Incoming[target] + weapon.Damage );
+            // Kinetic rounds skip the shields; a missile's warhead puts half its damage past them.
+            int past = weapon.Family switch { WeaponFamily.Kinetic => weapon.Damage, WeaponFamily.Missile => weapon.Damage / 2, _ => 0 };
+            if ( past > 0 ) ships.RailIncoming[target] = (ushort)Math.Min( 512, ships.RailIncoming[target] + past );
+            if ( weapon.Damage > past )
+                ships.Incoming[target] = (byte)Math.Min( frontier ? 255 : FleetSimulation.HullCapacity, ships.Incoming[target] + weapon.Damage - past );
             ships.NextShot[ship] = tick + weapon.Reload + ship % 9;
             ++ShotsFired;
             LastEngagementTick = tick;
@@ -75,7 +79,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
                 int shield = Math.Min( ships.Shield[ship], damage );
                 ships.Shield[ship] -= (byte)shield;
                 damage -= shield;
-                // Rail rounds bypass shields. Armor absorbs rail and residual pulse damage before hull.
+                // Kinetic damage bypasses shields. Armor absorbs it and what the shields let through before hull.
                 damage += rail;
                 int armor = Math.Min( ships.Armor[ship], damage );
                 ships.Armor[ship] -= (byte)armor;

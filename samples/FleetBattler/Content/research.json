@@ -1327,6 +1327,101 @@
         "deep.fusion-torch",
         "sol.helium3"
       ]
+    },
+    {
+      "id": "weapons.coilguns",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Coilgun Batteries",
+      "benefit": "COILGUN BATTERY / KINETIC, SKIPS SHIELDS",
+      "description": "Lunar foundries wind superconducting coils that throw a tungsten slug faster and more often than the first rail batteries. Kinetic rounds go straight through a shield to the armor behind it.",
+      "artwork": "Corvette",
+      "energy": 22,
+      "science": 46,
+      "work": 1600,
+      "requires": [
+        "Weapons"
+      ]
+    },
+    {
+      "id": "weapons.guided-missiles",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Guided Missiles",
+      "benefit": "MISSILE RACK / LONG RANGE, LOW POWER",
+      "description": "Small solid-fuel interceptors with onboard seekers reach farther than any battery and draw little power from the reactor. Their warheads split the blow between a target's shields and its armor.",
+      "artwork": "Burn",
+      "energy": 22,
+      "science": 48,
+      "work": 1700,
+      "requires": [
+        "Weapons",
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "weapons.free-electron-lasers",
+      "branch": "Warfare",
+      "era": "Inner",
+      "name": "Free-Electron Lasers",
+      "benefit": "LASER ARRAY / FAST ENERGY FIRE",
+      "description": "A tunable electron beam wiggled through magnets makes a laser that recycles in a fraction of a pulse battery's time. The array runs hot and needs a stronger reactor and radiators to keep firing.",
+      "artwork": "Corvette",
+      "energy": 30,
+      "science": 60,
+      "work": 1900,
+      "requires": [
+        "Weapons",
+        "Radiators"
+      ]
+    },
+    {
+      "id": "weapons.mass-drivers",
+      "branch": "Warfare",
+      "era": "Belt",
+      "name": "Mass Driver Cannons",
+      "benefit": "MASS DRIVER CANNON / HEAVY KINETIC",
+      "description": "Belt refineries cast slugs by the thousand for spinal drivers that hit hard enough to break a hull in a few rounds. The cannon needs a heavy frame and a high-output reactor.",
+      "artwork": "Yard",
+      "energy": 40,
+      "science": 80,
+      "work": 2500,
+      "requires": [
+        "weapons.coilguns",
+        "HeavyFrames"
+      ]
+    },
+    {
+      "id": "weapons.particle-lances",
+      "branch": "Warfare",
+      "era": "Jovian",
+      "name": "Particle Lances",
+      "benefit": "PARTICLE LANCE / STRONGEST ENERGY WEAPON",
+      "description": "Neutral particle beams shrug off the magnetic fields that scatter lasers and keep their punch across a long engagement. Only a hardened hull with a big reactor can feed one.",
+      "artwork": "Corvette",
+      "energy": 50,
+      "science": 96,
+      "work": 2900,
+      "requires": [
+        "weapons.free-electron-lasers",
+        "sol.radiation-hardening"
+      ]
+    },
+    {
+      "id": "weapons.fusion-torpedoes",
+      "branch": "Warfare",
+      "era": "Outer",
+      "name": "Fusion Torpedoes",
+      "benefit": "TORPEDO BAY / LONGEST RANGE, HEAVIEST WARHEAD",
+      "description": "A miniature fusion motor carries a heavy warhead farther than any gun can reach. Torpedoes reload slowly, so a fleet fires them first and closes with its batteries after.",
+      "artwork": "Burn",
+      "energy": 58,
+      "science": 110,
+      "work": 3100,
+      "requires": [
+        "weapons.guided-missiles",
+        "Fusion"
+      ]
     }
   ]
 }
