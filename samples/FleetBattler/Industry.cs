@@ -299,6 +299,7 @@ internal sealed partial class FleetSimulation {
             int squad = AddSquad( 1, (int)FactionId.Sol, arrival, Hull( order.Hull ).Role, order.Design );
             Park( squad, body, Tick + 1 );
             LastLaunch = new( body, _squads[squad].First, order.Hull );
+            _squads[squad].Automated = Automatable( _squads[squad].Role );
             if ( order.Hull == HullBlueprint.MiningShip ) AssignBeltMiner( squad );
             ++ShipsLaunched;
             if ( order.Hull == HullBlueprint.Corvette ) ++CorvettesLaunched;

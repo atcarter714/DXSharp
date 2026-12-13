@@ -71,6 +71,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
         AtDayWarp( VerifyTankerRescue );
+        AtDayWarp( VerifyCivilianAutomation );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -2017,6 +2018,9 @@ internal static class FleetQualification {
             "the tanker launches and the scout parks at Mars", Pacing.Ticks( 1000 ) );
         int tanker = fleet.LastLaunch.Ship;
         var flight = fleet.SolFlight!;
+        // This check is about the button; VerifyCivilianAutomation covers a tanker that goes by itself.
+        Require( fleet.Automated( fleet.SquadronOf( tanker ) ) && fleet.SetAutomation( fleet.SquadronOf( tanker ), false ),
+            "a yard-launched tanker starts on AUTO and can be taken off it" );
         Require( !fleet.RefuelsAt( mars ) && fleet.AvailableTanker( tanker ) && flight.CargoTons[tanker] > 0 && !fleet.NeedsPropellant( scout ),
             "a loaded tanker at Earth and a scout at portless Mars start the check" );
         Span<bool> selected = stackalloc bool[fleet.Count];
@@ -2044,6 +2048,66 @@ internal static class FleetQualification {
             "the scout is refuelled from the tanker's hold and the delivery ends" );
         Console.WriteLine( $"PASS: tanker rescue (Frontier, seed 37: a tanker from Earth reached a scout at 5% propellant at Mars in " +
             $"{(fleet.Tick - sent) / (double)Pacing.Ticks( 1 ):F0} days and delivered {delivered:F0} t)." );
+    }
+
+    // AUTO work: yard-launched prospectors and tankers start on it, a player's order takes a squad off it, and turning
+    // it back on sends prospectors to a belt, freighters on a food run and tankers to ships short of propellant.
+    private static void VerifyCivilianAutomation( ) {
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int mars = SolarCatalog.Find( "mars" ), scout = -1;
+        for ( int ship = 0; ship < fleet.Count && scout < 0; ++ship )
+            if ( fleet.Alive( ship ) && fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Scout ) scout = ship;
+        FleetSelection scoutSquad = new( fleet.SquadronOf( scout ) );
+        // The opening stores cover one hull; the check tops them up for the second.
+        var tankerCost = fleet.Hull( HullBlueprint.Tanker ).Cost;
+        Require( fleet.QueueShip( home, HullBlueprint.MiningShip ) && fleet.Orbit( scoutSquad, mars ),
+            "the home yard takes a prospector and the scout leaves for Mars" );
+        fleet.PlayerFaction.Ore = Math.Max( fleet.Ore, tankerCost.Ore );
+        fleet.PlayerFaction.Energy = Math.Max( fleet.Energy, tankerCost.Energy );
+        Require( fleet.QueueShip( home, HullBlueprint.Tanker ), "the yard queues a tanker behind it" );
+        int prospector = -1, prospectorShip = -1, tanker = -1;
+        AdvanceUntil( fleet, ( ) => {
+            if ( fleet.LastLaunch.Hull == HullBlueprint.MiningShip ) prospector = fleet.SquadronOf( prospectorShip = fleet.LastLaunch.Ship );
+            if ( fleet.LastLaunch.Hull == HullBlueprint.Tanker ) tanker = fleet.LastLaunch.Ship;
+            return prospector >= 0 && tanker >= 0 && fleet.RoutePhase( scoutSquad ) == NavigationPhase.Parked;
+        }, "both work hulls launch and the scout parks at Mars", Pacing.Ticks( 1000 ) );
+        int tankerSquad = fleet.SquadronOf( tanker );
+        Span<bool> selected = stackalloc bool[fleet.Count];
+        selected[prospectorShip] = true;
+        Require( fleet.Automated( prospector ) && fleet.Automated( tankerSquad ) && !fleet.Automated( scoutSquad.Squad ) &&
+            fleet.SelectionAutomation( selected ) == AutomationState.On && fleet.DutyText( prospector )!.StartsWith( "AUTO / " ),
+            "yard-launched work hulls start on AUTO and say what they are doing" );
+        string belt = fleet.DutyText( prospector )!;
+
+        // A player's order takes the prospector off AUTO; turning AUTO back on sends it straight back to its belt.
+        Require( fleet.Orbit( new( prospector ), home ) && !fleet.Automated( prospector ) && fleet.SelectionAutomation( selected ) == AutomationState.Off &&
+            fleet.DutyText( prospector ) is null, "an order from the player takes the prospector off AUTO" );
+        Require( fleet.SetAutomation( selected, true ) == 1 && fleet.Automated( prospector ) && fleet.DutyText( prospector ) == belt,
+            "AUTO sends the prospector back to its belt" );
+        float hudScale = HudCanvas.ScaleFor( 1280, 800 );
+        Require( Enumerable.Range( 0, 800 ).Any( py => FleetHud.Hit( new( 130 * hudScale, py ), 1280, 800, fleet, -1, hasSelection: true ).Action == HudAction.Automate ),
+            "the orders panel shows the AUTO button beside RESCUE" );
+
+        // An automated tanker goes to a ship that runs low away from port without being asked.
+        var flight = fleet.SolFlight!;
+        Require( fleet.DutyText( tankerSquad ) == "AUTO / STANDING BY FOR RESCUES", "the automated tanker waits at Earth" );
+        flight.Tons[scout] = flight.InertTons( scout ) + FleetBattler.Orbits.Drive.Hulls["Scout"].PropellantTons * .05;
+        AdvanceUntil( fleet, ( ) => fleet.RescueUnderWay( scout ), "the automated tanker takes the fuel run to Mars", FleetSimulation.AutomationInterval + 1 );
+        Require( fleet.FuelRecipient( new( tankerSquad, tanker ) ) == scout && fleet.Automated( tankerSquad ) &&
+            fleet.DutyText( tankerSquad )!.StartsWith( "AUTO / FUEL RUN TO " ), "the tanker flies to the scout and stays on AUTO" );
+
+        // An automated freighter takes a food run to the colony that runs out first.
+        var larder = new FleetSimulation( 3, 37, frontier: true );
+        larder.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        int moon = SolarCatalog.Find( "moon" ), freighter = larder.IdleFreighter( );
+        Require( freighter >= 0 && !larder.Automated( freighter ) && larder.SetAutomation( freighter, true ) &&
+            larder.FoodRouteOf( freighter ) is >= 0 and var route && larder.FoodRoutes[route] is { Origin: home } food && food.Destination == moon &&
+            larder.DutyText( freighter ) == $"AUTO / FOOD {larder.BodyName( home )} TO {larder.BodyName( moon )}",
+            "AUTO gives the Lunar Larder freighter the Earth to Luna food run" );
+        Console.WriteLine( $"PASS: civilian automation (Frontier, seed 37: prospector {belt}; tanker sent to a scout at Mars within " +
+            $"{FleetSimulation.AutomationInterval} ticks; Lunar Larder freighter on Earth to Luna)." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

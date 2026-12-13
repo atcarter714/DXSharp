@@ -87,7 +87,7 @@ internal sealed partial class FleetHud {
             else {
                 _canvas.FitText( "AUTO REFUEL IN ORBIT AT EARTH, LUNA, OR COLONIES", x + 11, y + detailTop, 275, 1, EnergyTint );
                 _canvas.FitText( fleet.NeedsPropellant( unit.Ship ) ? fleet.RescueUnderWay( unit.Ship ) ? "TANKER ON THE WAY"
-                    : "PRESS TANKER RESCUE TO CALL THE NEAREST TANKER" : "OR SELECT A DONOR AND SHIFT-RIGHT-CLICK THIS SHIP",
+                    : "PRESS RESCUE TO CALL THE NEAREST TANKER" : "OR SELECT A DONOR AND SHIFT-RIGHT-CLICK THIS SHIP",
                     x + 11, y + detailTop + 13, 275, 1, EnergyTint );
             }
             detailTop += 30;
@@ -96,12 +96,18 @@ internal sealed partial class FleetHud {
             _canvas.FitText( $"TRANSFERABLE FUEL {fleet.FuelCargo( unit.Ship ):F0} T", x + 11, y + detailTop, 275, 1, EnergyTint );
             detailTop += 15;
         }
+        if ( fleet.DutyText( unit.Squad ) is { } duty && panel.W >= detailTop + 14 ) {
+            _canvas.FitText( duty, x + 11, y + detailTop, 275, 1, EnergyTint );
+            detailTop += 15;
+        }
         if ( !FleetSimulation.IsWarship( role ) ) {
             if ( panel.W >= detailTop + 20 )
                 _canvas.WrapText( role switch {
                     HullRole.Scout => "SURVEY UNSCANNED BODIES. HOLDS POSITION WHILE ITS SENSOR SWEEP RUNS.",
                     HullRole.Miner => "BUILDS AND SERVICES ORBITAL SITES. REQUIRES A SURVEY BEFORE CONSTRUCTION.",
-                    HullRole.Tanker => "DELIVERS PROPELLANT TO FRIENDLY SHIPS: PRESS TANKER RESCUE TO FLY TO THE NEAREST SHIP RUNNING LOW. RELOADS AT SUPPLIED ORBITS.",
+                    HullRole.Tanker => "DELIVERS PROPELLANT TO FRIENDLY SHIPS: PRESS RESCUE TO FLY TO THE NEAREST SHIP RUNNING LOW, OR AUTO TO SERVE THEM BY ITSELF. RELOADS AT SUPPLIED ORBITS.",
+                    HullRole.Prospector => "MINES ORE AT AN ASTEROID BELT. ON AUTO IT RETURNS TO THE NEAREST BELT IT CAN REACH.",
+                    HullRole.Freighter => "CARRIES FOOD TO COLONIES. ON AUTO IT TAKES THE COLONY WHOSE STORES RUN OUT SOONEST.",
                     HullRole.Colony => "CARRIES SETTLERS TO A SURVEYED BODY WITH A LANDING DEPOT.",
                     _ => "CIVILIAN SUPPORT HULL."
                 }, x + 11, y + detailTop, 275, panel.W - detailTop - 5, 1, Label );

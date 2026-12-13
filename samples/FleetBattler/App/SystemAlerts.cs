@@ -167,7 +167,7 @@ internal sealed class SystemAlerts {
             _rescueCheck = fleet.Tick;
             int awaiting = fleet.AwaitingRescue;
             if ( awaiting > _awaitingRescue )
-                _player.Notify( awaiting == 1 ? "SHIP STRANDED / SELECT IT AND PRESS TANKER RESCUE" : $"{awaiting} SHIPS STRANDED / SELECT ONE AND PRESS TANKER RESCUE" );
+                _player.Notify( awaiting == 1 ? "SHIP STRANDED / SELECT IT AND PRESS RESCUE" : $"{awaiting} SHIPS STRANDED / SELECT ONE AND PRESS RESCUE" );
             _awaitingRescue = awaiting;
         }
     }
