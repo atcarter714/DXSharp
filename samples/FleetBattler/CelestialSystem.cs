@@ -139,7 +139,9 @@ internal enum BodyClass { Star, Terrestrial, SuperEarth, IceGiant, GasGiant, Moo
 
 internal readonly record struct ExoplanetSystem( int Temperature, float StarRadius, float InnerAxis, float OuterAxis,
     float InnerPeriod, float OuterPeriod, float InnerRadius, float OuterRadius, float Eccentricity, float Phase,
-    BodyClass InnerClass, BodyClass OuterClass, int Habitability );
+    BodyClass InnerClass, BodyClass OuterClass, int Habitability,
+    // The physical star and orbits the board values are drawn from, which the true-scale system generator builds on.
+    float MassSolar = 1, float LuminositySolar = 1, float InnerAu = 1, float OuterAu = 3 );
 
 internal static class Exoplanets {
     private static readonly ExoplanetSystem[] Profiles = Enumerable.Range( 0, CelestialSystem.SystemCount )
@@ -167,7 +169,8 @@ internal static class Exoplanets {
             .033f + random.NextSingle() * .024f, .071f + random.NextSingle() * .041f,
             random.NextSingle() * .19f, random.NextSingle(),
             random.NextSingle() < .60f ? BodyClass.Terrestrial : BodyClass.SuperEarth,
-            random.NextSingle() < .60f ? BodyClass.IceGiant : BodyClass.GasGiant, score );
+            random.NextSingle() < .60f ? BodyClass.IceGiant : BodyClass.GasGiant, score,
+            MassSolar: mass, LuminositySolar: luminosity, InnerAu: innerAu, OuterAu: outerAu );
 
         float Period( float axis ) => 365.25636f * MathF.Sqrt( axis * axis * axis / mass );
     }

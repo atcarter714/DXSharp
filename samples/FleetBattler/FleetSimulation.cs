@@ -100,13 +100,15 @@ internal sealed partial class FleetSimulation {
         internal float HoldPhase, HoldRadius;
     }
 
-    internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false ) {
+    internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false,
+        bool classicBoard = false ) {
         if ( ships is < 2 or > MaxShips ) throw new ArgumentOutOfRangeException( nameof(ships) );
         if ( (uint)system >= CelestialSystem.Systems.Length ) throw new ArgumentOutOfRangeException( nameof(system) );
         PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
-        _physical = frontier ? SystemCatalog.For( system ) : null;
+        // classicBoard keeps a generated system on the compact board (Sol and Proxima are always true scale).
+        _physical = frontier ? SystemCatalog.For( system, classicBoard ) : null;
         _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
         _campaignSeed = seed;

@@ -138,9 +138,10 @@ internal static class OrbitQualification {
         var proxima = catalog.Ephemeris;
         int b = proxima.Find( "proxima-b" ), c = proxima.Find( "proxima-c" ), d = proxima.Find( "proxima-d" ), belt = proxima.Find( "cinder-belt" );
         Require( FleetBattler.SystemCatalog.For( 1 ) == catalog && FleetBattler.SystemCatalog.For( 0 ) == FleetBattler.SystemCatalog.Sol &&
-            FleetBattler.SystemCatalog.For( 2 ) is null && FleetBattler.SystemCatalog.Sol.Count == sol( ) && proxima.Count == 5 &&
+            FleetBattler.SystemCatalog.For( 2 ) is { Retrieved: "generated", Count: 5 } && FleetBattler.SystemCatalog.For( 2, classicBoard: true ) is null &&
+            FleetBattler.SystemCatalog.For( 1, classicBoard: true ) == catalog && FleetBattler.SystemCatalog.Sol.Count == sol( ) && proxima.Count == 5 &&
             catalog.Fixture == 1 && catalog.Retrieved == "2026-12-12",
-            "Sol and Proxima each have a true-scale catalogue, Proxima's from fixture version 1 read on 2026-12-12; other systems keep the board" );
+            "Sol and Proxima each have a true-scale catalogue, Proxima's from fixture version 1 read on 2026-12-12; other systems are generated, or keep the board on request" );
         Require( b == FleetBattler.FleetSimulation.Homeworld && catalog.Get( b ).Name == "RECEIVER WORLD" && catalog.Get( c ).Name == "MAGNUS" &&
             catalog.Get( d ).Name == "EMBER" && belt == FleetBattler.CelestialSystem.OuterBelt,
             "Proxima b is the Receiver World in the homeworld slot, with c as Magnus, d as Ember and the belt in the outer belt slot" );

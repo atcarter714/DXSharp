@@ -97,6 +97,7 @@ internal static class FleetQualification {
         VerifyAudio( );
         VerifyExpedition( );
         VerifyProximaTrueScale( );
+        VerifyGeneratedSystems( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
     }
 
@@ -1068,9 +1069,12 @@ internal static class FleetQualification {
         Require( listed.Length == 10 && listed[^1] == PlanetFacility.Hydroponics && clicked.SequenceEqual( listed ),
             $"every orbital type, orbital hydroponics last, gets a row that a click finds ({string.Join( ",", clicked )})" );
 
-        // Sol's pilots fly true conics, so the scripted pass is refused there; the board systems beyond Sol still fly it.
-        Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ), "Sol refuses a scripted flyby" );
-        var flyby = new FleetSimulation( 3, 37, frontier: true, system: 2 );
+        // Sol's pilots fly true conics, so the scripted pass is refused there and in every true-scale system; a system on
+        // the classic board still flies it.
+        Require( !new FleetSimulation( 3, 37, frontier: true ).FlyPast( scout, FleetSimulation.Homeworld ) &&
+            !new FleetSimulation( 3, 37, frontier: true, system: 2 ).FlyPast( scout, FleetSimulation.Homeworld ),
+            "Sol and the true-scale systems refuse a scripted flyby" );
+        var flyby = new FleetSimulation( 3, 37, frontier: true, system: 2, classicBoard: true );
         Require( flyby.FlyPast( scout, FleetSimulation.Homeworld ), "plot a powered approach, ballistic assist and capture" );
         int flightTicks = flyby.RouteTicks( scout );
         bool gravityAssist = false, braking = false;
@@ -3019,8 +3023,8 @@ internal static class FleetQualification {
         var proxima = new FleetSimulation( 3, 37, frontier: true, system: FleetSimulation.Proxima );
         Require( proxima.TrueScale && !proxima.IsSol && proxima.Bodies.Length == SystemCatalog.Proxima.Count &&
             proxima.BoardRadius == FleetSimulation.AuKm && proxima.BodyName( FleetSimulation.Homeworld ) == "RECEIVER WORLD" &&
-            !new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale,
-            "Proxima reads its fixture at true scale; the other authored systems stay on the board" );
+            new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale && !new FleetSimulation( 3, 37, frontier: true, system: 2, classicBoard: true ).TrueScale,
+            "Proxima reads its fixture at true scale; the other systems are generated at true scale unless the classic board is asked for" );
         var camera = new SystemCamera( proxima );
         Require( camera.TrackedBody == FleetSimulation.Homeworld && float.IsFinite( camera.Zoom ) && camera.Zoom > 0,
             "the true-scale camera frames the Receiver World using Proxima's own body count" );
@@ -3056,6 +3060,69 @@ internal static class FleetQualification {
         double later = WorldPoint.Distance( remote.Center( mariner ), world.Center );
         Require( parked > world.Radius && parked < sphere && later > world.Radius && later < sphere,
             $"the expedition parks in orbit of the Receiver World and stays there ({parked:F0} km, then {later:F0} km; sphere {sphere:F0} km)" );
+    }
+
+    // Every star beyond Sol and Proxima is generated at true scale from its galaxy-map profile: a real star whose radius
+    // follows from its light and temperature, planets at the profile's distances in AU with periods from Kepler's third law
+    // about the star's own mass, a moon inside its planet's Hill sphere and a belt past the giant. Nereid and a generated
+    // DX system are flown like Proxima, at kilometre scale, with sunlight from their own stars.
+    private static void VerifyGeneratedSystems( ) {
+        const double Au = Ephemeris.AstronomicalUnit;
+        var classes = new int[4];
+        for ( int system = 2; system < CelestialSystem.SystemCount; ++system ) {
+            var catalog = SystemCatalog.For( system )!;
+            var orbits = catalog.Ephemeris;
+            ref readonly var profile = ref Exoplanets.Get( system );
+            bool authored = system < CelestialSystem.AuthoredCount;
+            double mass = orbits.Mu[0] / Ephemeris.SunMu, solarRadii = orbits.Radius[0] / 695_700;
+            double inner = orbits.Orbits[1].SemiMajorAxis / Au, outer = orbits.Orbits[2].SemiMajorAxis / Au, belt = orbits.Orbits[4].SemiMajorAxis / Au;
+            double year = orbits.Period( 1 ) / Ephemeris.Day, kepler = SolarCatalog.EarthYearDays * Math.Pow( inner, 1.5 ) / Math.Sqrt( mass );
+            double hill = orbits.Orbits[1].SemiMajorAxis * Math.Cbrt( orbits.Mu[1] / (3 * orbits.Mu[0]) );
+            ++classes[catalog.TemperatureK switch { < 3900 => 0, < 5200 => 1, < 6000 => 2, _ => 3 }];
+            Require( catalog.Count == CelestialSystem.FrontierBodyCount && catalog.Retrieved == "generated" && catalog.Fixture == 1 &&
+                ReferenceEquals( catalog, SystemCatalog.For( system ) ) && catalog.Get( 0 ).Name == CelestialSystem.Name( system, 0 ) &&
+                catalog.Get( FleetSimulation.Homeworld ).Name == CelestialSystem.Name( system, 1 ) &&
+                (authored || Math.Abs( mass - profile.MassSolar ) < 1e-6 && Math.Abs( inner - profile.InnerAu ) < 1e-5 &&
+                    Math.Abs( outer - profile.OuterAu ) < 1e-5 && catalog.LuminositySolar == profile.LuminositySolar &&
+                    catalog.Get( 1 ).Class == profile.InnerClass && catalog.Get( 2 ).Class == profile.OuterClass &&
+                    catalog.Get( 1 ).Habitability == profile.Habitability),
+                $"{CelestialSystem.Systems[system]} is generated from its galaxy-map profile" );
+            Require( Math.Abs( year / kepler - 1 ) < .002 && inner < outer && outer < belt && belt * 1.15 < catalog.EdgeAu &&
+                catalog.BeltAu.Inner < belt && catalog.BeltAu.Outer > belt && orbits.Parent[3] == 1 &&
+                orbits.Orbits[3].SemiMajorAxis < hill * .5 && orbits.Orbits[3].SemiMajorAxis > orbits.Radius[1] * 2.5 &&
+                orbits.SphereOfInfluence[1] > orbits.Orbits[3].SemiMajorAxis && solarRadii is > .2 and < 2 &&
+                orbits.Radius[2] > orbits.Radius[1] * 1.8 && orbits.Mu[2] > orbits.Mu[1] * 1.5 && orbits.Radius[1] is > 4_000 and < 11_500,
+                $"{CelestialSystem.Systems[system]} has Kepler periods ({year:F1} d for {inner:F3} AU), a {orbits.Radius[1]:F0} km inner world, a giant, a moon inside the Hill sphere and a belt outside" );
+        }
+        Require( classes[0] > classes[1] && classes[1] > 0 && classes[2] > 0, $"red dwarfs outnumber the other generated stars ({string.Join( "/", classes )} M/K/G/F)" );
+        var dwarf = SystemCatalog.For( Enumerable.Range( CelestialSystem.AuthoredCount, CelestialSystem.SystemCount - CelestialSystem.AuthoredCount )
+            .First( i => Exoplanets.Get( i ).Temperature < 3900 ) )!;
+        Require( dwarf.Ephemeris.Radius[0] / 695_700 is > .3 and < .6, $"an M dwarf is under two thirds of the Sun's size ({dwarf.Ephemeris.Radius[0] / 695_700:F2})" );
+
+        foreach ( int system in new[] { 2, CelestialSystem.AuthoredCount + 1 } ) {
+            var catalog = SystemCatalog.For( system )!;
+            var remote = new FleetSimulation( 3, 37, frontier: true, system: system );
+            double axisKm = WorldPoint.Distance( remote.Bodies[FleetSimulation.Homeworld].Center, remote.Bodies[0].Center );
+            double au = catalog.Ephemeris.Orbits[1].SemiMajorAxis / Au;
+            float sunlight = MathF.Min( 100, MathF.Round( 100 * catalog.LuminositySolar / (float)(au * au) ) );
+            Require( remote.TrueScale && !remote.IsSol && remote.BoardRadius == FleetSimulation.AuKm &&
+                remote.BodyName( FleetSimulation.Homeworld ) == CelestialSystem.Name( system, 1 ) &&
+                Math.Abs( axisKm / FleetSimulation.AuKm / au - 1 ) < catalog.Ephemeris.Orbits[1].Eccentricity + .02 &&
+                Math.Abs( remote.Sunlight( FleetSimulation.Homeworld ) - sunlight ) <= 1 &&
+                remote.NaturalHabitability( FleetSimulation.Homeworld ) == catalog.Get( 1 ).Habitability &&
+                !remote.FlyPast( new FleetSelection( 0, 0 ), FleetSimulation.Homeworld ),
+                $"{CelestialSystem.Systems[system]} flies at true scale ({axisKm / FleetSimulation.AuKm:F3} AU, {remote.Sunlight( FleetSimulation.Homeworld )}% sunlight)" );
+            var start = remote.Bodies[FleetSimulation.Homeworld].Center - remote.Bodies[0].Center;
+            int ticks = SolarCatalog.TicksPerDay * 3;
+            for ( int i = 0; i < ticks; ++i ) remote.Step( );
+            var later = remote.Bodies[FleetSimulation.Homeworld].Center - remote.Bodies[0].Center;
+            double turned = Math.Abs( Math.IEEERemainder( Math.Atan2( later.Y, later.X ) - Math.Atan2( start.Y, start.X ), Math.Tau ) );
+            double expected = Math.Tau * 3 / (catalog.Ephemeris.Period( 1 ) / Ephemeris.Day);
+            Require( turned > expected * .6 && turned < expected * 1.6 && remote.MerchantCount > 0,
+                $"{CelestialSystem.Systems[system]}'s homeworld moves on its Kepler orbit ({turned:F4} rad in three days, {expected:F4} expected)" );
+        }
+        Console.WriteLine( $"PASS: generated systems ({CelestialSystem.SystemCount - 2} true-scale systems, {string.Join( "/", classes )} M/K/G/F; " +
+            $"Nereid's {SystemCatalog.For( 2 )!.Get( 1 ).Name} at {SystemCatalog.For( 2 )!.Ephemeris.Orbits[1].SemiMajorAxis / Au:F2} AU)." );
     }
 
     private static void VerifyAudio( ) {
