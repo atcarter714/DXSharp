@@ -101,14 +101,16 @@ internal sealed partial class FleetSimulation {
     }
 
     internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false,
-        bool classicBoard = false ) {
+        bool? classicBoard = null ) {
         if ( ships is < 2 or > MaxShips ) throw new ArgumentOutOfRangeException( nameof(ships) );
         if ( (uint)system >= CelestialSystem.Systems.Length ) throw new ArgumentOutOfRangeException( nameof(system) );
         PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
-        // classicBoard keeps a generated system on the compact board (Sol and Proxima are always true scale).
-        _physical = frontier ? SystemCatalog.For( system, classicBoard ) : null;
+        // classicBoard keeps a generated system on the compact board (Sol and Proxima are always true scale); null
+        // takes scale.json's star-systems default. The campaign hands the choice on to every system it opens.
+        ClassicBoard = classicBoard ?? !SolarCatalog.Scale.StarSystemsTrueScale;
+        _physical = frontier ? SystemCatalog.For( system, ClassicBoard ) : null;
         _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
         _campaignSeed = seed;

@@ -32,7 +32,7 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
         int ships = sol.Frontier ? FleetSimulation.DefaultShips : sol.Capacity - FleetSimulation.WingSize * FleetSimulation.WingGoal;
         if ( _systems[index] is not { } system ) {
             system = new FleetSimulation( ships, unchecked(seed + (uint)index * 1177),
-                rivalPatrol: true, system: index, battle: true, frontier: sol.Frontier ) {
+                rivalPatrol: true, system: index, battle: true, frontier: sol.Frontier, classicBoard: sol.ClassicBoard ) {
                 FrontierProgression = sol.FrontierProgression, Scheduler = sol.Scheduler, TacticalSolver = sol.TacticalSolver
             };
             system.AttachFaction( PlayerFaction );

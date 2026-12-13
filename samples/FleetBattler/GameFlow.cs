@@ -1,14 +1,15 @@
 namespace FleetBattler;
 
 internal enum GameScreen { MainMenu, ResearchArchive, Loading, Flight, PauseMenu }
-internal enum MenuAction { Launch, NextScenario, Faction, ResearchArchive, Resume, ReturnToTitle, Sound, Display, Exit, Music }
+internal enum MenuAction { Launch, NextScenario, Faction, ResearchArchive, Resume, ReturnToTitle, Sound, Display, Exit, Music, StarScale }
 internal readonly record struct ScenarioChoice( string Id, string Name, string Description ) {
     internal bool Skirmish => Id.Length == 0;
 }
 
 internal sealed class GameFlow( ScenarioChoice[] scenarios, int initialScenario, bool showTitle ) {
     private static readonly MenuAction[] TitleActions =
-        [MenuAction.Launch, MenuAction.NextScenario, MenuAction.Faction, MenuAction.ResearchArchive, MenuAction.Sound, MenuAction.Display, MenuAction.Exit, MenuAction.Music];
+        [MenuAction.Launch, MenuAction.NextScenario, MenuAction.Faction, MenuAction.ResearchArchive, MenuAction.StarScale, MenuAction.Sound, MenuAction.Display,
+         MenuAction.Exit, MenuAction.Music];
     private static readonly MenuAction[] PauseActions =
         [MenuAction.Resume, MenuAction.Sound, MenuAction.Display, MenuAction.ReturnToTitle, MenuAction.Exit, MenuAction.Music];
     private int _scenario = initialScenario;
@@ -16,6 +17,10 @@ internal sealed class GameFlow( ScenarioChoice[] scenarios, int initialScenario,
     internal GameScreen Screen { get; private set; } = showTitle ? GameScreen.MainMenu : GameScreen.Flight;
     internal int Focus { get; private set; }
     internal ScenarioChoice Scenario => scenarios[_scenario];
+    // The title menu's STAR SYSTEMS row: whether the next campaign draws every star system beyond Sol and Proxima at
+    // true scale. It starts on scale.json's star-systems default; a campaign keeps the choice it launched with.
+    internal bool TrueScaleSystems { get; private set; } = SolarCatalog.Scale.StarSystemsTrueScale;
+    internal void ToggleSystemScale( ) => TrueScaleSystems = !TrueScaleSystems;
     internal bool IsTitle => Screen is GameScreen.MainMenu or GameScreen.ResearchArchive or GameScreen.Loading;
     internal ReadOnlySpan<MenuAction> Actions => Screen switch {
         GameScreen.MainMenu => TitleActions,

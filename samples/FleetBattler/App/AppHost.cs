@@ -65,7 +65,7 @@ internal sealed class AppHost {
         var choice = _flow.Scenario;
         var scenario = choice.Skirmish ? null : ScenarioCatalog.Load( choice.Id );
         var home = new FleetSimulation( FleetSimulation.DefaultShips, _seed, rivalPatrol: true,
-            battle: scenario?.Raids ?? true, frontier: !choice.Skirmish ) {
+            battle: scenario?.Raids ?? true, frontier: !choice.Skirmish, classicBoard: !_flow.TrueScaleSystems ) {
             Scheduler = _player.Home.Scheduler, TacticalSolver = _player.Home.TacticalSolver
         };
         if ( scenario is not null ) home.StartScenario( scenario );
