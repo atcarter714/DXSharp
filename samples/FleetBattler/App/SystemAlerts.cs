@@ -72,7 +72,7 @@ internal sealed class SystemAlerts {
         if ( _surveysHeard != fleet.CompletedSurveys ) {
             _surveysHeard = fleet.CompletedSurveys;
             _player.Notify( $"{_player.UnitName( fleet.LastSurveyUnit )} SURVEYED {fleet.BodyName( fleet.LastSurveyBody )}" );
-            if ( fleet.Planet( fleet.LastSurveyBody ).Find is { } find ) _player.Notify( $"{find.Name} / {find.RewardText}" );
+            if ( fleet.Planet( fleet.LastSurveyBody ).Find is { } find ) _player.Notify( $"{find.Name} / {SurveyFind.Describe( fleet.Granted( find.Reward ) )}" );
             _cues.Cue( SoundCue.SurveyComplete );
         }
         if ( _wingsHeard != fleet.WingsBuilt ) {

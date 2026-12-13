@@ -187,8 +187,8 @@ internal sealed partial class FleetHud {
                 if ( fleet.ResearchBlock( topic ) is { } wait ) _canvas.FitText( wait, x + 139 + inset, row + 34, 128 - inset, 1, EnergyTint );
                 else {
                     int length;
-                    if ( fleet.ResearchSuppliedByLabs && tech.Cost.Science > 0 )
-                        line.TryWrite( $"{tech.Cost.Science} LAB SCI", out length );
+                    if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
+                        line.TryWrite( $"{fleet.ResearchScience( tech )} LAB SCI", out length );
                     else line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out length );
                     _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
                 }

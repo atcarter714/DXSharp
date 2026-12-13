@@ -161,7 +161,7 @@ internal sealed partial class FleetHud {
         int rowCount = SiteRows( fleet, body, catalog, catalogLayer, sites );
         float pitch = layout.SiteRow( rowCount, catalog );
         foreach ( var facility in sites[..rowCount] ) {
-            var plan = FleetSimulation.Facility( facility );
+            var plan = fleet.SitePlan( facility );
             int remaining = fleet.SiteRemaining( body, facility );
             float top = y + SiteTop + 5 + row++ * pitch;
             string? block = catalog ? fleet.ConstructionBlock( body, facility, unit ) : null;

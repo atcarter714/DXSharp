@@ -157,11 +157,11 @@ internal sealed class WindowQualification {
                         throw new InvalidOperationException( "Proxima stockpile qualification could not establish the expedition." );
                     var homeStores = (_player.Home.Ore, _player.Home.Energy, _player.Home.Science);
                     _player.QueueCampaignBriefings();
-                    var dispatchOffer = _player.Briefings.Single( offer => offer.Text == cache.Briefing );
+                    var dispatchOffer = _player.Briefings.Single( offer => offer.Text.Title == cache.Briefing.Title );
                     dispatchOffer.Accept!();
                     var cap = _player.Home.ResourceCapacity;
-                    var expected = (Math.Min( cap.Ore, homeStores.Ore + cache.Accept.Stores.Ore ), Math.Min( cap.Energy, homeStores.Energy + cache.Accept.Stores.Energy ),
-                        Math.Min( cap.Science, homeStores.Science + cache.Accept.Stores.Science ));
+                    var expected = (Math.Min( cap.Ore, homeStores.Ore + _player.Home.Granted( cache.Accept.Stores ).Ore ), Math.Min( cap.Energy, homeStores.Energy + _player.Home.Granted( cache.Accept.Stores ).Energy ),
+                        Math.Min( cap.Science, homeStores.Science + _player.Home.Granted( cache.Accept.Stores ).Science ));
                     if ( (remote.Ore, remote.Energy, remote.Science) != expected || (_player.Home.Ore, _player.Home.Energy, _player.Home.Science) != expected )
                         throw new InvalidOperationException( "The expedition cache must credit the faction's shared stores once." );
                 }

@@ -43,6 +43,9 @@ internal sealed class CampaignFaction {
     internal ResourceCost Capacity {
         get {
             int ore = 400, energy = 400 + (Knows( ResearchTopic.ThermalStores ) ? 150 : 0), science = 400;
+            // A campaign starts from economy.json's smaller science allowance; its labs and observatories add the rest.
+            foreach ( var system in _systems )
+                if ( system.FrontierProgression ) { science = FleetSimulation.Economy.ScienceBase; break; }
             foreach ( var system in _systems ) {
                 var stores = system.StoreCapacity;
                 ore += stores.Ore;

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "about": "Campaign economy. These rows apply only to scenarios with frontier progression (the campaign); skirmish and sandbox scenarios keep the catalogue costs and the old science rules. A content pack can override any row by id.",
+  "economy": [
+    { "id": "prices", "percent": 125, "note": "Applied to the ore, energy and science cost of every structure, structure upgrade and hull in a campaign. Rounded up." },
+    { "id": "research-prices", "percent": 200, "note": "Applied to the lab science each research.json project needs. Lab output pays for it each week, so one unimproved lab funds about two early projects a year and every added lab or upgrade speeds that up." },
+    { "id": "research-rate", "divisor": 3, "max": 8, "note": "Research work per tick is lab and observatory output divided by this, from 1 to max. One lab (6) works at 2, an upgraded lab (10) at 3, a lab and an observatory (16) at 5, so every lab and upgrade shortens projects while its science keeps them funded." },
+    { "id": "reserve-match", "percent": 100, "note": "Each week stored science can add up to this share of the lab output going into the active project, so survey and event science helps without replacing labs." },
+    { "id": "science-store", "base": 120, "lab": 50, "observatory": 80, "upgrade": 40, "note": "Science the faction can hold: a base allowance, plus each online lab or observatory and each finished upgrade of one. Science stores add their own on top." },
+    { "id": "science-grants", "percent": 50, "note": "Applied to the science that dispatch events and survey finds award. Ore and energy rewards are unchanged." }
+  ]
+}

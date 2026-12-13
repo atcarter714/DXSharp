@@ -232,7 +232,7 @@ internal sealed partial class FleetSimulation {
         ref var site = ref Construction( body, facility );
         if ( site.Worker is { } worker ) ReleaseConstructor( body, facility, worker );
         site = default;
-        Refund( Facility( facility ).Cost );
+        Refund( SitePlan( facility ).Cost );
         return true;
     }
 
@@ -304,7 +304,7 @@ internal sealed partial class FleetSimulation {
         bits ^= bits >> 31;
         int find = profile.Draw( (bits >> 11) * (1.0 / (1ul << 53)) );
         _sites.Finds[body] = (byte)(find + 1);
-        Refund( profile.Finds[find].Reward );
+        Refund( Granted( profile.Finds[find].Reward ) );
         LastSurveyFind = profile.Finds[find];
     }
 
