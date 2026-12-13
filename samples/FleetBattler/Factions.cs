@@ -41,6 +41,40 @@ internal sealed class CampaignFaction {
         return false;
     }
 
+    // Worlds surveyed beyond each homeworld and worlds settled away from it, across every system the faction holds.
+    internal (int Surveyed, int Settled) Milestones {
+        get {
+            int surveyed = 0, settled = 0;
+            foreach ( var system in _systems ) {
+                surveyed += system.SurveyedWorlds;
+                settled += system.SettledWorlds;
+            }
+            return (surveyed, settled);
+        }
+    }
+
+    // What still stands between the faction and an era of research, such as "OPENS WITH 2 MORE SURVEYS, 1 SETTLED
+    // WORLD", or null once the era is open.
+    internal string? EraLock( ResearchEra era ) {
+        var catalog = ResearchCatalog.Current;
+        var gate = catalog.Gate( era );
+        var (surveyed, settled) = Milestones;
+        int projects = 0;
+        if ( era > 0 && gate.PreviousPercent > 0 ) {
+            var previous = catalog.Era( era - 1 );
+            int done = 0;
+            foreach ( var topic in previous ) if ( Knows( topic ) ) ++done;
+            projects = (previous.Length * gate.PreviousPercent + 99) / 100 - done;
+        }
+        int surveys = gate.Surveyed - surveyed, worlds = gate.Settled - settled;
+        if ( projects <= 0 && surveys <= 0 && worlds <= 0 ) return null;
+        var parts = new List<string>( 3 );
+        if ( projects > 0 ) parts.Add( $"{projects} MORE {ResearchDesk.EraLabels[(int)era - 1]} PROJECT{(projects == 1 ? "" : "S")}" );
+        if ( surveys > 0 ) parts.Add( $"{surveys} MORE SURVEY{(surveys == 1 ? "" : "S")}" );
+        if ( worlds > 0 ) parts.Add( $"{worlds} MORE SETTLED WORLD{(worlds == 1 ? "" : "S")}" );
+        return $"OPENS WITH {string.Join( ", ", parts )}";
+    }
+
     // The account holds a base allowance plus every store the faction has built, in any system.
     internal ResourceCost Capacity {
         get {

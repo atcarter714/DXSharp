@@ -213,6 +213,9 @@ internal sealed partial class FleetSimulation {
         return null;
     }
 
+    // What still keeps an era's projects closed in a frontier campaign, such as "OPENS WITH 2 MORE SURVEYS", or null.
+    internal string? EraLock( ResearchEra era ) => FrontierProgression ? PlayerFaction.EraLock( era ) : null;
+
     internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
 
     private string? ResearchLock( ResearchTopic topic ) {
@@ -233,6 +236,7 @@ internal sealed partial class FleetSimulation {
                 ResearchFieldwork.OffworldExtraction => "OPERATE EXTRACTION AWAY FROM EARTH",
                 _ => "NEEDS FIELDWORK"
             };
+        if ( EraLock( tech.Era ) is { } era ) return era;
         return null;
     }
 
@@ -460,6 +464,26 @@ internal sealed partial class FleetSimulation {
         }
         _beltOreCarry = income % 100;
         return income / 100;
+    }
+
+    // Worlds here surveyed in full, the homeworld aside, and worlds here with settlers, the homeworld aside: the
+    // milestones that open the later research eras.
+    internal int SurveyedWorlds {
+        get {
+            int count = 0;
+            for ( int body = 1; body < _sites.Survey.Length; ++body )
+                if ( body != Homeworld && _sites.Survey[body] >= SurveyRequired ) ++count;
+            return count;
+        }
+    }
+
+    internal int SettledWorlds {
+        get {
+            int count = 0;
+            for ( int body = 1; body < _population.Length; ++body )
+                if ( body != Homeworld && _population[body] > 0 ) ++count;
+            return count;
+        }
     }
 
     internal bool HasFieldwork( ResearchFieldwork fieldwork ) {

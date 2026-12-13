@@ -1,0 +1,196 @@
+using System.Numerics;
+using DXSharp.Graphics;
+
+namespace FleetBattler;
+
+// One project's place in its era's column: its row, how deep it sits under projects of the same era, and the row of
+// the same-era project it hangs from (-1 when every prerequisite is in an earlier era).
+internal readonly record struct GraphNode( ResearchTopic Topic, int Row, int Depth, int Parent );
+
+// Lays each era out as an indented tree: projects with no prerequisite in their own era start a branch, and each
+// project follows the last of its same-era prerequisites, one step further in. Earlier-era links are drawn as wires.
+internal static class ResearchGraphLayout {
+    private static ResearchCatalog? _catalog;
+    private static GraphNode[][] _eras = [];
+    private static int _rows;
+
+    internal static ReadOnlySpan<GraphNode> Era( ResearchEra era ) { Refresh( ); return _eras[(int)era]; }
+    internal static int MaxRows { get { Refresh( ); return _rows; } }
+
+    private static void Refresh( ) {
+        var catalog = ResearchCatalog.Current;
+        if ( ReferenceEquals( catalog, _catalog ) ) return;
+        _eras = Enumerable.Range( 0, (int)ResearchEra.Count ).Select( i => Build( catalog, (ResearchEra)i ) ).ToArray( );
+        _rows = Math.Max( 1, _eras.Max( era => era.Length ) );
+        _catalog = catalog;
+    }
+
+    internal static GraphNode[] Build( ResearchCatalog catalog, ResearchEra era ) {
+        var topics = catalog.Era( era ).ToArray( );
+        var nodes = new List<GraphNode>( topics.Length );
+        var rows = new Dictionary<ResearchTopic, int>( topics.Length );
+        bool InEra( ResearchTopic topic ) => Array.IndexOf( topics, topic ) >= 0;
+        bool Ready( ResearchTopic topic ) => catalog[topic].Requires.All( r => !InEra( r ) || rows.ContainsKey( r ) );
+
+        void Emit( ResearchTopic topic, int parent ) {
+            int row = nodes.Count;
+            rows[topic] = row;
+            nodes.Add( new( topic, row, parent < 0 ? 0 : nodes[parent].Depth + 1, parent ) );
+            foreach ( var child in topics )
+                if ( !rows.ContainsKey( child ) && catalog[child].Requires.Contains( topic ) && Ready( child ) ) Emit( child, row );
+        }
+
+        foreach ( var topic in topics )
+            if ( !rows.ContainsKey( topic ) && !catalog[topic].Requires.Any( InEra ) ) Emit( topic, -1 );
+        foreach ( var topic in topics ) // only a same-era cycle, which the catalog rejects, could leave one behind
+            if ( !rows.ContainsKey( topic ) ) Emit( topic, -1 );
+        return nodes.ToArray( );
+    }
+}
+
+internal sealed partial class FleetHud {
+    private static readonly Vector4 Wire = new( 0.2f, 0.32f, 0.42f, 1 );
+    internal const int GraphColumns = 3;
+    internal const float GraphTop = 120, GraphGutter = 8, GraphIndent = 6;
+
+    // The eras the graph shows side by side: the desk's era with one on each side where there is room.
+    internal static int GraphFirstEra( ResearchEra era ) => Math.Clamp( (int)era - 1, 0, (int)ResearchEra.Count - GraphColumns );
+
+    // Where the graph draws a project in HUD units, or null when its era is outside the window. Drawing, clicks and
+    // wires all place projects with NodeRect.
+    internal static (float X, float Y, float Width, float Height)? GraphNodeRect( ResearchEra window, ResearchTopic topic, float w, float h ) {
+        var (left, split, _, _) = GraphSplit( w );
+        return GraphRect( window, topic, left, split, h );
+    }
+
+    private static (float X, float Y, float Width, float Height)? GraphRect( ResearchEra window, ResearchTopic topic, float left, float split, float h ) {
+        int first = GraphFirstEra( window );
+        int column = (int)ResearchCatalog.Current[topic].Era - first;
+        if ( column is < 0 or >= GraphColumns ) return null;
+        foreach ( var node in ResearchGraphLayout.Era( ResearchCatalog.Current[topic].Era ) )
+            if ( node.Topic == topic ) return NodeRect( node, column, left, split, h );
+        return null;
+    }
+
+    private static (float Left, float Split, float Right, float Detail) GraphSplit( float w ) {
+        float left = 16, detail = Math.Clamp( w * .3f, 170, 260 ), right = w - left - detail;
+        return (left, right - 12, right, detail);
+    }
+
+    private static float GraphPitch( float h ) => Math.Min( 26, (h - 62 - GraphTop) / ResearchGraphLayout.MaxRows );
+
+    private static (float X, float Y, float Width, float Height) NodeRect( GraphNode node, int column, float left, float split, float h ) {
+        float columnWidth = (split - left) / GraphColumns, pitch = GraphPitch( h );
+        float x = left + column * columnWidth + GraphGutter + Math.Min( node.Depth, 4 ) * GraphIndent;
+        return (x, GraphTop + node.Row * pitch, left + (column + 1) * columnWidth - GraphGutter - x, pitch - 3);
+    }
+
+    private bool ResearchGraph( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float leftEdge, bool draw, Vector2? click,
+        GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
+        if ( EraTabs( desk, fleet, w, leftEdge, draw, click ) ) return false;
+        var (left, split, right, detail) = GraphSplit( w );
+        var catalog = ResearchCatalog.Current;
+        int first = GraphFirstEra( desk.Era );
+        float columnWidth = (split - left) / GraphColumns;
+
+        // Column headings: the era, how much of it is done, and what still keeps it closed.
+        for ( int c = 0; c < GraphColumns; ++c ) {
+            var era = (ResearchEra)(first + c);
+            float x = left + c * columnWidth + GraphGutter, wide = columnWidth - 2 * GraphGutter;
+            if ( draw ) {
+                var topics = catalog.Era( era );
+                int done = 0;
+                if ( fleet is not null ) foreach ( var topic in topics ) if ( fleet.Researched( topic ) ) ++done;
+                string? locked = fleet?.EraLock( era );
+                _canvas.FitText( fleet is null ? ResearchDesk.EraTitles[(int)era] : $"{ResearchDesk.EraTitles[(int)era]} {done}/{topics.Length}",
+                    x, 94, wide, 1, locked is null ? White : Disabled );
+                string status = fleet is null ? $"{topics.Length} PROJECTS" : locked ?? (done == topics.Length ? "COMPLETE" : "OPEN");
+                if ( era == ResearchEra.Interstellar && fleet is not null && locked is null && catalog.Crossing.Length > 0 )
+                    status = $"CROSSING {crossingDone} OF {catalog.Crossing.Length}";
+                _canvas.FitText( status, x, 106, wide, .85f, locked is null ? Label : EnergyTint );
+            }
+            if ( Hit( x, 92, wide, 22 ) && catalog.Era( era ).Length > 0 ) { desk.Select( catalog.Era( era )[0] ); return false; }
+        }
+
+        // The path to the selected project, so its unfinished prerequisites stand out wherever they sit.
+        Span<ResearchTopic> path = stackalloc ResearchTopic[catalog.Count];
+        int pathLength = fleet is null || fleet.Researched( desk.Project ) ? 0 : fleet.ResearchPath( desk.Project, path );
+        var onPath = path[..pathLength];
+
+        if ( draw ) {
+            // Dim wires first, then the selected project's links over them.
+            for ( int pass = 0; pass < 2; ++pass )
+                for ( int c = 0; c < GraphColumns; ++c )
+                    foreach ( var node in ResearchGraphLayout.Era( (ResearchEra)(first + c) ) )
+                        foreach ( var required in catalog[node.Topic].Requires ) {
+                            bool incoming = node.Topic == desk.Project || onPath.Contains( node.Topic ) && onPath.Contains( required );
+                            bool outgoing = required == desk.Project;
+                            if ( (pass == 1) != (incoming || outgoing) ) continue;
+                            WireLink( desk.Era, required, node, c, left, split, h, incoming ? ScienceTint : outgoing ? Label : Wire, pass == 1 ? 3u : 2u );
+                        }
+            for ( int c = 0; c < GraphColumns; ++c )
+                foreach ( var node in ResearchGraphLayout.Era( (ResearchEra)(first + c) ) ) {
+                    var (x, y, wide, tall) = NodeRect( node, c, left, split, h );
+                    var (state, tint) = ResearchState( fleet, node.Topic );
+                    bool selected = node.Topic == desk.Project;
+                    _canvas.Rect( x, y, wide, tall, selected ? Active : Well );
+                    _canvas.Rect( x, y, 2, tall, fleet is null ? ScienceTint : tint, 3 );
+                    if ( !selected && onPath.Contains( node.Topic ) ) Outline( x, y, wide, tall, ScienceTint );
+                    string name = FleetSimulation.Tech( node.Topic ).Name;
+                    float size = _canvas.TextWidth( name.Length, 1 ) <= wide - 9 ? 1 : .85f;
+                    float textHeight = 7 * _canvas.GlyphPitch( size ) / _canvas.Scale;
+                    _canvas.FitText( name, x + 6, y + MathF.Max( 0, (tall - textHeight) / 2 ), wide - 9, size,
+                        state == "LOCKED" ? Disabled : state == "COMPLETE" ? SpaceDraw.Cyan : White );
+                }
+        }
+        for ( int c = 0; c < GraphColumns; ++c )
+            foreach ( var node in ResearchGraphLayout.Era( (ResearchEra)(first + c) ) ) {
+                var (x, y, wide, tall) = NodeRect( node, c, left, split, h );
+                if ( Hit( x, y, wide, tall ) ) { desk.Project = node.Topic; return false; }
+            }
+        return ResearchDetail( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone );
+    }
+
+    private void Outline( float x, float y, float wide, float tall, Vector4 tint ) {
+        _canvas.Rect( x, y, wide, 1, tint, 3 );
+        _canvas.Rect( x, y + tall - 1, wide, 1, tint, 3 );
+        _canvas.Rect( x + wide - 1, y, 1, tall, tint, 3 );
+    }
+
+    // A right-angled wire from a prerequisite to a project in column c. A same-era parent hangs its children off a
+    // line down its own left edge; other links run through the column gutters and the gaps between rows.
+    private void WireLink( ResearchEra window, ResearchTopic required, GraphNode node, int c, float left, float split, float h, Vector4 tint, uint layer ) {
+        if ( GraphRect( window, required, left, split, h ) is not { } from ) return;
+        var to = NodeRect( node, c, left, split, h );
+        float columnWidth = (split - left) / GraphColumns, mid = to.Y + to.Height / 2;
+        float columnLeft = left + c * columnWidth;
+        if ( from.X >= columnLeft + columnWidth ) return; // the catalog keeps prerequisites in the same or earlier eras
+        void HLine( float x0, float x1, float y ) => _canvas.Rect( MathF.Min( x0, x1 ), y, MathF.Abs( x1 - x0 ) + 1, 1, tint, layer );
+        void VLine( float x, float y0, float y1 ) => _canvas.Rect( x, MathF.Min( y0, y1 ), 1, MathF.Abs( y1 - y0 ) + 1, tint, layer );
+        float fromMid = from.Y + from.Height / 2;
+        if ( from.X + from.Width <= columnLeft ) { // an earlier column
+            float lane = columnLeft + 3;
+            if ( from.X + from.Width >= columnLeft - columnWidth ) { // the next column over
+                HLine( from.X + from.Width, lane, fromMid );
+                VLine( lane, fromMid, mid );
+            } else { // two columns back: along the gap above the project's row
+                float gutter = from.X + from.Width + 4, gap = to.Y - 2;
+                HLine( from.X + from.Width, gutter, fromMid );
+                VLine( gutter, fromMid, gap );
+                HLine( gutter, lane, gap );
+                VLine( lane, gap, mid );
+            }
+            HLine( lane, to.X, mid );
+        } else if ( node.Parent >= 0 && ResearchGraphLayout.Era( ResearchCatalog.Current[node.Topic].Era )[node.Parent].Topic == required ) {
+            float spine = from.X + 3; // the tree line under the parent
+            VLine( spine, from.Y + from.Height, mid );
+            HLine( spine, to.X, mid );
+        } else { // another same-era prerequisite, through the column's left gutter
+            float lane = columnLeft + 3;
+            HLine( lane, from.X, fromMid );
+            VLine( lane, fromMid, mid );
+            HLine( lane, to.X, mid );
+        }
+    }
+}

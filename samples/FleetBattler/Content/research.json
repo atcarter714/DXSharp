@@ -1,5 +1,13 @@
 {
   "version": 1,
+  "eras": [
+    { "id": "Cislunar", "previousPercent": 40, "note": "Most of the Earth-orbit groundwork first." },
+    { "id": "Inner", "previousPercent": 50, "surveyed": 2, "note": "Surveys beyond Earth before the inner-system projects." },
+    { "id": "Belt", "previousPercent": 50, "surveyed": 4, "settled": 1, "note": "A first settlement away from Earth before belt industry." },
+    { "id": "Jovian", "previousPercent": 50, "surveyed": 7, "settled": 2, "note": "Two settled worlds before the giant planets." },
+    { "id": "Outer", "previousPercent": 50, "surveyed": 10, "settled": 3, "note": "Three settled worlds before the outer system." },
+    { "id": "Interstellar", "previousPercent": 60, "surveyed": 14, "settled": 4, "note": "Sol has to be yours before the stars: four settled worlds and most of the outer system's research." }
+  ],
   "projects": [
     {
       "id": "Industry",
