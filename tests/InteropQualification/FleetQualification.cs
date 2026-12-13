@@ -69,6 +69,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
+        AtDayWarp( VerifyCampaignEconomy );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1908,6 +1909,77 @@ internal static class FleetQualification {
             twin.LotAsk( Commodity.Food, helix ) < wideAsk && twin.LotBid( Commodity.Food, helix ) > wideBid && !twin.HasPact( combine ),
             $"after {lots} more lots Helix signs a trade pact and quotes a narrower spread" );
         Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
+    }
+
+    // economy.json raises campaign prices, makes research wait on lab output and caps science by the labs that hold it.
+    private static void VerifyCampaignEconomy( ) {
+        var table = FleetSimulation.Economy;
+        const int home = FleetSimulation.Homeworld;
+        var scenario = ScenarioCatalog.Load( "quiet-sun" );
+        FleetSimulation Start( ) {
+            var sim = new FleetSimulation( 3, 41, frontier: true );
+            sim.StartScenario( scenario );
+            return sim;
+        }
+        var plain = Start( );
+        var sandbox = new FleetSimulation( 3, 41, frontier: true );
+        sandbox.StartScenario( ScenarioCatalog.Load( "assembly" ) );
+        Require( plain.FrontierProgression && !sandbox.FrontierProgression && plain.SiteRemaining( home, PlanetFacility.Lab ) == 0 && plain.ScienceIncome == 6,
+            "the Quiet Sun campaign opens with one laboratory online" );
+
+        var lab = FleetSimulation.Facility( PlanetFacility.Lab );
+        var scout = GameCatalog.Hull( HullRole.Scout );
+        var industry = FleetSimulation.Tech( ResearchTopic.Industry );
+        Require( plain.SitePlan( PlanetFacility.Lab ).Cost == EconomyTable.Percent( lab.Cost, table.PricePercent ) &&
+            plain.SitePlan( PlanetFacility.Lab ).UpgradeCost == EconomyTable.Percent( lab.UpgradeCost, table.PricePercent ) &&
+            plain.SitePlan( PlanetFacility.Lab ).Cost.Ore > lab.Cost.Ore && sandbox.SitePlan( PlanetFacility.Lab ) == lab,
+            "campaign structures and upgrades cost economy.json's share more; the sandbox pays catalogue prices" );
+        Require( plain.Hull( HullBlueprint.Scout ).Cost == EconomyTable.Percent( scout.Cost, table.PricePercent ) &&
+            sandbox.Hull( HullBlueprint.Scout ).Cost == scout.Cost, "campaign hulls cost more than the catalogue" );
+        Require( plain.ResearchScience( industry ) == EconomyTable.Percent( industry.Cost.Science, table.ResearchPricePercent ) &&
+            plain.ResearchScience( industry ) > industry.Cost.Science && sandbox.ResearchScience( industry ) == industry.Cost.Science,
+            "campaign research needs more lab science" );
+        var cache = new ResourceCost( 10, 4, 30 );
+        Require( plain.Granted( cache ) == cache with { Science = 30 * table.GrantPercent / 100 } && sandbox.Granted( cache ) == cache,
+            "campaign events and survey finds pay a share of their science" );
+        Require( plain.ResourceCapacity.Science == table.ScienceBase + table.LabStore && sandbox.ResourceCapacity.Science > plain.ResourceCapacity.Science,
+            "a campaign holds the base allowance plus what its laboratory stores" );
+        int baseRate = plain.ResearchRate;
+        Require( baseRate == Math.Clamp( 6 / table.RateDivisor, 1, table.RateMax ), "one laboratory sets the research rate" );
+
+        // Upgrade the laboratory in one game and not the other, then race the same project.
+        var upgraded = Start( );
+        upgraded.PlayerFaction.Unlock( ResearchTopic.OrbitalEngineering );
+        var stores = (upgraded.Ore, upgraded.Energy);
+        var upgradeCost = upgraded.SitePlan( PlanetFacility.Lab ).UpgradeCost;
+        Require( upgraded.UpgradeSite( home, PlanetFacility.Lab ) && (upgraded.Ore, upgraded.Energy) == (stores.Ore - upgradeCost.Ore, stores.Energy - upgradeCost.Energy),
+            "the laboratory upgrade charges the campaign price" );
+        AdvanceUntil( upgraded, ( ) => upgraded.SiteUpgradeRemaining( home, PlanetFacility.Lab ) == 0, "the laboratory upgrade completes",
+            FleetSimulation.Facility( PlanetFacility.Lab ).UpgradeTicks + 2 );
+        while ( plain.Tick < upgraded.Tick ) plain.Step( );
+        Require( upgraded.ScienceIncome == 6 + lab.UpgradeBonus && upgraded.ResearchRate > baseRate &&
+            upgraded.ResourceCapacity.Science == table.ScienceBase + table.LabStore + table.UpgradeStore,
+            "an upgraded laboratory researches faster and stores more science" );
+
+        int week = Pacing.Table.ProductionCycleTicks;
+        int Weeks( FleetSimulation sim, ref int peak ) {
+            Require( sim.StartResearch( ResearchTopic.Industry ), "the campaign starts Orbital Fabrication" );
+            int weeks = 0;
+            while ( sim.ActiveResearch is not null && weeks < 260 ) {
+                for ( int i = 0; i < week; ++i ) sim.Step( );
+                ++weeks;
+                peak = Math.Max( peak, sim.Science );
+            }
+            Require( sim.Researched( ResearchTopic.Industry ), "Orbital Fabrication completes from laboratory output" );
+            return weeks;
+        }
+        int plainPeak = 0, upgradedPeak = 0;
+        int slow = Weeks( plain, ref plainPeak ), fast = Weeks( upgraded, ref upgradedPeak );
+        Require( fast < slow, $"the upgraded laboratory finishes Orbital Fabrication sooner ({fast} weeks against {slow})" );
+        Require( plainPeak < plain.ResourceCapacity.Science && upgradedPeak < upgraded.ResourceCapacity.Science,
+            "science goes into research instead of piling up at the cap" );
+        Console.WriteLine( $"PASS: campaign economy (Quiet Sun, seed 41: prices {table.PricePercent}%, research science {table.ResearchPricePercent}%; one lab researches at {baseRate} " +
+            $"and finishes Orbital Fabrication in {slow} weeks, upgraded at {upgraded.ResearchRate} in {fast}; science peaked at {plainPeak}/{plain.ResourceCapacity.Science} and {upgradedPeak}/{upgraded.ResourceCapacity.Science})." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

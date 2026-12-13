@@ -73,9 +73,9 @@ internal sealed partial class FleetSimulation {
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
     internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput;
-    private int ResearchBaseRate => FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
+    private int ResearchBaseRate => FrontierProgression ? Math.Clamp( ScienceIncome / Economy.RateDivisor, 1, Economy.RateMax ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
-    internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? Tech( topic ).Cost.Science : 0;
+    internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? ResearchScience( Tech( topic ) ) : 0;
     internal int ResearchScienceFunded => _researchScience;
     internal bool ResearchSuppliedByLabs => FrontierProgression;
     internal float ResearchProgress => ActiveResearch is { } topic
@@ -112,7 +112,7 @@ internal sealed partial class FleetSimulation {
         get {
             if ( !Frontier ) return default;
             int ground = _sites.OnlineCount( PlanetFacility.SurfaceStore, Tick ), orbit = _sites.OnlineCount( PlanetFacility.OrbitalStore, Tick );
-            return new( 250 * ground + 180 * orbit, 100 * ground + 250 * orbit, 50 * ground + 50 * orbit );
+            return new( 250 * ground + 180 * orbit, 100 * ground + 250 * orbit, 50 * ground + 50 * orbit + ScienceStorage );
         }
     }
 
@@ -259,7 +259,7 @@ internal sealed partial class FleetSimulation {
             int needed = lab.ResearchScienceRequired - lab._researchScience;
             int applied = Math.Min( science, needed );
             // Reserves can match new work, so survey grants help without replacing live lab output.
-            int matched = Math.Min( Science, Math.Min( applied, needed - applied ) );
+            int matched = Math.Min( Science, Math.Min( applied * Economy.ReserveMatchPercent / 100, needed - applied ) );
             lab._researchScience += applied + matched;
             science -= applied;
             Science -= matched;
@@ -350,11 +350,11 @@ internal sealed partial class FleetSimulation {
     internal HullPlan Hull( HullBlueprint blueprint, ShipDesign design ) {
         var role = BlueprintRole( blueprint );
         var definition = GameCatalog.Hull( role );
-        if ( definition.Naval == 0 ) return new( definition.Name, role, definition.Cost, BuildTicks( definition.Ticks ) );
+        if ( definition.Naval == 0 ) return new( definition.Name, role, Priced( definition.Cost ), BuildTicks( definition.Ticks ) );
         int ticks = Math.Max( 30, definition.Ticks - (IndustryUpgrade ? definition.ImprovedTicks : 0) ) + design.ExtraTicks;
         if ( Researched( ResearchTopic.ParallelSlips ) ) ticks = (ticks * 4 + 4) / 5;
-        return new( definition.Name, role, new( Math.Max( 0, definition.Cost.Ore - (IndustryUpgrade ? definition.ImprovedOre : 0) ) + design.ExtraOre,
-            definition.Cost.Energy + design.ExtraEnergy, definition.Cost.Science ),
+        return new( definition.Name, role, Priced( new( Math.Max( 0, definition.Cost.Ore - (IndustryUpgrade ? definition.ImprovedOre : 0) ) + design.ExtraOre,
+            definition.Cost.Energy + design.ExtraEnergy, definition.Cost.Science ) ),
             BuildTicks( ticks ) );
     }
 

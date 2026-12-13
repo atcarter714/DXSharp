@@ -96,8 +96,8 @@ internal sealed partial class FleetHud {
                     Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
                     if ( fleet.ResearchSuppliedByLabs )
                         _canvas.FitText( $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", left, action - 13, split - left - 12, 1, ScienceTint );
-                } else if ( fleet.ResearchSuppliedByLabs && tech.Cost.Science > 0 )
-                    _canvas.FitText( $"{tech.Cost.Science} SCI FROM LAB OUTPUT / RESERVES MATCH", left, action - 13, split - left - 12, 1, ScienceTint );
+                } else if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
+                    _canvas.FitText( $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", left, action - 13, split - left - 12, 1, ScienceTint );
                 Button( right, action, detail, active ? "CANCEL PROJECT" : fleet.ResearchBlock( desk.Project ) ?? "START PROJECT", active || fleet.CanResearch( desk.Project ) );
             }
             Submit( commands!, pipeline!, upload!, width, height );

@@ -94,7 +94,7 @@ internal static class ScenarioCatalog {
     private static StoryReward ReadReward( JsonElement row ) => new( CatalogJson.Cost( row ),
         CatalogJson.Requirement( row, "unlock" ), CatalogJson.Int( row, "oreRoyalty", 0, 50, 0 ) );
 
-    private static string Describe( StoryReward reward ) {
+    internal static string Describe( StoryReward reward ) {
         var terms = new List<string>( 5 );
         if ( reward.Stores.Ore != 0 ) terms.Add( $"+{reward.Stores.Ore} ORE" );
         if ( reward.Stores.Energy != 0 ) terms.Add( $"+{reward.Stores.Energy} ENERGY" );
@@ -143,7 +143,7 @@ internal sealed partial class FleetSimulation {
         (story.Body < 0 || Planet( story.Body ).Surveyed) &&
         (story.Requires is null || Researched( story.Requires.Value ));
     internal void ClaimDispatch( StoryReward reward ) {
-        Refund( reward.Stores );
+        Refund( Granted( reward.Stores ) );
         if ( reward.Unlock is { } technology ) {
             if ( PlayerFaction.ResearchSystem is { } lab && lab.ActiveResearch == technology ) lab.CancelResearch();
             PlayerFaction.Unlock( technology );

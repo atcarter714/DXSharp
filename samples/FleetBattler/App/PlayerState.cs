@@ -133,7 +133,7 @@ internal sealed class PlayerState {
             var origin = Campaign.OccupiedSystem( story.SystemIndex );
             if ( origin is null || !origin.MeetsTrigger( story ) ) { ++i; continue; }
             PendingStories.RemoveAt( i );
-            Briefings.Enqueue( (story.Briefing, () => origin.ClaimDispatch( story.Accept ), () => origin.ClaimDispatch( story.Decline )) );
+            Briefings.Enqueue( (origin.BriefingFor( story ), () => origin.ClaimDispatch( story.Accept ), () => origin.ClaimDispatch( story.Decline )) );
         }
         while ( Campaign.TryTakeEvent( out var entry ) ) {
             var system = entry.System;

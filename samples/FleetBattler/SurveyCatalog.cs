@@ -5,14 +5,15 @@ namespace FleetBattler;
 // Something an orbital survey turns up, and what it adds to stores.
 internal sealed record SurveyFind( string Name, ResourceCost Reward, int Weight ) {
     // The reward as the notice reports it, such as "+30 ORE +15 SCIENCE".
-    internal string RewardText {
-        get {
-            var parts = new List<string>( 3 );
-            if ( Reward.Ore > 0 ) parts.Add( $"+{Reward.Ore} ORE" );
-            if ( Reward.Energy > 0 ) parts.Add( $"+{Reward.Energy} ENERGY" );
-            if ( Reward.Science > 0 ) parts.Add( $"+{Reward.Science} SCIENCE" );
-            return parts.Count == 0 ? "NOTHING TO RECOVER" : string.Join( ' ', parts );
-        }
+    internal string RewardText => Describe( Reward );
+
+    // A reward as received, which in a campaign is the share economy.json grants (see FleetSimulation.Granted).
+    internal static string Describe( ResourceCost reward ) {
+        var parts = new List<string>( 3 );
+        if ( reward.Ore > 0 ) parts.Add( $"+{reward.Ore} ORE" );
+        if ( reward.Energy > 0 ) parts.Add( $"+{reward.Energy} ENERGY" );
+        if ( reward.Science > 0 ) parts.Add( $"+{reward.Science} SCIENCE" );
+        return parts.Count == 0 ? "NOTHING TO RECOVER" : string.Join( ' ', parts );
     }
 }
 

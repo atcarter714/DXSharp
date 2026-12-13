@@ -23,6 +23,11 @@ internal sealed partial class FleetSimulation {
     internal SiteOrder LastStartedSite { get; private set; }
 
     internal static FacilityPlan Facility( PlanetFacility facility ) => GameCatalog.Facility( facility );
+    // The catalogue plan at this scenario's prices: a campaign scales build and upgrade costs (see economy.json).
+    internal FacilityPlan SitePlan( PlanetFacility facility ) {
+        var plan = Facility( facility );
+        return FrontierProgression ? plan with { Cost = Priced( plan.Cost ), UpgradeCost = Priced( plan.UpgradeCost ) } : plan;
+    }
 
     private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _sites.Upgrades[SiteStore.Slot( body, facility )];
 
@@ -61,7 +66,7 @@ internal sealed partial class FleetSimulation {
 
     internal string? UpgradeBlock( int body, PlanetFacility facility ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
-        var plan = Facility( facility );
+        var plan = SitePlan( facility );
         if ( plan.UpgradeBonus == 0 ) return "NO UPGRADE PACKAGE";
         if ( SiteUpgradeRemaining( body, facility ) >= 0 ) return "UPGRADE ALREADY ORDERED";
         if ( plan.Requirement is { } requirement && !Researched( requirement ) ) return $"REQUIRES {Tech( requirement ).Name}";
@@ -70,7 +75,7 @@ internal sealed partial class FleetSimulation {
 
     internal bool UpgradeSite( int body, PlanetFacility facility ) {
         if ( UpgradeBlock( body, facility ) is not null ) return false;
-        var plan = Facility( facility );
+        var plan = SitePlan( facility );
         UpgradeDeadline( body, facility ) = checked(Tick + plan.UpgradeTicks);
         Spend( plan.UpgradeCost );
         return true;
@@ -122,7 +127,7 @@ internal sealed partial class FleetSimulation {
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
         if ( SiteRemaining( body, facility ) >= 0 ) return "SITE ALREADY ASSIGNED";
-        var plan = Facility( facility );
+        var plan = SitePlan( facility );
         int used = OccupiedSlots( body, plan.Layer );
         if ( !SharesRigSite( facility ) && used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
         if ( plan.Layer == SiteLayer.Surface && !SharesRigSite( facility ) && used >= SurfaceWorkLimit( body ) )
@@ -164,7 +169,7 @@ internal sealed partial class FleetSimulation {
 
     private bool StartConstruction( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( ConstructionBlock( body, facility, unit ) is not null ) return false;
-        var plan = Facility( facility );
+        var plan = SitePlan( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
             var localOrbit = TrueScale ? LocalConstructionOrbit( worker, body ) : null;
