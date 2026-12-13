@@ -476,7 +476,7 @@ internal static unsafe class MeshQualification {
         var towardSun = Vector3.Normalize( new( direction.X, direction.Z, direction.Y ) );
         using var queue = device.CreateCommandQueue( );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
-        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: false );
+        using var hudRoot = HudRenderer.CreateRoot( device );
         using var sky = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
         using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
         using var glyphs = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
@@ -496,7 +496,9 @@ internal static unsafe class MeshQualification {
         Vector3 Render( BodyPose body, Vector3 toward, float eyeDistance, bool designer = false ) {
             using var allocator = device.CreateCommandAllocator( );
             using var commands = device.CreateCommandList( allocator );
-            using var atlas = device.CreateSampledTexture2D( commands, 1, 1, [255, 255, 255, 255], srgb: true );
+            using var hudTextures = new HudTextures( device );
+            using var atlas = hudTextures.Upload( commands, 1, 1, [255, 255, 255, 255], srgb: true );
+            using var icons = HudSprites.Load( hudTextures, commands );
             using var target = CreateTarget( device, width, height );
             using var heap = device.CreateRenderTargetHeap( 1 );
             var view = device.CreateRenderTargetView( target, heap, 0 );
@@ -515,7 +517,7 @@ internal static unsafe class MeshQualification {
             SpaceDraw.Record( commands, sky, atlas, false, fleet, new( 0 ), matrix, inverse, width, height, halfHeight,
                 showSelection: false, origin: body.Center );
             if ( designer )
-                new FleetHud( atlas ).Record( commands, hud, glyphs,
+                new FleetHud( atlas, icons ).Record( commands, hud, glyphs,
                     new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Designer = new ShipDesigner( ) },
                     new HudPanels { CommandTab = CommandTab.Fleet }, depth );
             commands.Transition( target, ResourceState.RenderTarget, ResourceState.CopySource );
@@ -556,8 +558,10 @@ internal static unsafe class MeshQualification {
         using var effectData = device.CreateBuffer( FleetSimulation.EffectCapacity * BattleDraw.EffectStride, BufferMemory.Upload );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var moon = device.CreateSampledTexture2D( commands, 2, 1, [180, 170, 155, 255, 135, 140, 160, 255], srgb: true );
-        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: true );
-        using var atlas = FleetHud.LoadAtlas( device, commands );
+        using var hudRoot = HudRenderer.CreateRoot( device );
+        using var hudTextures = new HudTextures( device );
+        using var atlas = FleetHud.LoadAtlas( hudTextures, commands );
+        using var icons = HudSprites.Load( hudTextures, commands );
         using var fleetPipeline = FleetDraw.CreatePipeline( device, fleetRoot, compiler, depthEnabled: true );
         using var skyPipeline = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
         using var hudPipeline = HudRenderer.CreatePipeline( device, hudRoot, compiler );
@@ -607,7 +611,7 @@ internal static unsafe class MeshQualification {
         Span<Vector4> bodyLabels = stackalloc Vector4[fleet.Bodies.Length];
         for ( int i = 0; i < bodyLabels.Length; ++i )
             bodyLabels[i] = CelestialSystem.Project( fleet.Bodies[i], default, radius, matrix, (int)width, (int)height, halfHeight );
-        new FleetHud( atlas ).Record( commands, hudPipeline, glyphs, new FlightHudFrame {
+        new FleetHud( atlas, icons ).Record( commands, hudPipeline, glyphs, new FlightHudFrame {
             Fleet = fleet, Selected = new( 1 ), Width = (int)width, Height = (int)height, Bodies = bodyLabels,
             SelectionCount = fleet.ShipCount( 1 ), Planet = 1, Beacon = CommandSelection.Project( fleet.Site, default, matrix, new( width, height ) ),
             SurveyUnit = new FleetSelection( 1 )

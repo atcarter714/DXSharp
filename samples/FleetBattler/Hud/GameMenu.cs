@@ -4,10 +4,10 @@ using DXSharp.Graphics;
 namespace FleetBattler;
 
 internal sealed partial class FleetHud {
-    internal static SampledTexture2D LoadMenuArtwork( GraphicsDevice device, GraphicsCommandList commands ) {
+    internal static SampledTexture2D LoadMenuArtwork( HudTextures textures, GraphicsCommandList commands ) {
         using var input = File.OpenRead( Path.Combine( AppContext.BaseDirectory, "Art", "FlightDeck.jpg" ) );
         var image = StbImageSharp.ImageResult.FromStream( input, StbImageSharp.ColorComponents.RedGreenBlueAlpha );
-        return device.CreateSampledTexture2D( commands, (uint)image.Width, (uint)image.Height, image.Data, srgb: true );
+        return textures.Upload( commands, image.Width, image.Height, image.Data, srgb: true );
     }
 
     private static (float X, float Y, float Width) MenuLayout( int width, int height ) {

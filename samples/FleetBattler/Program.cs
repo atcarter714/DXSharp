@@ -114,7 +114,7 @@ internal static class Program {
         using var audio = new FleetAudio( settings.Muted );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var space = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
-        using var hudRoot = device.CreateTextureRootSignature( HudRenderer.ConstantCount, linearWrap: true );
+        using var hudRoot = HudRenderer.CreateRoot( device );
         using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
         ulong instanceBytes = (ulong)SystemView.InstanceSlots( fleet.Capacity ) * FleetDraw.InstanceStride;
         using var first = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
@@ -137,8 +137,11 @@ internal static class Program {
         string? moonPath = args.FirstOrDefault( value => value.StartsWith( "--moon-map=", StringComparison.Ordinal ) )?[11..];
         if ( moonPath is null && File.Exists( defaultMoon ) ) moonPath = defaultMoon;
         using var moon = SpaceDraw.LoadMoon( device, commands, moonPath );
-        using var menuArt = FleetHud.LoadMenuArtwork( device, commands );
-        using var atlas = FleetHud.LoadAtlas( device, commands );
+        // One descriptor heap for everything the HUD samples, since a draw binds the atlas and the icon sheet together.
+        using var hudTextures = new HudTextures( device );
+        using var menuArt = FleetHud.LoadMenuArtwork( hudTextures, commands );
+        using var atlas = FleetHud.LoadAtlas( hudTextures, commands );
+        using var icons = HudSprites.Load( hudTextures, commands );
         using var particles = new SpaceParticles( device, commands, compiler, 2 );
         using var orbitReadback = viewTest && fleet.TrueScale
             ? device.CreateBuffer( ComputeOrbitTracks.QualificationBytes, BufferMemory.Readback ) : null;
@@ -147,7 +150,7 @@ internal static class Program {
         queue.Wait( queue.Submit( commands ) );
         if ( orbitReadback is not null ) ComputeOrbitTracks.VerifyQualification( orbitReadback );
 
-        var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, menuArt,
+        var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, icons, menuArt,
             traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
             [first, second], [firstHud, secondHud], [firstEffects, secondEffects], observation, [firstObservation, secondObservation] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
@@ -173,7 +176,7 @@ internal static class Program {
         int frameLimit, bool resizeTest, bool viewTest, GameSettings settings, bool startGalaxy, FleetScenario? scenario ) {
         var player = new PlayerState( initial, new FleetCampaign( initial, seed ), scenario, audio, startGalaxy || viewTest );
         var view = new FrameView( SystemView.StationSlots );
-        var hud = new FleetHud( assets.Atlas );
+        var hud = new FleetHud( assets.Atlas, assets.Icons );
         var display = new FullscreenToggle( );
         var camera = new SystemCamera( initial );
         var work = Screen.PrimaryScreen?.WorkingArea.Size ?? new Size( 1600, 900 );

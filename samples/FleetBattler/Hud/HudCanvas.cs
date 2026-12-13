@@ -18,7 +18,9 @@ internal enum GlyphKind : uint {
     // One half of a full-screen artwork texture.
     Artwork = 8,
     // A shaded disc, optionally with a ring, for map markers.
-    Disc = 9
+    Disc = 9,
+    // An icon from the HUD icon sheet, tinted: its HudSprite in the low bits.
+    Sprite = 10
 }
 
 // One instanced quad of the HUD, in screen pixels: 48 bytes, the layout HudRenderer's vertex shader reads.
@@ -119,6 +121,10 @@ internal sealed class HudCanvas {
     // A 7x7 icon, its 49 bits packed in reading order.
     internal void Icon( ulong bits, float x, float y, float size, Vector4 tint ) =>
         Add( new( x, y, size, size ), tint, (uint)bits, (uint)(bits >> 32), GlyphKind.Icon );
+
+    // An icon from the HUD icon sheet, size HUD units square, tinted like text.
+    internal void Sprite( HudSprite sprite, float x, float y, float size, Vector4 tint ) =>
+        Add( new( x, y, size, size ), tint, (uint)sprite, 0, GlyphKind.Sprite );
 
     // Claims a label's box for this frame, or reports that an earlier label already covers part of it.
     internal bool PlaceLabel( Vector4 box ) {

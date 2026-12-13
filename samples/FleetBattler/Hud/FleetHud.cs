@@ -16,9 +16,11 @@ internal sealed partial class FleetHud {
     private readonly HudCanvas _canvas = new( );
     // Every panel closed, for hit tests that pass none. Never changed.
     private static readonly HudPanels Closed = new( );
-    private readonly SampledTexture2D _atlas;
+    private readonly SampledTexture2D _atlas, _icons;
 
-    internal FleetHud( SampledTexture2D atlas ) => _atlas = atlas;
+    // atlas is the art the panels show; icons the icon sheet from HudSprites.Load. Both, and any artwork a draw passes in
+    // place of the atlas, must come from the same HudTextures so one descriptor heap holds them.
+    internal FleetHud( SampledTexture2D atlas, SampledTexture2D icons ) => (_atlas, _icons) = (atlas, icons);
 
     internal void RecordWorldBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
         ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
@@ -52,7 +54,7 @@ internal sealed partial class FleetHud {
                 new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
                 GlyphKind.Body );
         }
-        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, HudRenderer.WorldSpritesOffset );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
     }
 
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
@@ -781,5 +783,5 @@ internal sealed partial class FleetHud {
     }
 
     private void Submit( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, int width, int height, SampledTexture2D? texture = null ) =>
-        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, texture ?? _atlas );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, texture ?? _atlas, _icons );
 }

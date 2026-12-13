@@ -184,9 +184,11 @@ dotnet run --project samples/FleetBattler -c Release -- --ship-model="C:\exports
 
 The FBX converter runs at authoring time. The game reads the resulting GLB. See the [static model tutorial](../../doc/tutorials/07-static-models.md) for material and format support.
 
-The [operations art atlas](Art/OperationsAtlas.jpg) depicts a scout, ore hauler, corvette, orbital shipyard, extraction rig, and research station. The artwork appears in the outliner and planet inspector. The assets use the repository's [MIT license](../../LICENSE.md). The [fleet roadmap](../../doc/FleetBattler.md) describes the larger game and content pipeline.
+The [operations art atlas](Art/OperationsAtlas.jpg) depicts a scout, ore hauler, corvette, orbital shipyard, extraction rig, and research station. The artwork appears in the outliner, the flight card and event cards. The assets use the repository's [MIT license](../../LICENSE.md). The [fleet roadmap](../../doc/FleetBattler.md) describes the larger game and content pipeline.
 
 The [receiver briefing illustration](Art/ReceiverBriefing.jpg) was generated for the sample and staged in the HUD atlas at startup. The navigation and signal glyphs use the existing bitmap HUD batch.
+
+The [HUD icon sheet](Art/HudIcons.png) holds 52 icons: every structure, the resources, the ship modules and weapon families, and the HUD's buttons. [HudIcons.py](Art/HudIcons.py) draws it from vector shapes with Python, Pillow and NumPy, at 64, 32 and 16 pixels, one strip per size, so a small icon is drawn for its size instead of shrunk. The icons are white and grey with a dark outline, and the HUD tints them: a structure takes the colour of what it makes, such as ore, energy, research or food. To change an icon, edit its function in the script and run `python3 Art/HudIcons.py`; the order of its `ICONS` list must match `HudSprite` in [HudSprites.cs](Hud/HudSprites.cs). A mod can also repaint `Art/HudIcons.png` directly, as long as it keeps the 1024 by 448 layout.
 
 ## Content packs and Houdini exports
 
