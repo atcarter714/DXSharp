@@ -109,6 +109,11 @@ internal sealed partial class FleetHud {
                 if ( era == ResearchEra.Interstellar && fleet is not null && locked is null && catalog.Crossing.Length > 0 )
                     status = $"CROSSING {crossingDone} OF {catalog.Crossing.Length}";
                 _canvas.FitText( status, x, 106, wide, .85f, locked is null ? Label : EnergyTint );
+                // How far through the era the player is, as a bar under its heading.
+                if ( fleet is not null && topics.Length > 0 ) {
+                    _canvas.Rect( x, 115, wide, 2, Well );
+                    _canvas.Rect( x, 115, wide * done / topics.Length, 2, done == topics.Length ? SpaceDraw.Cyan : ScienceTint, 3 );
+                }
             }
             if ( Hit( x, 92, wide, 22 ) && catalog.Era( era ).Length > 0 ) { desk.Select( catalog.Era( era )[0] ); return false; }
         }
@@ -137,11 +142,28 @@ internal sealed partial class FleetHud {
                     _canvas.Rect( x, y, wide, tall, selected ? Active : Well );
                     _canvas.Rect( x, y, 2, tall, fleet is null ? ScienceTint : tint, 3 );
                     if ( !selected && onPath.Contains( node.Topic ) ) Outline( x, y, wide, tall, ScienceTint );
+                    else if ( !selected && fleet is not null && fleet.ActiveResearch != node.Topic && fleet.CanResearch( node.Topic ) )
+                        Outline( x, y, wide, tall, Label ); // ready to start now
+                    // Progress along the bottom edge: the running project fills as it goes, finished ones stay full.
+                    if ( fleet is not null && fleet.ActiveResearch == node.Topic )
+                        _canvas.Rect( x + 2, y + tall - 2, (wide - 2) * Math.Clamp( fleet.ResearchProgress, 0, 1 ), 2, ScienceTint, 3 );
+                    else if ( state == "COMPLETE" ) _canvas.Rect( x + 2, y + tall - 1, wide - 2, 1, SpaceDraw.Cyan, 3 );
+                    // A tag at the right: the far-Sol survey a project still needs, else what it lets the player build.
+                    string? survey = fleet?.MissingSurvey( node.Topic );
+                    string? tag = survey is not null ? $"SURVEY {survey}" : ResearchUnlocks.Tag( node.Topic );
                     string name = FleetSimulation.Tech( node.Topic ).Name;
                     float size = _canvas.TextWidth( name.Length, 1 ) <= wide - 9 ? 1 : .85f;
+                    float tagWidth = tag is null ? 0 : _canvas.TextWidth( tag.Length, .7f );
+                    if ( tag is not null && _canvas.TextWidth( Math.Min( name.Length, 12 ), size ) + tagWidth + 15 > wide ) tag = null;
                     float textHeight = 7 * _canvas.GlyphPitch( size ) / _canvas.Scale;
-                    _canvas.FitText( name, x + 6, y + MathF.Max( 0, (tall - textHeight) / 2 ), wide - 9, size,
+                    float nameWide = tag is null ? wide - 9 : wide - tagWidth - 14;
+                    _canvas.FitText( name, x + 6, y + MathF.Max( 0, (tall - textHeight) / 2 ), nameWide, size,
                         state == "LOCKED" ? Disabled : state == "COMPLETE" ? SpaceDraw.Cyan : White );
+                    if ( tag is not null ) {
+                        float tagHeight = 7 * _canvas.GlyphPitch( .7f ) / _canvas.Scale;
+                        _canvas.Text( tag, x + wide - tagWidth - 4, y + MathF.Max( 0, (tall - tagHeight) / 2 ), .7f,
+                            survey is not null ? EnergyTint : state == "LOCKED" ? Disabled : Label );
+                    }
                 }
         }
         for ( int c = 0; c < GraphColumns; ++c )

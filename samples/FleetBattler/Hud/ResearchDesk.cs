@@ -205,6 +205,14 @@ internal sealed partial class FleetHud {
             if ( Hit( right, linkY, detail, 21 ) ) { desk.Select( prerequisite ); return false; }
             linkY += 23;
         }
+        // Field data the project needs from a far corner of Sol: the survey, and whether it is done.
+        foreach ( string id in tech.Surveys ) {
+            if ( linkY + 12 >= action - 10 ) break;
+            bool surveyed = fleet?.PlayerFaction.Surveyed( id ) == true;
+            if ( draw ) _canvas.FitText( surveyed ? $"FIELDWORK / {CampaignFaction.SurveyName( id )} SURVEYED" : $"FIELDWORK / SURVEY {CampaignFaction.SurveyName( id )}",
+                right, linkY + 2, detail, .9f, surveyed ? SpaceDraw.Cyan : EnergyTint );
+            linkY += 14;
+        }
         // What the project opens up, and how far the player still is from it.
         if ( draw && linkY + 12 <= action - 10 ) {
             var unlocks = ResearchUnlocks.Of( desk.Project );

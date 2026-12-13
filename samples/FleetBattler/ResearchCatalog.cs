@@ -14,7 +14,11 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
     int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
-    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0 );
+    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0, string[]? Surveys = null ) {
+    // Sol bodies research.json says must be surveyed before a campaign can start the project: field data from the place
+    // itself, so the later projects send the player out to the far corners of the system.
+    internal string[] Surveys { get; init; } = Surveys ?? [];
+}
 
 // What opens an era of research in a campaign: a share of the era before it researched, worlds surveyed beyond the
 // homeworld, and worlds settled. The player learns Sol before the projects that reach past it, and the deep-space and
@@ -128,7 +132,7 @@ internal sealed class ResearchCatalog {
                 partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null,
                 item.TryGetProperty( "era", out var era ) ? Named<ResearchEra>( era ) : ResearchEra.Count,
                 item.TryGetProperty( "crossing", out var crossing ) && crossing.ValueKind == JsonValueKind.True,
-                Number( item, "computeBonus", 0, 8, 0 ) );
+                Number( item, "computeBonus", 0, 8, 0 ), Surveys( item, topic ) );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );
@@ -163,6 +167,23 @@ internal sealed class ResearchCatalog {
         }
     }
 
+    private static string[] Surveys( JsonElement item, ResearchTopic topic ) {
+
+        if ( !item.TryGetProperty( "surveys", out var list ) ) return [];
+
+        var ids = list.EnumerateArray( ).Select( value => value.GetString( ) ?? "" ).ToArray( );
+
+        if ( ids.Length > 4 || ids.Distinct( ).Count( ) != ids.Length ||
+
+             ids.Any( id => id.Length is 0 or > 24 || !id.All( c => char.IsAsciiLetterLower( c ) || char.IsAsciiDigit( c ) || c == '-' ) ) )
+
+            throw new InvalidDataException( $"Invalid survey requirements for {topic}." );
+
+        return ids;
+
+    }
+
+
     private static string Copy( JsonElement item, string key, int max ) {
         string? value = item.GetProperty( key ).GetString( );
         if ( string.IsNullOrWhiteSpace( value ) || value.Length > max )
@@ -188,6 +209,26 @@ internal sealed class ResearchCatalog {
 // What finishing a project opens up, for the research desk: the projects that list it as a prerequisite, then the hulls,
 // ship modules, hull fittings and structures whose content rows require it.
 internal static class ResearchUnlocks {
+    // A few letters for the research graph's node: what kinds of thing a project gives the player to build or fit, such
+    // as "HULL+SHIP", or null when it only improves numbers and opens later projects.
+    internal static string? Tag( ResearchTopic topic ) {
+        bool hull = false, ship = false, build = false;
+        foreach ( var role in Enum.GetValues<HullRole>( ) ) hull |= GameCatalog.Hull( role ).Requirement == topic;
+        for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
+            foreach ( var module in GameCatalog.Options( slot ) ) ship |= module.Requirement == topic;
+        for ( var slot = (FitSlot)0; slot < FitSlot.Count; ++slot )
+            foreach ( var fitting in Fittings.Options( slot ) ) ship |= fitting.Requirement == topic;
+        foreach ( var facility in Enum.GetValues<PlanetFacility>( ) ) {
+            var plan = GameCatalog.Facility( facility );
+            build |= plan.Requirement == topic || plan.BuildRequirement == topic;
+        }
+        var parts = new List<string>( 2 );
+        if ( hull ) parts.Add( "HULL" );
+        if ( ship && parts.Count < 2 ) parts.Add( "SHIP" );
+        if ( build && parts.Count < 2 ) parts.Add( "BUILD" );
+        return parts.Count == 0 ? null : string.Join( "+", parts );
+    }
+
     internal static List<string> Of( ResearchTopic topic ) {
         var names = new List<string>( );
         Span<ResearchTopic> dependents = stackalloc ResearchTopic[ResearchCatalog.Current.Count];
