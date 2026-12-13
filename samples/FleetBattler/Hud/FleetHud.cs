@@ -18,7 +18,8 @@ internal sealed partial class FleetHud {
     private static readonly HudPanels Closed = new( );
     private readonly SampledTexture2D _atlas, _icons;
 
-    // atlas is the art the panels show; icons the icon sheet from HudSprites.Load.
+    // atlas is the art the panels show; icons the icon sheet from HudSprites.Load. Both, and any artwork a draw passes in
+    // place of the atlas, must come from the same HudTextures so one descriptor heap holds them.
     internal FleetHud( SampledTexture2D atlas, SampledTexture2D icons ) => (_atlas, _icons) = (atlas, icons);
 
     internal void RecordWorldBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,

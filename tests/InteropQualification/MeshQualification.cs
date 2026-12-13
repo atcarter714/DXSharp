@@ -496,8 +496,9 @@ internal static unsafe class MeshQualification {
         Vector3 Render( BodyPose body, Vector3 toward, float eyeDistance, bool designer = false ) {
             using var allocator = device.CreateCommandAllocator( );
             using var commands = device.CreateCommandList( allocator );
-            using var atlas = device.CreateSampledTexture2D( commands, 1, 1, [255, 255, 255, 255], srgb: true );
-            using var icons = HudSprites.Load( device, commands );
+            using var hudTextures = new HudTextures( device );
+            using var atlas = hudTextures.Upload( commands, 1, 1, [255, 255, 255, 255], srgb: true );
+            using var icons = HudSprites.Load( hudTextures, commands );
             using var target = CreateTarget( device, width, height );
             using var heap = device.CreateRenderTargetHeap( 1 );
             var view = device.CreateRenderTargetView( target, heap, 0 );
@@ -558,8 +559,9 @@ internal static unsafe class MeshQualification {
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var moon = device.CreateSampledTexture2D( commands, 2, 1, [180, 170, 155, 255, 135, 140, 160, 255], srgb: true );
         using var hudRoot = HudRenderer.CreateRoot( device );
-        using var atlas = FleetHud.LoadAtlas( device, commands );
-        using var icons = HudSprites.Load( device, commands );
+        using var hudTextures = new HudTextures( device );
+        using var atlas = FleetHud.LoadAtlas( hudTextures, commands );
+        using var icons = HudSprites.Load( hudTextures, commands );
         using var fleetPipeline = FleetDraw.CreatePipeline( device, fleetRoot, compiler, depthEnabled: true );
         using var skyPipeline = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
         using var hudPipeline = HudRenderer.CreatePipeline( device, hudRoot, compiler );

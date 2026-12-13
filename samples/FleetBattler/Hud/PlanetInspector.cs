@@ -8,7 +8,7 @@ internal sealed partial class FleetHud {
     private const float InspectorTop = 147, SiteTop = 92;
     private enum Tile : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Receiver, Flyby, Burn }
 
-    internal static SampledTexture2D LoadAtlas( GraphicsDevice device, GraphicsCommandList commands ) {
+    internal static SampledTexture2D LoadAtlas( HudTextures textures, GraphicsCommandList commands ) {
         var operations = ReadArt( "OperationsAtlas.jpg" );
         var navigation = ReadArt( "NavigationAtlas.jpg" );
         var receiver = ReadArt( "ReceiverBriefing.jpg" );
@@ -24,7 +24,7 @@ internal sealed partial class FleetHud {
             navigation.Data.AsSpan( row * rowBytes * 2, rowBytes * 2 ).CopyTo( pixels.AsSpan( operations.Data.Length + row * stride + rowBytes ) );
             receiver.Data.AsSpan( row * rowBytes, rowBytes ).CopyTo( pixels.AsSpan( operations.Data.Length + row * stride ) );
         }
-        return device.CreateSampledTexture2D( commands, (uint)operations.Width, (uint)(tileHeight * 3), pixels, srgb: true );
+        return textures.Upload( commands, operations.Width, tileHeight * 3, pixels, srgb: true );
 
         static ImageResult ReadArt( string name ) {
             using var stream = File.OpenRead( Path.Combine( AppContext.BaseDirectory, "Art", name ) );

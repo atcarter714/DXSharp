@@ -59,12 +59,12 @@ internal static class HudSprites {
         _ => SiteRole.Logistics
     };
 
-    internal static SampledTexture2D Load( GraphicsDevice device, GraphicsCommandList commands ) {
+    internal static SampledTexture2D Load( HudTextures textures, GraphicsCommandList commands ) {
         using var stream = File.OpenRead( Path.Combine( AppContext.BaseDirectory, "Art", "HudIcons.png" ) );
         var image = ImageResult.FromStream( stream, ColorComponents.RedGreenBlueAlpha );
         if ( image.Width != Width || image.Height != Height )
             throw new InvalidDataException( $"Art/HudIcons.png must be {Width} by {Height}; run Art/HudIcons.py to redraw it." );
-        return device.CreateSampledTexture2D( commands, (uint)image.Width, (uint)image.Height, image.Data, srgb: false );
+        return textures.Upload( commands, image.Width, image.Height, image.Data, srgb: false );
     }
 }
 

@@ -137,9 +137,11 @@ internal static class Program {
         string? moonPath = args.FirstOrDefault( value => value.StartsWith( "--moon-map=", StringComparison.Ordinal ) )?[11..];
         if ( moonPath is null && File.Exists( defaultMoon ) ) moonPath = defaultMoon;
         using var moon = SpaceDraw.LoadMoon( device, commands, moonPath );
-        using var menuArt = FleetHud.LoadMenuArtwork( device, commands );
-        using var atlas = FleetHud.LoadAtlas( device, commands );
-        using var icons = HudSprites.Load( device, commands );
+        // One descriptor heap for everything the HUD samples, since a draw binds the atlas and the icon sheet together.
+        using var hudTextures = new HudTextures( device );
+        using var menuArt = FleetHud.LoadMenuArtwork( hudTextures, commands );
+        using var atlas = FleetHud.LoadAtlas( hudTextures, commands );
+        using var icons = HudSprites.Load( hudTextures, commands );
         using var particles = new SpaceParticles( device, commands, compiler, 2 );
         using var orbitReadback = viewTest && fleet.TrueScale
             ? device.CreateBuffer( ComputeOrbitTracks.QualificationBytes, BufferMemory.Readback ) : null;
