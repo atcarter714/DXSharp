@@ -361,6 +361,8 @@ internal sealed class PlayerState {
         if ( !Fleet.CanOpenYard( body ) ) return;
         Panels.YardInspector = Planet = body;
         Panels.YardPage = 0;
+        // A civilian dock builds no warships, so it opens on the civilian tab.
+        if ( Fleet.YardAt( body ) != 0 && !(Fleet.Established && body == FleetSimulation.Homeworld) ) Panels.YardMilitary = false;
         Panels.BuildCatalog = false;
         Panels.CommandTab = CommandTab.Hidden;
     }

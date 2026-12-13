@@ -336,6 +336,17 @@ internal sealed partial class FleetSimulation {
 
     internal static int NavalWeight( HullRole role ) => GameCatalog.Hull( role ).Naval;
     internal static bool IsWarship( HullRole role ) => NavalWeight( role ) > 0;
+    // Warships take naval capacity (hulls.json naval above zero); everything else is a civilian hull.
+    internal static bool IsMilitary( HullBlueprint blueprint ) => GameCatalog.Hull( BlueprintRole( blueprint ) ).Naval > 0;
+
+    // The hulls one shipyard tab lists, in catalogue order; returns how many it wrote.
+    internal static int YardHulls( bool military, Span<HullBlueprint> hulls ) {
+        int count = 0;
+        for ( var blueprint = (HullBlueprint)0; blueprint < HullBlueprint.Count; ++blueprint )
+            if ( IsMilitary( blueprint ) == military ) hulls[count++] = blueprint;
+        return count;
+    }
+
     internal static HullRole BlueprintRole( HullBlueprint blueprint ) => blueprint switch {
         HullBlueprint.Colony => HullRole.Colony, HullBlueprint.Scout => HullRole.Scout, HullBlueprint.Miner => HullRole.Miner,
         HullBlueprint.Corvette => HullRole.Corvette, HullBlueprint.Frigate => HullRole.Frigate, HullBlueprint.MiningShip => HullRole.Prospector,
