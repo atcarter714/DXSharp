@@ -1778,9 +1778,34 @@ internal static class FleetQualification {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
         Require( fleet.FrontierProgression && fleet.Established, "Lunar Larder runs on the campaign economy from an established Earth" );
-        int solar = fleet.StructureOutput( PlanetFacility.Solar ) + fleet.StructureOutput( PlanetFacility.Soletta );
-        Require( fleet.EnergyIncome == table.HomeworldEnergy + solar * table.SolarYieldPercent / 100 + (fleet.CharterEconomy == EconomicCharter.Power ? 1 : 0),
-            $"a campaign's income is Earth's grid plus economy.json's share of its arrays ({fleet.EnergyIncome})" );
+        int moon = SolarCatalog.Find( "moon" ), mercury = SolarCatalog.Find( "mercury" ), marsBody = SolarCatalog.Find( "mars" ), ceres = SolarCatalog.Find( "ceres" );
+        int lunar = fleet.SiteOutput( moon, PlanetFacility.Solar );
+        Require( lunar > 0 && fleet.SolarIncome == fleet.SolarYield( lunar, moon ) && fleet.SolarYield( lunar, moon ) == lunar * table.SolarYieldPercent / 100,
+            $"the Moon's array, in Earth's sunlight, delivers economy.json's share of its rating ({fleet.SolarIncome} of {lunar})" );
+        Require( fleet.EnergyIncome == table.HomeworldEnergy + fleet.SolarIncome + (fleet.CharterEconomy == EconomicCharter.Power ? 1 : 0),
+            $"a campaign's income is Earth's grid plus what its arrays deliver ({fleet.EnergyIncome})" );
+        // Sunlight falls off with the square of the distance from the Sun: arrays near Mercury earn more, out past Mars far
+        // less, and economy.json caps the gain close in.
+        Require( fleet.ArraySunlight( moon ) == 100 && fleet.ArraySunlight( mercury ) == table.SunlightMaxPercent &&
+            fleet.ArraySunlight( marsBody ) is > 30 and < 60 && fleet.ArraySunlight( ceres ) < fleet.ArraySunlight( marsBody ) &&
+            fleet.SolarYield( 10, mercury ) > fleet.SolarYield( 10, moon ) && fleet.SolarYield( 10, moon ) > fleet.SolarYield( 10, marsBody ),
+            $"arrays earn by their sunlight (Mercury {fleet.ArraySunlight( mercury )}%, Mars {fleet.ArraySunlight( marsBody )}%, Ceres {fleet.ArraySunlight( ceres )}%)" );
+        // Research and work in progress draw power: the running project its share of its energy cost, each build a little.
+        Require( fleet.ResearchDraw == 0, "no research project, no research draw" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        fleet.PlayerFaction.Science = fleet.ResourceCapacity.Science;
+        Require( fleet.StartResearch( ResearchTopic.Industry ) && fleet.ActiveResearch is { } running &&
+            fleet.ResearchDraw == EconomyTable.Percent( FleetSimulation.Tech( running ).Cost.Energy, table.ResearchDrawPercent ) && fleet.ResearchDraw > 0,
+            $"the running research project draws economy.json's share of its energy cost ({fleet.ResearchDraw})" );
+        int idleDraw = fleet.ConstructionDraw, drawUpkeep = fleet.EnergyUpkeep;
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        var site = new[] { PlanetFacility.Observatory, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor }
+            .First( f => fleet.SiteRemaining( home, f ) < 0 && fleet.ConstructionBlock( home, f, null ) is null );
+        Require( fleet.BuildFacility( home, site ) && fleet.SiteRemaining( home, site ) > 0 && fleet.ConstructionDraw == idleDraw + table.SiteDraw &&
+            fleet.EnergyUpkeep == drawUpkeep + table.SiteDraw, $"a structure under construction draws power until it is built ({site}: {idleDraw} to {fleet.ConstructionDraw})" );
+        Require( fleet.CancelSite( home, site ) && fleet.ConstructionDraw == idleDraw, "a cancelled site stops drawing power" );
         Require( table.StructureUpkeep[(int)PlanetFacility.Datacenter] > table.StructureUpkeep[(int)PlanetFacility.Lab] &&
             table.StructureUpkeep[(int)PlanetFacility.Solar] == 0 && table.FleetUpkeep > 0,
             "datacenters draw the most power, arrays draw none and warships draw their weight" );
@@ -1789,14 +1814,15 @@ internal static class FleetQualification {
         Require( fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null ) is { } locked && locked.StartsWith( "REQUIRES", StringComparison.Ordinal ),
             "a datacenter waits for Parallel Computing" );
         fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
-        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep;
+        // The running project may finish while the datacenter goes up, so its draw is set aside.
+        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep - fleet.ResearchDraw;
         string? block = fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null );
         Require( block is null && fleet.BuildFacility( home, PlanetFacility.Datacenter ), $"Earth builds a datacenter ({block})" );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( home, PlanetFacility.Datacenter ) == 0, "the datacenter comes online",
             fleet.ConstructionDuration( PlanetFacility.Datacenter ) + Pacing.Ticks( 30 ) );
         fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
         int compute = FleetSimulation.Facility( PlanetFacility.Datacenter ).Output;
-        Require( fleet.EnergyUpkeep == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
+        Require( fleet.EnergyUpkeep - fleet.ResearchDraw == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
             fleet.ComputeOutput == compute && fleet.DatacenterCompute( home ) == compute && fleet.ManufacturingPercent == table.ManufacturingPercent &&
             fleet.ConstructionDuration( PlanetFacility.Mine ) == Math.Max( 1, rigTime * (100 - table.ManufacturingPercent) / 100 ),
             $"a powered datacenter draws its upkeep, adds its compute and shortens construction ({upkeep} to {fleet.EnergyUpkeep}, rig {rigTime} to {fleet.ConstructionDuration( PlanetFacility.Mine )} ticks)" );
@@ -1814,10 +1840,12 @@ internal static class FleetQualification {
         int stacked = grid.ManufacturingPercent;
         Require( grid.DatacentersOnline == 2 && stacked == Math.Min( table.ManufacturingMax, 2 * table.ManufacturingPercent ) &&
             grid.EnergyUpkeep > grid.EnergyIncome, $"two datacenters stack their build cut and outdraw the grid ({grid.EnergyIncome} in, {grid.EnergyUpkeep} out)" );
-        int powered = grid.ConstructionDuration( PlanetFacility.Mine );
+        int powered = grid.ConstructionDuration( PlanetFacility.Mine ), research = grid.ResearchRate;
         grid.PlayerFaction.Energy = 0;
         Require( grid.PowerShortage && grid.ComputeOutput == 0 && grid.ManufacturingPercent == 0 &&
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
+        Require( research > 1 && grid.ResearchRate <= Math.Max( 1, research / 2 ),
+            $"a browned-out grid runs research at half speed or less ({research} to {grid.ResearchRate})" );
         Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
             $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
     }

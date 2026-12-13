@@ -48,10 +48,14 @@ internal sealed partial class FleetHud {
                 if ( fleet.PiracyCycles > 0 )
                     _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
                 else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
-                // Datacenters are the biggest draw; say what they buy, or that the grid cannot run them.
+                // Datacenters are the biggest draw; say what they buy, or that the grid cannot run them. Research and work in
+                // progress draw too, so say how much of the upkeep they are.
                 if ( fleet.PowerShortage )
-                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / BROWNOUT, DATACENTERS IDLE",
+                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / BROWNOUT, DATACENTERS IDLE, RESEARCH HALF SPEED",
                         x + 11, y + 119, OfficeWidth - 20, 1, SpaceDraw.Amber );
+                else if ( fleet.ResearchDraw + fleet.ConstructionDraw > 0 && fleet.DatacentersOnline == 0 )
+                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / {fleet.ProductionRate( fleet.ResearchDraw ):0.##} RESEARCH, " +
+                        $"{fleet.ProductionRate( fleet.ConstructionDraw ):0.##} BUILDS", x + 11, y + 119, OfficeWidth - 20, 1, EnergyTint );
                 else if ( fleet.DatacentersOnline > 0 )
                     _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / +{fleet.ComputeOutput} COMPUTE -{fleet.ManufacturingPercent}% BUILD",
                         x + 11, y + 119, OfficeWidth - 20, 1, EnergyTint );
