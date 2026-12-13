@@ -396,6 +396,15 @@ internal sealed class PlayerState {
         if ( sent > 0 ) _cues.Cue( SoundCue.Order );
     }
 
+    internal void ToggleAutomation( ) {
+        var state = Fleet.SelectionAutomation( Selection.Ships );
+        if ( state == AutomationState.None ) { Notify( "SELECT A PROSPECTOR, FREIGHTER OR TANKER" ); return; }
+        bool on = state != AutomationState.On;
+        int changed = Fleet.SetAutomation( Selection.Ships, on );
+        Notify( on ? $"AUTO WORK ON / {changed} SQUAD(S)" : $"AUTO WORK OFF / {changed} SQUAD(S) AWAIT ORDERS" );
+        _cues.Cue( SoundCue.Order );
+    }
+
     internal void Settle( int body ) {
         var unit = Fleet.FindColonyShip( body, Selection.Ships );
         if ( Fleet.ColonyBlock( body, unit ) is { } reason ) { Notify( reason ); return; }

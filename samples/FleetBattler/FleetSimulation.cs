@@ -76,6 +76,8 @@ internal sealed partial class FleetSimulation {
         // How fast a campaign formation is swinging round, in radians a second.
         internal float Spin;
         internal Order Order;
+        // AUTO work for prospectors, freighters and tankers (see Automation.cs).
+        internal bool Automated;
     }
 
     internal struct Order {
@@ -434,6 +436,8 @@ internal sealed partial class FleetSimulation {
         if ( (uint)selected.Squad >= (uint)SquadCount ||
              selected.IsShip && ((uint)selected.Ship >= (uint)Count || _ships.SquadOf[selected.Ship] != selected.Squad) )
             throw new ArgumentOutOfRangeException( nameof(selected) );
+        // A player's order takes the squad off AUTO; automation's own orders and the step's don't.
+        if ( !_stepping && !_dutyOrder ) _squads[selected.Squad].Automated = false;
         if ( TrueScale && IsPlayerSquad( selected.Squad ) ) order.Objective = NavigationObjective;
         if ( selected.IsShip ) {
             _ships.Orders[selected.Ship] = order;
@@ -463,6 +467,7 @@ internal sealed partial class FleetSimulation {
     // One fixed tick. The phases always run in this order, and the replay hash depends on it: later phases see what
     // earlier ones wrote this tick. New work joins a named phase rather than reordering them.
     internal void Step( ) {
+        _stepping = true;
         // Faction AI: the skirmish rival picks targets before anything moves.
         if ( !Frontier ) UpdateRival( );
         // Ephemeris: body poses for the new tick.
@@ -483,10 +488,12 @@ internal sealed partial class FleetSimulation {
         AdvanceIndustry( );
         AdvanceShipService( );
         AdvanceFuelRendezvous( );
+        AdvanceAutomation( );
         ++Tick;
         // Campaign events, dispatches and the Proxima receiver, which read the finished tick.
         AdvanceFrontier( );
         if ( _expeditionArrived ) AdvanceReceiver( );
+        _stepping = false;
     }
 
     private void AdvanceEphemeris( ) {

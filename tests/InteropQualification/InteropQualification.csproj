@@ -45,6 +45,7 @@
     <Compile Include="../../samples/FleetBattler/FoodCatalog.cs" Link="Fleet/FoodCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/OrganizationCatalog.cs" Link="Fleet/OrganizationCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/Economy.cs" Link="Fleet/Economy.cs" />
+    <Compile Include="../../samples/FleetBattler/Automation.cs" Link="Fleet/Automation.cs" />
     <Compile Include="../../samples/FleetBattler/EconomyCatalog.cs" Link="Fleet/EconomyCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/ShipModules.cs" Link="Fleet/ShipModules.cs" />
     <Compile Include="../../samples/FleetBattler/ShipService.cs" Link="Fleet/ShipService.cs" />

@@ -130,6 +130,9 @@ internal sealed partial class FleetSimulation {
     // free tanker. Returns how many deliveries started.
     internal int Rescue( ReadOnlySpan<bool> selected ) {
         if ( !TrueScale ) return 0;
+        // A rescue keeps automated tankers on AUTO: it is the work they would pick themselves.
+        bool duty = _dutyOrder;
+        _dutyOrder = true;
         int sent = 0;
         for ( int ship = 0; ship < Math.Min( Count, selected.Length ); ++ship ) {
             if ( !selected[ship] ) continue;
@@ -138,6 +141,7 @@ internal sealed partial class FleetSimulation {
             } else if ( NeedsPropellant( ship ) && !RescueUnderWay( ship ) && NearestTanker( ship ) is >= 0 and var donor &&
                         OrderFuelRendezvous( donor, ship ) ) ++sent;
         }
+        _dutyOrder = duty;
         return sent;
     }
 
