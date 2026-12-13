@@ -184,6 +184,31 @@ internal sealed partial class FleetSimulation {
         return Shortfall( ResearchStartCost( Tech( topic ) ) );
     }
 
+    // The research still between the player and a project: its unfinished prerequisites, however deep, prerequisites
+    // first, then the project itself. Empty when the project is done.
+    internal int ResearchPath( ResearchTopic target, Span<ResearchTopic> path ) {
+        int count = 0;
+        Span<bool> seen = stackalloc bool[ResearchCatalog.Current.Count];
+        Visit( target, path, seen );
+        return count;
+
+        void Visit( ResearchTopic topic, Span<ResearchTopic> path, Span<bool> seen ) {
+            if ( Researched( topic ) || seen[(int)topic] ) return;
+            seen[(int)topic] = true;
+            foreach ( var required in Tech( topic ).Requires ) Visit( required, path, seen );
+            if ( count < path.Length ) path[count++] = topic;
+        }
+    }
+
+    // The first project on the path to a target that the player could start now, prerequisites already done, or null
+    // when the path is finished or blocked by a rival specialization.
+    internal ResearchTopic? NextResearchStep( ResearchTopic target ) {
+        Span<ResearchTopic> path = stackalloc ResearchTopic[ResearchCatalog.Current.Count];
+        foreach ( var step in path[..ResearchPath( target, path )] )
+            if ( ResearchLock( step ) is null ) return step;
+        return null;
+    }
+
     internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
 
     private string? ResearchLock( ResearchTopic topic ) {

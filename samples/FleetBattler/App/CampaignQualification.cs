@@ -49,9 +49,12 @@ internal static void Run( ) {
     var staging = ScenarioCatalog.Load( "frontier" ) with { StartingSites = [PlanetFacility.Yard], Stores = new( 200, 200 ) };
     stagingFleet.StartScenario( staging );
     stagingFleet.PlayerFaction.Unlock( ResearchTopic.Fusion );
+    if ( stagingFleet.MissingCrossing is not { } gap || stagingFleet.LaunchBlock( [] ) != $"RESEARCH {ResearchCatalog.Current[gap].Name}" )
+        throw new InvalidOperationException( "Fusion alone must not launch the first crossing: its crossing research comes first." );
+    foreach ( var topic in ResearchCatalog.Current.Crossing ) stagingFleet.PlayerFaction.Unlock( topic );
     var crew = new CommandSelection( stagingFleet.Capacity );
     if ( stagingFleet.SelectExpedition( crew ) != 2 || stagingFleet.Depart( crew.Ships, stagingFleet.Tick ) is not { Hulls.Length: 2 } )
-        throw new InvalidOperationException( "A commissioned yard, fusion, and ready expedition pair must unlock the first crossing." );
+        throw new InvalidOperationException( "A commissioned yard, fusion, the crossing research and a ready expedition pair must unlock the first crossing." );
     int favorable = 0;
     for ( int system = CelestialSystem.AuthoredCount; system < CelestialSystem.SystemCount; ++system )
         if ( Exoplanets.Get( system ).Habitability >= 70 ) ++favorable;

@@ -73,6 +73,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyTankerRescue );
         AtDayWarp( VerifyCivilianAutomation );
         AtDayWarp( VerifyHullFittings );
+        AtDayWarp( VerifyResearchTree );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -2146,8 +2147,8 @@ internal static class FleetQualification {
         Require( fleet.Blueprint( HullBlueprint.Tanker ).Fit == new HullFit( Hold: 2 ) && designer.Message == "DESIGN SAVED / NEW BUILDS AND REFITS" &&
             stock.FullDeltaV < 5 && lean.FullDeltaV > 6, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
 
-        // Extended tanks wait for Fleet Logistics.
-        var logistics = ResearchCatalog.Current.Resolve( "FleetLogistics" );
+        // Extended tanks wait for Lunar Propellant Plants.
+        var logistics = ResearchCatalog.Current.Resolve( "sol.isru-propellant" );
         designer.Click( fleet, new( DesignerControl.Slot, tanks ) );
         designer.Click( fleet, new( DesignerControl.Module, 1 ) );
         Require( designer.Option < 0 && designer.Message == $"REQUIRES {FleetSimulation.Tech( logistics ).Name}" &&
@@ -2212,6 +2213,98 @@ internal static class FleetQualification {
         Require( fleet.WorkPercent( scout ) == 150, "the scout launches with its search array" );
         Console.WriteLine( $"PASS: hull fittings (Frontier, seed 37: lean hold and extended tanks take a laden tanker from {stock.FullDeltaV:F2} to " +
             $"{built.FullDeltaV:F2} km/s; refit restores the {stock.CargoCapacity:F0} t hold; scout search array at 150%)." );
+    }
+
+    // The research tree runs from Earth orbit to the first crossing. Every era has projects, none comes before its
+    // prerequisites, the first crossing needs the projects research.json marks "crossing", and the research desk's path
+    // and next step walk a locked project back to something the stores can start.
+    private static void VerifyResearchTree( ) {
+        var catalog = ResearchCatalog.Current;
+        int total = 0;
+        for ( var era = (ResearchEra)0; era < ResearchEra.Count; ++era ) {
+            var topics = catalog.Era( era );
+            Require( topics.Length >= 6, $"the {era} era lists projects" );
+            foreach ( var topic in topics )
+                foreach ( var required in catalog[topic].Requires )
+                    Require( catalog[required].Era <= era, $"{catalog[topic].Name} does not come before its prerequisite {catalog[required].Name}" );
+            total += topics.Length;
+        }
+        var hibernation = catalog.Resolve( "deep.hibernation" );
+        var shield = catalog.Resolve( "deep.radiation-shield" );
+        Require( total == catalog.Count && catalog.Count >= 75 && catalog.Crossing.Length == 4 && catalog.Crossing[0] == hibernation &&
+            catalog.Crossing[1] == shield && catalog.Crossing.ToArray( ).All( topic => catalog[topic].Era == ResearchEra.Interstellar ),
+            "every project sits in one era and four interstellar projects gate the first crossing" );
+
+        // A mod's row without an era takes its latest prerequisite's; one placed before a prerequisite is rejected.
+        string json = File.ReadAllText( Path.Combine( AppContext.BaseDirectory, "Content", "research.json" ) );
+        string Edited( string id, string? era ) {
+            var root = System.Text.Json.Nodes.JsonNode.Parse( json )!;
+            foreach ( var row in root["projects"]!.AsArray( ) ) {
+                if ( (string?)row!["id"] != id ) continue;
+                var fields = row.AsObject( );
+                fields.Remove( "era" );
+                if ( era is not null ) fields["era"] = era;
+            }
+            return root.ToJsonString( );
+        }
+        using ( var derived = JsonDocument.Parse( Edited( "deep.ship-minds", null ) ) )
+            Require( ResearchCatalog.Parse( derived.RootElement )[catalog.Resolve( "deep.ship-minds" )].Era == ResearchEra.Interstellar,
+                "a project without an era takes its latest prerequisite's" );
+        bool rejected = false;
+        try { using var early = JsonDocument.Parse( Edited( "deep.fusion-torch", "Orbit" ) ); ResearchCatalog.Parse( early.RootElement ); }
+        catch ( InvalidDataException ) { rejected = true; }
+        Require( rejected, "a project placed in an era before its prerequisites is rejected" );
+
+        // What a project unlocks names later projects and the fittings that require it.
+        Require( ResearchUnlocks.Of( catalog.Resolve( "sol.isru-propellant" ) ).Contains( "EXTENDED TANKS" ) &&
+            ResearchUnlocks.Of( catalog.Resolve( "sol.nuclear-electric" ) ).Contains( "ION CLUSTER" ) &&
+            ResearchUnlocks.Of( ResearchTopic.Fusion ).Contains( catalog[catalog.Resolve( "deep.fusion-torch" )].Name ),
+            "the research desk lists the projects and fittings a project unlocks" );
+
+        // The path to Crew Hibernation lists every unfinished prerequisite first; taking the next step each time
+        // finishes it in exactly that many projects.
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        Span<ResearchTopic> path = stackalloc ResearchTopic[catalog.Count];
+        int steps = fleet.ResearchPath( hibernation, path );
+        bool ordered = true;
+        for ( int i = 0; i < steps; ++i )
+            foreach ( var required in catalog[path[i]].Requires )
+                ordered &= fleet.Researched( required ) || path[..i].ToArray( ).Contains( required );
+        Require( steps >= 3 && path[steps - 1] == hibernation && ordered && fleet.NextResearchStep( hibernation ) is { } first &&
+            fleet.ResearchUnlocked( first ) && path[..steps].ToArray( ).Contains( first ),
+            "the path to a locked project lists its unfinished prerequisites first and offers one to start now" );
+        int taken = 0;
+        while ( fleet.NextResearchStep( hibernation ) is { } next && taken < catalog.Count ) {
+            fleet.PlayerFaction.Unlock( next );
+            ++taken;
+        }
+        Require( taken == steps && fleet.Researched( hibernation ) && fleet.ResearchPath( hibernation, path ) == 0,
+            $"taking the next step {taken} times finishes a {steps}-project path" );
+
+        // The campaign's first crossing waits for every crossing project, then for the usual yard and crew.
+        Span<bool> nobody = stackalloc bool[fleet.Count];
+        fleet.PlayerFaction.Unlock( ResearchTopic.Fusion );
+        Require( fleet.FrontierProgression && fleet.CrossingResearched == 1 && fleet.MissingCrossing == shield &&
+            fleet.LaunchBlock( nobody ) == $"RESEARCH {catalog[shield].Name}",
+            "the first crossing names the next crossing project it needs" );
+        foreach ( var topic in catalog.Crossing ) fleet.PlayerFaction.Unlock( topic );
+        Require( fleet.MissingCrossing is null && fleet.LaunchBlock( nobody ) is { } block && !block.StartsWith( "RESEARCH", StringComparison.Ordinal ),
+            "with the crossing research done, the launch waits only for the yard and crew" );
+
+        // Deep-space propulsion shortens the crossing, and the ion cluster trades thrust for delta-v.
+        int crossing = fleet.CrossingTicks;
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "deep.fusion-torch" ) );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "deep.laser-sail" ) );
+        int faster = fleet.CrossingTicks;
+        var magnetoplasma = fleet.DesignDrive( HullRole.Tanker, new HullFit( Engine: 3 ) );
+        var ion = fleet.DesignDrive( HullRole.Tanker, new HullFit( Engine: 4 ) );
+        Require( faster < crossing && ion.FullDeltaV > magnetoplasma.FullDeltaV && ion.ThrustKn < magnetoplasma.ThrustKn,
+            "a fusion torch and laser sail shorten the crossing, and the ion cluster outlasts magnetoplasma tuning" );
+        Console.WriteLine( $"PASS: research tree ({catalog.Count} projects in {(int)ResearchEra.Count} eras; Frontier, seed 37: Crew Hibernation " +
+            $"in {steps} projects by next step; crossing gated on {catalog.Crossing.Length} projects; torch and sail cut the crossing " +
+            $"from {crossing / Pacing.TicksPerDay} to {faster / Pacing.TicksPerDay} days; laden tanker {magnetoplasma.FullDeltaV:F1} km/s " +
+            $"with magnetoplasma tuning, {ion.FullDeltaV:F1} km/s with the ion cluster)." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

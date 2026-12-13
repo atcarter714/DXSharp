@@ -24,6 +24,8 @@ internal sealed partial class FleetSimulation {
         : RaidWarningTicks > 0 ? "PREPARE ESCORTS FOR THE INBOUND RAID"
         : AmberCount > 0 ? "PROTECT EXTRACTION AND INTERCEPT HOSTILES"
         : ColoniesFounded == 0 && _secured ? "SUPPLY AND SETTLE A WORLD"
+        : FusionUpgrade && FrontierProgression && MissingCrossing is not null
+            ? $"CROSSING RESEARCH {CrossingResearched} OF {ResearchCatalog.Current.Crossing.Length}"
         : FusionUpgrade ? "SELECT EARTH ORBIT FLEET / OPEN GALAXY MAP"
         : _secured ? "RESEARCH INTERSTELLAR PROPULSION"
         : !HasOperatingMine( ) ? "SURVEY A BODY / BUILD AN EXTRACTION SITE" : "BUILD A YARD AND EQUIP AN ESCORT";

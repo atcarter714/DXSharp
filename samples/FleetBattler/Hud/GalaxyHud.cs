@@ -255,7 +255,7 @@ internal sealed partial class FleetHud {
             GalaxyAction.FindScout => rallyCrew ? (HudIcon.Crew, "RALLY CREW", "CREW" ) : (HudIcon.Crew, "FIND SCOUT", "SCOUT"),
             GalaxyAction.Move => rallyCrew ? (HudIcon.Launch, "LAUNCH EXPEDITION", "LAUNCH") : (HudIcon.Launch, "MOVE FLEET", "MOVE"),
             GalaxyAction.Survey => (HudIcon.Science, "SURVEY", "SURVEY"),
-            GalaxyAction.FusionResearch => (HudIcon.Science, "FUSION RESEARCH", "RESEARCH"),
+            GalaxyAction.FusionResearch => (HudIcon.Science, "CROSSING RESEARCH", "RESEARCH"),
             GalaxyAction.View => (HudIcon.Chart, "VIEW SYSTEM", "VIEW"),
             _ => (HudIcon.Ship, "", "")
         };

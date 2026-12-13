@@ -58,6 +58,7 @@ internal sealed partial class FleetSimulation {
     internal string? LaunchBlock( ReadOnlySpan<bool> selected ) {
         if ( _expeditionDeparted ) return "EXPEDITION ALREADY DISPATCHED";
         if ( !IsSol || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
+        if ( FrontierProgression && MissingCrossing is { } gap ) return $"RESEARCH {Tech( gap ).Name}";
         if ( !FrontierProgression && ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
         if ( YardAt( Homeworld ) != 0 ) return "FINISH EARTH'S ORBITAL SHIPYARD";
         if ( SiteIntegrity( Homeworld, PlanetFacility.Yard ) < 50 ) return "RESTORE EARTH'S ORBITAL SHIPYARD";
@@ -75,6 +76,23 @@ internal sealed partial class FleetSimulation {
         if ( count >= CyanCount ) return "LEAVE ONE SHIP IN SOL";
         if ( count > 8 ) return "MAXIMUM EIGHT EXPEDITION HULLS";
         return CanAfford( ExpeditionCost ) ? null : $"NEEDS {ExpeditionCost.Ore} ORE AND {ExpeditionCost.Energy} ENERGY";
+    }
+
+    // A campaign's first crossing also needs every project research.json marks "crossing": crews that survive the
+    // cruise, a shield against radiation and dust, and a way to navigate between the stars. Sandbox scenarios skip it.
+    internal int CrossingResearched {
+        get {
+            int done = 0;
+            foreach ( var topic in ResearchCatalog.Current.Crossing ) if ( Researched( topic ) ) ++done;
+            return done;
+        }
+    }
+
+    internal ResearchTopic? MissingCrossing {
+        get {
+            foreach ( var topic in ResearchCatalog.Current.Crossing ) if ( !Researched( topic ) ) return topic;
+            return null;
+        }
     }
 
     // The first crossing to Proxima: a fixed sandbox flight, or the campaign's paced trip shortened by propulsion research.

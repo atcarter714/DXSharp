@@ -9,6 +9,10 @@
     { "id": "transit.AttitudeJets", "factor": 0.9, "note": "Tighter burns waste less of the transfer." },
     { "id": "transit.ConvoyWindows", "factor": 0.9, "note": "Planned departure windows shorten the trip." },
     { "id": "transit.frontier.radiator-logistics", "factor": 0.9, "note": "Radiator logistics keeps the drive at full power for longer." },
+    { "id": "transit.deep.fusion-torch", "factor": 0.8, "note": "A sustained fusion torch cruises far faster than pulsed fusion." },
+    { "id": "transit.deep.laser-sail", "factor": 0.85, "note": "Sail boosters pushed by beamed power start the crossing at speed." },
+    { "id": "transit.deep.ship-minds", "factor": 0.92, "note": "Ship minds trim every burn of the crossing." },
+    { "id": "transit.deep.antimatter-catalysis", "factor": 0.75, "note": "Antimatter-catalysed drives are the fastest the yards can build." },
     { "id": "in-system-transfer", "factor": 3, "note": "Multiplier on the cruise part of an in-system transfer, so planet-to-planet trips take weeks to months." },
 
     { "id": "survey", "days": 45, "note": "The scale survey progress is counted in. How long a survey takes is the orbits it needs, set per class of body in surveys.json; scouts with better sensors need fewer." },
