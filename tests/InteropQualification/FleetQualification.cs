@@ -70,6 +70,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
+        AtDayWarp( VerifyTankerRescue );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -1997,6 +1998,52 @@ internal static class FleetQualification {
             "science goes into research instead of piling up at the cap" );
         Console.WriteLine( $"PASS: campaign economy (Quiet Sun, seed 41: prices {table.PricePercent}%, research science {table.ResearchPricePercent}%; one lab researches at {baseRate} " +
             $"and finishes Orbital Fabrication in {slow} weeks, upgraded at {upgraded.ResearchRate} in {fast}; science peaked at {plainPeak}/{plain.ResourceCapacity.Science} and {upgradedPeak}/{upgraded.ResourceCapacity.Science})." );
+    }
+
+    // The TANKER RESCUE order: a ship short of propellant away from any port calls the nearest loaded tanker, which
+    // flies out to it and fills its tanks from the hold.
+    private static void VerifyTankerRescue( ) {
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int mars = SolarCatalog.Find( "mars" );
+        int scout = -1;
+        for ( int ship = 0; ship < fleet.Count && scout < 0; ++ship )
+            if ( fleet.Alive( ship ) && fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Scout ) scout = ship;
+        FleetSelection scoutSquad = new( fleet.SquadronOf( scout ) );
+        Require( fleet.TrueScale && fleet.QueueShip( home, HullBlueprint.Tanker ) && fleet.Orbit( scoutSquad, mars ),
+            "the home yard takes a tanker order and the scout leaves for Mars" );
+        AdvanceUntil( fleet, ( ) => fleet.LastLaunch.Hull == HullBlueprint.Tanker && fleet.RoutePhase( scoutSquad ) == NavigationPhase.Parked,
+            "the tanker launches and the scout parks at Mars", Pacing.Ticks( 1000 ) );
+        int tanker = fleet.LastLaunch.Ship;
+        var flight = fleet.SolFlight!;
+        Require( !fleet.RefuelsAt( mars ) && fleet.AvailableTanker( tanker ) && flight.CargoTons[tanker] > 0 && !fleet.NeedsPropellant( scout ),
+            "a loaded tanker at Earth and a scout at portless Mars start the check" );
+        Span<bool> selected = stackalloc bool[fleet.Count];
+        selected[scout] = true;
+        Require( fleet.RescueBlock( selected ) == "SELECT A STRANDED SHIP OR A TANKER" && fleet.AwaitingRescue == 0, "a fuelled ship offers no rescue" );
+        var scoutDrive = FleetBattler.Orbits.Drive.Hulls["Scout"];
+        flight.Tons[scout] = flight.InertTons( scout ) + scoutDrive.PropellantTons * .05;
+        Require( fleet.NeedsPropellant( scout ) && fleet.NearestTanker( scout ) == tanker && fleet.RescueBlock( selected ) is null,
+            "a scout down to 5% propellant can call the nearest tanker" );
+        float hudScale = HudCanvas.ScaleFor( 1280, 800 );
+        Require( Enumerable.Range( 0, 800 ).Any( py => FleetHud.Hit( new( 90 * hudScale, py ), 1280, 800, fleet, -1, hasSelection: true ).Action == HudAction.Rescue ),
+            "the orders panel shows a TANKER RESCUE button for a selection" );
+        Require( fleet.Rescue( selected ) == 1 && fleet.FuelRecipient( new( fleet.SquadronOf( tanker ), tanker ) ) == scout &&
+            fleet.RescueUnderWay( scout ) && fleet.RescueBlock( selected ) == "TANKER ALREADY ON THE WAY" && !fleet.AvailableTanker( tanker ),
+            "TANKER RESCUE sends that tanker to the scout once" );
+        double shortfall = scoutDrive.FullTons - flight.Tons[scout];
+        Require( Math.Abs( flight.CargoTons[tanker] - shortfall * FleetSimulation.DeliveryMargin ) < 1e-6 &&
+            flight.DeltaVLeft( tanker ) > FleetBattler.Orbits.Drive.Hulls["Tanker"].FullDeltaV + 4,
+            "the tanker loads the scout's shortfall plus a margin, which leaves it light enough for Mars" );
+        int deliveries = fleet.CompletedFuelDeliveries, sent = fleet.Tick;
+        double cargo = flight.CargoTons[tanker];
+        AdvanceUntil( fleet, ( ) => fleet.CompletedFuelDeliveries > deliveries, "the tanker reaches Mars and transfers propellant", Pacing.Ticks( 1000 ) );
+        double delivered = cargo - flight.CargoTons[tanker];
+        Require( !fleet.NeedsPropellant( scout ) && delivered > 0 && !fleet.RescueUnderWay( scout ),
+            "the scout is refuelled from the tanker's hold and the delivery ends" );
+        Console.WriteLine( $"PASS: tanker rescue (Frontier, seed 37: a tanker from Earth reached a scout at 5% propellant at Mars in " +
+            $"{(fleet.Tick - sent) / (double)Pacing.Ticks( 1 ):F0} days and delivered {delivered:F0} t)." );
     }
 
     // A scenario colony with no food figure lands with its colony ship's founding provisions.

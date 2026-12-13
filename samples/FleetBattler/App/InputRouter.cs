@@ -295,6 +295,7 @@ internal sealed class InputRouter {
                     case HudAction.Stance: _player.CycleStance( ); break;
                     case HudAction.ShipService: _player.Service( (ServiceOrder)hit.Index ); break;
                     case HudAction.YardPage: _player.Panels.YardPage = hit.Index; break;
+                    case HudAction.Rescue: _player.Rescue( ); break;
                     case HudAction.YardTab:
                         _player.Panels.YardMilitary = hit.Index == 1;
                         _player.Panels.YardPage = 0;

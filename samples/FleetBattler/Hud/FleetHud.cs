@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -756,7 +756,7 @@ internal sealed partial class FleetHud {
                 ? Overlaps( label, InspectorX, 147, InspectorWidth, planet == 0 ? 60 : InspectorHeight )
                 : Overlaps( label, Right, 147, 171, planet > 0 ? 184 : planet == 0 ? 43 : 91 )) ||
             YardVisible && (!fleet.Frontier || planet < 0) && Overlaps( label, Right, Bottom - 71, 171, 63 ) ||
-            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.TrueScale ? 97 : 72 ) ||
+            fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.TrueScale ? 122 : 72 ) ||
             fleet.Frontier && selected && details && planet < 0 && PlanetVisible && OverlapsDetails( label ) ||
             fleet.TrueScale && selected && planet < 0 && SensorArea( this, details ) is { W: >= 142 } scope && Overlaps( label, scope.X, scope.Y, scope.Z, scope.W ) ||
             fleet.TrueScale && selected && planet < 0 && ObservationArea( this, details ) is { W: > 0 } camera && Overlaps( label, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ||
