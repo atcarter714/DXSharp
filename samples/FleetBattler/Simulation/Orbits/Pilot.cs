@@ -479,6 +479,7 @@ internal static class Pilot {
                 c.Leg = leg with { State = LegState.Cruise };
                 c.Phase = PilotPhase.Cruising;
                 Correct( c, radius );
+                Approach( c, aim );
                 return;
             }
         }
@@ -495,6 +496,49 @@ internal static class Pilot {
             return;
         }
         Depart( c, aim, radius );
+    }
+
+    // A small body's sphere is too small to stop in. A ship reaching an asteroid as fast as the transfer leaves it (Pallas,
+    // tilted and eccentric, comes up at eleven kilometres a second) crosses the whole sphere in an hour, and the capture
+    // planned about the periapsis lights too late to do anything but put the ship into the ground. A body this small
+    // barely bends a path or pays back a burn deep in its well, so braking before the sphere costs nothing: the ship sheds
+    // the extra speed in open space, along the line it is already on, and drifts in slow enough to capture inside. Planets
+    // and large moons keep their deep periapsis captures, where the same burn is worth more.
+    private const double SmallWell = 1, SphereShare = .15, ApproachMargin = 1.2;
+
+    private static void Approach( in Context c, int aim ) {
+        var system = c.System;
+        if ( aim < 0 || c.Flight.Planned[c.Ship] ) return;
+        double sphere = system.SphereOfInfluence[aim];
+        if ( !(sphere > 0) || Math.Sqrt( 2 * system.Mu[aim] / system.Radius[aim] ) >= SmallWell ) return;
+        var (where, moving) = c.AimAt( aim, c.Now );
+        Vector3d offset = c.Position - where, relative = c.Velocity - moving;
+        if ( Vector3d.Dot( offset, relative ) >= 0 ) return;
+        double speed = relative.Length, entry = EntrySpeed( c, sphere );
+        if ( speed <= entry * 1.05 ) return;
+        double seconds = c.Flight.BurnSeconds( c.Ship, speed - entry );
+        double start = ApproachMargin * sphere + (speed + entry) / 2 * seconds;
+        double wait = (offset.Length - start) / speed;
+        if ( wait > MatchLead ) return;
+        double node = c.Now + Math.Max( wait, 30 ) + seconds / 2, mu = c.Mu;
+        var (_, shipVelocity) = Kepler.Propagate( c.Position, c.Velocity, mu, node - c.Now );
+        var closing = shipVelocity - c.AimAt( aim, node ).Velocity;
+        var dv = -closing.Normalized * Math.Min( closing.Length - entry, c.Flight.DeltaVLeft( c.Ship ) );
+        if ( dv.Length < MinBurn ) return;
+        Schedule( c, new( node, dv ) );
+        c.Leg = c.Leg with { Corrections = Fractions.Length, Arrival = node + seconds / 2 + ApproachMargin * sphere / entry };
+    }
+
+    // The fastest a ship may cross into a small body's sphere and still stop well inside it: its burn to shed that speed
+    // covers no more than a share of the sphere's radius.
+    private static double EntrySpeed( in Context c, double sphere ) {
+        double low = 0, high = 50;
+        for ( int i = 0; i < 40; ++i ) {
+            double mid = (low + high) / 2;
+            if ( c.Flight.BurnSeconds( c.Ship, mid ) * mid / 2 <= SphereShare * sphere ) low = mid;
+            else high = mid;
+        }
+        return Math.Max( low, MinBurn );
     }
 
     // A fresh intercept from the ship's own orbit toward aim.
@@ -1085,10 +1129,17 @@ internal static class Pilot {
         if ( deltaV > available ) return 1e12 + deltaV;
         double time = elapsed / Math.Max( 1, nominal );
         double fuel = deltaV / Math.Max( .001, available );
-        return objective == TransitObjective.Time ? time + fuel * .01 : time * .35 + fuel * .65;
+        double score = objective == TransitObjective.Time ? time + fuel * .01 : time * .35 + fuel * .65;
+        // A course that spends the tanks to the last drop arrives dry: the finite burns and course corrections always
+        // cost a little more than the plan, and a ship short of its capture burn flies straight past the body. Courses
+        // that keep a reserve come first; a tight one is flown only when nothing else reaches.
+        return deltaV > available - Reserve( available ) ? 1e6 + score : score;
     }
 
     // ----- Helpers -----
+
+    // The propellant a planned course leaves for corrections and the losses of finite burns.
+    internal static double Reserve( double available ) => Math.Min( available * .08, .6 );
 
     private static bool BeginIntercept( in Context c, int aim ) {
         if ( c.Goal.Ship < 0 && !(c.Goal.HasBerth && aim == PilotLeg.Target) ) return true;

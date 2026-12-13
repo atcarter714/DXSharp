@@ -353,9 +353,12 @@ internal sealed partial class FleetSimulation {
     // every other faction, wherever it stops, since their logistics are off the chart.
     private void Refuel( int ship ) {
         var pilots = _pilots!;
-        if ( pilots.Phase[ship] is not (PilotPhase.Arrived or PilotPhase.Trimming or PilotPhase.Stranded) ) return;
+        // A ship parked for its launch window fills up too, before it leaves: the course it waits for was planned on the
+        // tanks it had, and the wait is the last chance to top them up.
+        if ( pilots.Phase[ship] is not (PilotPhase.Arrived or PilotPhase.Trimming or PilotPhase.Stranded or PilotPhase.Waiting) ) return;
         var flight = _flight!;
         if ( flight.Mode[ship] != FlightMode.Coast ) return;
+        if ( pilots.Phase[ship] == PilotPhase.Waiting && flight.Planned[ship] ) return;
         int body = flight.Body[ship];
         bool supplied = SideOf( ship ) != 0 || RefuelsAt( body );
         if ( !supplied ) return;
@@ -365,10 +368,13 @@ internal sealed partial class FleetSimulation {
         }
         var drive = ShipDrive( ship );
         bool refit = flight.ExhaustKmS[ship] < drive.ExhaustKmS;
-        if ( !refit && flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] && flight.CargoTons[ship] >= flight.CargoCapacity[ship] ) return;
+        // The hold of a ship about to leave stays as it was loaded: a tanker sent on a rescue carries the shortfall it
+        // was given, light enough for the trip.
+        bool waiting = pilots.Phase[ship] == PilotPhase.Waiting;
+        if ( !refit && flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] && (waiting || flight.CargoTons[ship] >= flight.CargoCapacity[ship]) ) return;
         // A port also refits a ship with the newest drive its faction has researched.
         flight.ExhaustKmS[ship] = drive.ExhaustKmS;
-        flight.CargoTons[ship] = flight.CargoCapacity[ship];
+        if ( !waiting ) flight.CargoTons[ship] = flight.CargoCapacity[ship];
         flight.Tons[ship] = drive.FullTons + flight.CargoTons[ship];
         if ( pilots.Phase[ship] == PilotPhase.Stranded ) pilots.Assign( flight, ship, pilots.Goal[ship] );
     }
