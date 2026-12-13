@@ -32,7 +32,7 @@ internal sealed partial class FleetHud {
             _canvas.Rect( 0, 0, w, h, Panel, 1 );
             _canvas.Text( fleet is null ? "TECHNOLOGY ARCHIVE" : "RESEARCH DIRECTORATE", left, 16, 2.2f, White );
             _canvas.FitText( fleet is null ? "CAMPAIGN REFERENCE / PROJECTS AND PREREQUISITES" :
-                $"ORE {fleet.Ore}   /   ENERGY {fleet.Energy}   /   SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ScienceIncome} PER CYCLE", left, 44, w - 120, 1, ScienceTint );
+                $"ORE {fleet.Ore}   /   ENERGY {fleet.Energy}   /   SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ProductionRate( fleet.ScienceIncome ):0.##} PER CYCLE", left, 44, w - 120, 1, ScienceTint );
             Button( w - 93, 12, 76, fleet is null ? "BACK TO TITLE" : "BACK TO FLIGHT", true );
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
@@ -89,10 +89,15 @@ internal sealed partial class FleetHud {
             linkY += 23;
         }
         if ( draw ) {
-            Cost( tech.Cost, left, action );
+            Cost( fleet is null ? tech.Cost : fleet.ResearchStartCost( tech ), left, action );
             if ( fleet is not null ) {
                 bool active = fleet.ActiveResearch == desk.Project;
-                if ( active ) Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
+                if ( active ) {
+                    Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
+                    if ( fleet.ResearchSuppliedByLabs )
+                        _canvas.FitText( $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", left, action - 13, split - left - 12, 1, ScienceTint );
+                } else if ( fleet.ResearchSuppliedByLabs && tech.Cost.Science > 0 )
+                    _canvas.FitText( $"{tech.Cost.Science} SCI FROM LAB OUTPUT / RESERVES MATCH", left, action - 13, split - left - 12, 1, ScienceTint );
                 Button( right, action, detail, active ? "CANCEL PROJECT" : fleet.ResearchBlock( desk.Project ) ?? "START PROJECT", active || fleet.CanResearch( desk.Project ) );
             }
             Submit( commands!, pipeline!, upload!, width, height );

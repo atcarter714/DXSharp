@@ -60,7 +60,7 @@ internal static class SystemNavigator {
         if ( fleet.TrueScale ) {
             float nearby = fleet.Bodies[body].Radius * 30 / fleet.BoardRadius;
             float closest = float.PositiveInfinity;
-            for ( int moon = 1; moon < CelestialSystem.BodyCount; ++moon ) {
+            for ( int moon = 1; moon < fleet.Bodies.Length; ++moon ) {
                 ref readonly var satellite = ref fleet.CatalogBody( moon );
                 if ( satellite.Parent != body ) continue;
                 closest = MathF.Min( closest, satellite.Axis );

@@ -203,7 +203,10 @@ internal sealed partial class FleetHud {
                 int integrity = fleet.SiteIntegrity( body, facility );
                 if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : "REPAIRING")}", out length );
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
-                else text.TryWrite( $"+{amount} {kindText}{(upgrade == 0 ? " / II" : "")}", out length );
+                else {
+                    decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
+                    text.TryWrite( $"+{displayed:0.##} {kindText}{(upgrade == 0 ? " / II" : "")}", out length );
+                }
                 if ( upgrade < 0 && plan.UpgradeBonus > 0 )
                     _canvas.Text( "UP", x + width - 26, top + 7, 1, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
             } else if ( block is not null && block.StartsWith( "NEED " ) ) {

@@ -37,15 +37,19 @@ internal sealed partial class FleetHud {
     }
 
     private void Wallet( FleetSimulation fleet, float x, float y, bool income = false ) {
-        Resource( HudIcon.Ore, fleet.Ore, fleet.OreIncome - fleet.BlockadeOrePerCycle, OreTint, x );
-        Resource( HudIcon.Energy, fleet.Energy, fleet.EnergyIncome - fleet.EnergyUpkeep - fleet.BlockadeEnergyPerCycle, EnergyTint, x + (income ? 98 : 55) );
-        Resource( HudIcon.Science, fleet.Science, fleet.ScienceIncome, ScienceTint, x + (income ? 196 : 110) );
+        // Campaign blockade assessments have a separate cadence from weekly production.
+        int blockadeOre = fleet.FrontierProgression ? 0 : fleet.BlockadeOrePerCycle;
+        int blockadeEnergy = fleet.FrontierProgression ? 0 : fleet.BlockadeEnergyPerCycle;
+        Resource( HudIcon.Ore, fleet.Ore, fleet.ProductionRate( fleet.OreIncome - blockadeOre ), OreTint, x );
+        Resource( HudIcon.Energy, fleet.Energy, fleet.ProductionRate( fleet.EnergyIncome - fleet.EnergyUpkeep - blockadeEnergy ),
+            EnergyTint, x + (income ? 98 : 55) );
+        Resource( HudIcon.Science, fleet.Science, fleet.ProductionRate( fleet.ScienceIncome ), ScienceTint, x + (income ? 196 : 110) );
 
-        void Resource( HudIcon icon, int balance, int rate, Vector4 tint, float left ) {
+        void Resource( HudIcon icon, int balance, decimal rate, Vector4 tint, float left ) {
             Icon( icon, left, y, 10, tint );
             Span<char> line = stackalloc char[18];
             int length;
-            if ( income ) line.TryWrite( $"{balance}  {rate:+0;-0;0}", out length );
+            if ( income ) line.TryWrite( $"{balance}  {rate:+0.##;-0.##;0}", out length );
             else line.TryWrite( $"{balance}", out length );
             _canvas.Text( line[..length], left + 14, y + 1, 1, tint );
         }
@@ -146,8 +150,8 @@ internal sealed partial class FleetHud {
         Span<char> line = stackalloc char[64];
         if ( fleet.ResearchRate == 0 ) _canvas.Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
         else {
-            line.TryWrite( $"LAB THROUGHPUT {fleet.ResearchRate}X / {fleet.ScienceIncome} SCI PER CYCLE", out int n );
-            _canvas.Text( line[..n], x + 11, y + 94, 1, Label );
+            line.TryWrite( $"LAB {fleet.ResearchRate}X / {fleet.ProductionRate( fleet.ScienceIncome ):0.##} SCI PER CYCLE", out int n );
+            _canvas.FitText( line[..n], x + 11, y + 94, 238, 1, Label );
         }
         int pages = ResearchCatalog.Current.PageCount( branch );
         if ( pages > 1 ) Button( x + 254, y + 87, 85, $"PAGE {(int)branch / (int)ResearchBranch.Count + 1}/{pages} >", true );
@@ -170,23 +174,32 @@ internal sealed partial class FleetHud {
                 continue;
             }
             if ( fleet.ActiveResearch == topic ) {
-                line.TryWrite( $"{TimeLeft( fleet.ResearchRemaining, speed )} LEFT", out int length );
-                _canvas.Text( line[..length], x + 17 + inset, row + 33, 1, ScienceTint );
-                Progress( new( x + 145, row + 36 ), 105, fleet.ResearchProgress, ScienceTint );
+                var status = ResearchStatus( fleet, speed );
+                _canvas.FitText( status, x + 17 + inset, row + 33, 175 - inset, 1, ScienceTint );
+                Progress( new( x + 197, row + 36 ), 60, fleet.ResearchProgress, ScienceTint );
                 Button( x + 270, row + 25, 64, "CANCEL", true );
             } else if ( !fleet.ResearchUnlocked( topic ) ) {
                 var block = fleet.ResearchBlock( topic );
                 line.TryWrite( $"{(block is not null && block.StartsWith( "SPECIALIZED" ) ? "" : "REQUIRES / ")}{block}", out int length );
                 _canvas.FitText( line[..length], x + 17 + inset, row + 34, 310 - inset, 1, Disabled );
             } else {
-                Cost( tech.Cost, x + 17 + inset, row + 33 );
+                Cost( fleet.ResearchStartCost( tech ), x + 17 + inset, row + 33 );
                 if ( fleet.ResearchBlock( topic ) is { } wait ) _canvas.FitText( wait, x + 139 + inset, row + 34, 128 - inset, 1, EnergyTint );
                 else {
-                    line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out int length );
+                    int length;
+                    if ( fleet.ResearchSuppliedByLabs && tech.Cost.Science > 0 )
+                        line.TryWrite( $"{tech.Cost.Science} LAB SCI", out length );
+                    else line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out length );
                     _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
                 }
                 Button( x + 270, row + 25, 64, "START", fleet.CanResearch( topic ) );
             }
         }
+    }
+
+    private string ResearchStatus( FleetSimulation fleet, float speed ) {
+        if ( fleet.ResearchScienceFunded < fleet.ResearchScienceRequired )
+            return $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} SCI / {(fleet.ResearchRemaining == 0 ? "AWAITING OUTPUT" : "FUNDING")}";
+        return fleet.ResearchRate == 0 ? "LAB OFFLINE" : $"{TimeLeft( fleet.ResearchRemaining, speed )} LAB WORK";
     }
 }

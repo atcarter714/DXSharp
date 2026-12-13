@@ -48,8 +48,9 @@ internal sealed partial class FleetHud {
                 if ( fleet.PiracyCycles > 0 )
                     _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
                 else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
-                _canvas.Text( $"ENERGY / {fleet.EnergyUpkeep} UPKEEP PER CYCLE", x + 11, y + 119, 1, EnergyTint );
-                _canvas.Text( "SCIENCE / RESEARCH PROJECTS", x + 11, y + 135, 1, ScienceTint );
+                _canvas.Text( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP PER CYCLE", x + 11, y + 119, 1, EnergyTint );
+                _canvas.Text( fleet.ResearchSuppliedByLabs ? "SCIENCE / LABS FUND PROJECTS FIRST; RESERVES MATCH" : "SCIENCE / RESEARCH PROJECTS",
+                    x + 11, y + 135, 1, ScienceTint );
                 if ( fleet.Established || fleet.ExpeditionArrived ) {
                     var cap = fleet.ResourceCapacity;
                     label.TryWrite( $"CAP / {cap.Ore} ORE / {cap.Energy} ENERGY / {cap.Science} SCI", out int capLength );

@@ -246,7 +246,7 @@ internal sealed partial class FleetSimulation {
 
     private void AdvancePlanets( ) {
         RefreshSurveys( );
-        int extraction = 0;
+        int extraction = 0, science = 0;
         bool production = (Tick + 1) % ProductionInterval == 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
@@ -275,12 +275,14 @@ internal sealed partial class FleetSimulation {
             }
             if ( !production ) continue;
             extraction += ExtractionIncome( body, Tick + 1 );
-            if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
-                Science + SiteOutput( body, PlanetFacility.Lab ) );
-            if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
-                Science + SiteOutput( body, PlanetFacility.Observatory ) );
+            if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) science += SiteOutput( body, PlanetFacility.Lab );
+            if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) science += SiteOutput( body, PlanetFacility.Observatory );
         }
-        if ( extraction > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + AfterRoyalty( extraction ) );
+        if ( !production ) return;
+        // Belt harvests are exempt from extraction royalties.
+        int ore = AfterRoyalty( extraction ) + (Frontier ? BeltOreIncome() : 0);
+        Ore = Math.Min( ResourceCapacity.Ore, Ore + SettleProduction( ore, ref _oreCarry ) );
+        SettleScience( science );
     }
 
     // One tick of an orbital survey: the unit sweeps the angle its berth turns through this tick, and progress is the

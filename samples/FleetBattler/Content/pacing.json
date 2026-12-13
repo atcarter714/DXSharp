@@ -19,6 +19,7 @@
     { "id": "research-scale", "factor": 8, "note": "Multiplier on research.json work. At one lab a 1500-work project takes 200 days; more labs speed it up to three times." },
     { "id": "economy-cycle", "days": 60, "note": "Interval for contracts, damaged site repairs and blockade assessments." },
     { "id": "production-cycle", "days": 7, "note": "Ore, energy, science, upkeep and belt mining settle once per campaign week." },
+    { "id": "production-yield", "percent": 60, "note": "Weekly settlement applies this percentage to recurring yields and upkeep; fractional units carry between weeks." },
     { "id": "colony-landing", "days": 90, "note": "Time for a colony ship to land and set up once in orbit." },
     { "id": "colony-growth", "days": 180, "note": "Time for a supplied colony to grow by one population." },
     { "id": "climate-project", "days": 730, "note": "Climate engineering on a colony world." },

@@ -267,6 +267,7 @@
     },
     {
       "id": "ColdTraps",
+      "fieldwork": "OffworldExtraction",
       "branch": "Industry",
       "name": "Volatile Cold Traps",
       "benefit": "+1 ore per producing body per cycle",
@@ -812,6 +813,7 @@
     },
     {
       "id": "MachinePerception",
+      "fieldwork": "FrontierSurvey",
       "branch": "Computing",
       "name": "Machine Perception",
       "benefit": "IMPROVE SURVEY ANALYSIS",
@@ -828,6 +830,7 @@
     },
     {
       "id": "AutonomousFabrication",
+      "fieldwork": "OffworldExtraction",
       "branch": "Computing",
       "name": "Autonomous Fabrication",
       "benefit": "INCREASE EXTRACTION OUTPUT",

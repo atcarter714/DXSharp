@@ -3,12 +3,13 @@ using System.Text.Json;
 namespace FleetBattler;
 
 internal enum ResearchBranch { Industry, Propulsion, Sensors, Warfare, Infrastructure, Doctrine, Computing, Count }
+internal enum ResearchFieldwork { FrontierSurvey, OffworldExtraction }
 internal enum ContentArt : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Receiver, Flyby, Burn }
 
 internal sealed record Technology( string Name, string Benefit, string Description, ContentArt Artwork,
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
-    int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null );
+    int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -88,7 +89,7 @@ internal sealed class ResearchCatalog {
                 item.TryGetProperty( "pulseEffect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
                 Number( item, "exhaustPercent", 100, 1000, 100 ),
                 Number( item, "researchThroughput", 0, 8, topic == ids.GetValueOrDefault( "ParallelComputing", ResearchTopic.Count ) ? 1 : 0 ),
-                partner );
+                partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

@@ -123,12 +123,12 @@ internal sealed partial class FleetHud {
         return box.W;
 
         float Item( int value, Span<char> digits ) {
-            value.TryFormat( digits, out int length );
+            fleet.ProductionRate( value ).TryFormat( digits, out int length, "0.##", System.Globalization.CultureInfo.InvariantCulture );
             return 9 + _canvas.TextWidth( length, 0.85f ) + 4;
         }
         float Draw( float at, HudIcon icon, int value, Vector4 tint, Span<char> digits ) {
             Icon( icon, at, y + 3, 7, tint );
-            value.TryFormat( digits, out int length );
+            fleet.ProductionRate( value ).TryFormat( digits, out int length, "0.##", System.Globalization.CultureInfo.InvariantCulture );
             _canvas.Text( digits[..length], at + 9, y + 4, 0.85f, tint );
             return at + 9 + _canvas.TextWidth( length, 0.85f ) + 4;
         }

@@ -33,6 +33,11 @@ internal sealed class CampaignFaction {
     }
 
     internal void Leave( FleetSimulation system ) => _systems.Remove( system );
+    internal bool HasFieldwork( ResearchFieldwork fieldwork ) {
+        foreach ( var system in _systems )
+            if ( system.HasFieldwork( fieldwork ) ) return true;
+        return false;
+    }
 
     // The account holds a base allowance plus every store the faction has built, in any system.
     internal ResourceCost Capacity {

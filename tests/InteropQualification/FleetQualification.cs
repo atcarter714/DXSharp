@@ -610,6 +610,8 @@ internal static class FleetQualification {
             "the Mars constructor accepts an orbital extraction order" );
         Require( !fleet.SiteEnRoute( mars, PlanetFacility.Skimmer ),
             "the new orbital extraction site is within working range of the parked constructor" );
+        Require( fleet.HasFieldwork( ResearchFieldwork.FrontierSurvey ) && !fleet.HasFieldwork( ResearchFieldwork.OffworldExtraction ),
+            "surveying Mars qualifies field science while a queued rig does not yet qualify as operating extraction" );
         int deadline = fleet.Tick + fleet.ConstructionDuration( PlanetFacility.Skimmer ) + Pacing.Ticks( 30 );
         while ( fleet.Tick < deadline && fleet.SiteRemaining( mars, PlanetFacility.Skimmer ) > 0 &&
                 fleet.RoutePhase( constructor ) != NavigationPhase.Stranded ) fleet.Step( );
@@ -617,6 +619,7 @@ internal static class FleetQualification {
             $"Mars orbital extraction comes online ({fleet.SiteRendezvousDiagnostic( constructor, mars, PlanetFacility.Skimmer )})" );
         Require( fleet.SolBody( 1 ) == mars && fleet.SolDeltaV( 1 ) == fuelAtMars,
             "a constructor can assemble the site from its parking orbit without spending propellant" );
+        Require( fleet.HasFieldwork( ResearchFieldwork.OffworldExtraction ), "an operating Mars rig qualifies industrial fieldwork" );
         Console.WriteLine( "PASS: parked Mars constructor commissions orbital extraction." );
     }
 
@@ -2621,6 +2624,9 @@ internal static class FleetQualification {
             proxima.BoardRadius == FleetSimulation.AuKm && proxima.BodyName( FleetSimulation.Homeworld ) == "RECEIVER WORLD" &&
             !new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale,
             "Proxima reads its fixture at true scale; the other authored systems stay on the board" );
+        var camera = new SystemCamera( proxima );
+        Require( camera.TrackedBody == FleetSimulation.Homeworld && float.IsFinite( camera.Zoom ) && camera.Zoom > 0,
+            "the true-scale camera frames the Receiver World using Proxima's own body count" );
         double axisKm = WorldPoint.Distance( proxima.Bodies[FleetSimulation.Homeworld].Center, proxima.Bodies[0].Center );
         Require( Math.Abs( axisKm / FleetSimulation.AuKm - 0.04856 ) < 0.04856 * 0.03,
             $"the Receiver World orbits 0.0486 AU from the star ({axisKm / FleetSimulation.AuKm:F4} AU)" );

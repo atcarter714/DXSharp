@@ -7,6 +7,7 @@ namespace FleetBattler;
 internal static class CampaignQualification {
 internal static void Run( ) {
     VerifyWeeklyProductionAndRivals();
+    VerifyFundedResearch();
     var assembly = new FleetSimulation( FleetSimulation.DefaultShips, 37, frontier: true, battle: false );
     assembly.StartScenario( ScenarioCatalog.Load( "assembly" ) );
     var damaged = new ExpeditionHull( HullRole.Corvette, default, 20, 0, 0, FleetStance.Passive, "SERVICE TEST" );
@@ -107,9 +108,13 @@ private static void VerifyWeeklyProductionAndRivals() {
     if ( start != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
         throw new InvalidOperationException( "Campaign production changed before the week ended." );
     fleet.Step();
-    var expected = start + new BodyOutput( fleet.OreIncome, fleet.EnergyIncome - fleet.EnergyUpkeep, fleet.ScienceIncome );
+    var net = new BodyOutput( fleet.OreIncome, fleet.EnergyIncome - fleet.EnergyUpkeep, fleet.ScienceIncome );
+    var expected = start + Earned( 1 );
     if ( expected != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
-        throw new InvalidOperationException( "Ore, energy and science did not settle at the same weekly boundary." );
+        throw new InvalidOperationException( "Ore, energy and science did not settle at the reduced rate on the weekly boundary." );
+    while ( fleet.Tick < Pacing.Ticks( 35 ) ) fleet.Step();
+    if ( start + Earned( 5 ) != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Fractional weekly yields must carry across settlement weeks." );
     var rival = fleet.RivalStandings[2];
     while ( fleet.Tick < rival.Deadline ) fleet.Step();
     if ( fleet.RivalStandings[2] is not { Winner: FactionId.Compact, PlayerCompleted: false } )
@@ -123,6 +128,41 @@ private static void VerifyWeeklyProductionAndRivals() {
          fleet.Relationship( FactionId.Sol, FactionId.Compact ) != Disposition.Neutral )
         throw new InvalidOperationException( "The computing charter must improve throughput, open one alliance, and lock out the competing charter." );
     Console.WriteLine( "PASS: weekly production, first-completion grants, rival deadlines, and competing computing charters." );
+
+    BodyOutput Earned( int weeks ) => new( (int)(fleet.ProductionRate( net.Ore ) * weeks),
+        (int)(fleet.ProductionRate( net.Energy ) * weeks), (int)(fleet.ProductionRate( net.Science ) * weeks) );
+}
+
+private static void VerifyFundedResearch() {
+    using var coarse = Pacing.Coarse( 60 );
+    var fleet = new FleetSimulation( 3, 37, frontier: true );
+    fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) with {
+        StartingSites = [PlanetFacility.Lab], Stores = new( 50, 50, 300 )
+    } );
+    int reserves = fleet.Science;
+    var topic = ResearchTopic.Industry;
+    if ( !fleet.StartResearch( topic ) || fleet.Science != reserves || fleet.ResearchScienceFunded != 0 )
+        throw new InvalidOperationException( "Starting research should pay setup costs and wait for fresh science." );
+    while ( fleet.Tick < Pacing.Ticks( 7 ) - 1 ) fleet.Step();
+    if ( fleet.ResearchScienceFunded != 0 || fleet.Researched( topic ) )
+        throw new InvalidOperationException( "Stockpiled science must not fund a project before the first lab payout." );
+    fleet.Step();
+    int firstOutput = (int)fleet.ProductionRate( fleet.ScienceIncome );
+    if ( fleet.ResearchScienceFunded != firstOutput * 2 || fleet.Science != reserves - firstOutput )
+        throw new InvalidOperationException( "New lab output must go to active research and draw a matching amount from reserves." );
+    if ( !fleet.CancelResearch() || fleet.Science != reserves - firstOutput || !fleet.StartResearch( topic ) )
+        throw new InvalidOperationException( "Cancelling research must not refund analysis already performed." );
+    while ( !fleet.Researched( topic ) && fleet.Tick < Pacing.Ticks( 300 ) ) fleet.Step();
+    if ( !fleet.Researched( topic ) || fleet.ResearchScienceFunded != 0 )
+        throw new InvalidOperationException( "Research should complete once work and lab funding are both finished." );
+    fleet.PlayerFaction.Unlock( ResearchTopic.Astrometry );
+    fleet.PlayerFaction.Unlock( ResearchTopic.HeavyIndustry );
+    var catalog = ResearchCatalog.Current;
+    fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+    if ( fleet.ResearchBlock( catalog.Resolve( "MachinePerception" ) ) != "SURVEY BEYOND EARTH AND LUNA" ||
+         fleet.ResearchBlock( catalog.Resolve( "AutonomousFabrication" ) ) != "OPERATE EXTRACTION AWAY FROM EARTH" )
+        throw new InvalidOperationException( "Advanced computing must require field evidence in addition to its predecessor technologies." );
+    Console.WriteLine( "PASS: lab-funded projects, reserve matching, cancellation and fieldwork gates." );
 }
 
 private static void VerifyMapAndOutliner( FleetSimulation fleet, CommandSelection selected ) {

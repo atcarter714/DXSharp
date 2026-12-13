@@ -84,7 +84,7 @@ internal sealed class SystemView {
     private void DrawWorldBodies( DesktopFrame frame, Scene scene ) {
         if ( !scene.Fleet.TrueScale ) return;
         var viewport = scene.Viewport;
-        var bodies = _view.ScreenBodies;
+        var bodies = _view.ScreenBodies.AsSpan( 0, scene.Fleet.Bodies.Length );
         var axes = ViewAxes.Of( scene.Camera.View );
         float worldPerPixel = 2 * scene.Camera.HalfHeight / viewport.Height;
         _hud.RecordWorldBodies( frame.Commands, _assets.Hud, _assets.HudUploads[frame.FrameSlotIndex], scene.Fleet, bodies, scene.Star,

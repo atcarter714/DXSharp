@@ -617,6 +617,7 @@ internal sealed partial class FleetSimulation {
                 Append( progress.PlayerCompleted ? 1u : 0u );
             }
             Append( account ? (uint)Energy : 0 ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
+            Append( (uint)_researchScience ); Append( (uint)_oreCarry ); Append( unchecked((uint)_energyCarry) ); Append( (uint)_scienceCarry );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );
                 foreach ( var order in YardQueue( body ) ) {

@@ -24,7 +24,8 @@ internal sealed partial class FleetSimulation {
 
     private readonly YardQueues _yardQueues = new( CelestialSystem.BodyCount );
     private int _navalReserved, _minersReserved, _scoutsReserved, _colonyReserved;
-    private int _researchWork;
+    private int _researchWork, _researchScience;
+    private int _oreCarry, _energyCarry, _scienceCarry;
     internal CampaignFaction PlayerFaction { get; private set; } = new();
 
     // A system joins the account of the faction that holds it. Anything it held on its own account before is added in.
@@ -63,12 +64,24 @@ internal sealed partial class FleetSimulation {
     internal int CalendarTick( int tick ) => Pacing.CalendarMinutes( tick, FrontierProgression || TrueScale );
     private int EconomyInterval => FrontierProgression ? Pacing.Table.EconomyCycleTicks : IncomeInterval;
     private int ProductionInterval => FrontierProgression ? Pacing.Table.ProductionCycleTicks : IncomeInterval;
+    private int ProductionPercent => FrontierProgression ? Pacing.Table.ProductionPercent : 100;
+    internal decimal ProductionRate( int units ) => units * (ProductionPercent / 100m);
+    private int SettleProduction( int units, ref int carry ) {
+        int payout = Math.DivRem( units * ProductionPercent + carry, 100, out carry );
+        return payout;
+    }
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
     internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput;
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( 1 + ScienceIncome / 18, 1, 3 ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
-    internal float ResearchProgress => ActiveResearch is { } topic ? 1 - (float)_researchWork / ResearchWork( Tech( topic ) ) : 0;
+    internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? Tech( topic ).Cost.Science : 0;
+    internal int ResearchScienceFunded => _researchScience;
+    internal bool ResearchSuppliedByLabs => FrontierProgression;
+    internal float ResearchProgress => ActiveResearch is { } topic
+        ? Math.Min( 1 - (float)_researchWork / ResearchWork( Tech( topic ) ),
+            ResearchScienceRequired == 0 ? 1 : (float)_researchScience / ResearchScienceRequired )
+        : 0;
     internal bool HabitationUpgrade => Researched( ResearchTopic.Habitation );
     internal bool AstrometryUpgrade => Researched( ResearchTopic.Astrometry );
     internal int FireControlDamage => PlayerFaction.Damage + (WeaponUpgrade ? Tech( ResearchTopic.Weapons ).Damage : 0);
@@ -168,7 +181,7 @@ internal sealed partial class FleetSimulation {
         if ( PlayerFaction.ResearchSystem is { } researchSystem )
             return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
         if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return Shortfall( Tech( topic ).Cost );
+        return Shortfall( ResearchStartCost( Tech( topic ) ) );
     }
 
     internal bool ResearchUnlocked( ResearchTopic topic ) => !Researched( topic ) && ResearchLock( topic ) is null;
@@ -185,6 +198,12 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( var prerequisite in tech.Requires )
             if ( !Researched( prerequisite ) ) return Tech( prerequisite ).Name;
+        if ( FrontierProgression && tech.Fieldwork is { } fieldwork && !PlayerFaction.HasFieldwork( fieldwork ) )
+            return fieldwork switch {
+                ResearchFieldwork.FrontierSurvey => "SURVEY BEYOND EARTH AND LUNA",
+                ResearchFieldwork.OffworldExtraction => "OPERATE EXTRACTION AWAY FROM EARTH",
+                _ => "NEEDS FIELDWORK"
+            };
         return null;
     }
 
@@ -204,12 +223,15 @@ internal sealed partial class FleetSimulation {
     internal bool StartResearch( ResearchTopic topic ) {
         if ( !CanResearch( topic ) ) return false;
         var tech = Tech( topic );
-        Spend( tech.Cost );
+        Spend( ResearchStartCost( tech ) );
         PlayerFaction.ResearchSystem = this;
         ActiveResearch = topic;
         _researchWork = ResearchWork( tech );
+        _researchScience = 0;
         return true;
     }
+
+    internal ResourceCost ResearchStartCost( Technology tech ) => FrontierProgression ? tech.Cost with { Science = 0 } : tech.Cost;
 
     private int ResearchWork( Technology tech ) => FrontierProgression ? Pacing.Scale( tech.Duration, Pacing.Table.ResearchScale ) : tech.Duration;
     // Remaining research ticks for a project at the current lab throughput.
@@ -220,30 +242,48 @@ internal sealed partial class FleetSimulation {
 
     internal bool CancelResearch( ) {
         if ( ActiveResearch is not { } topic ) return false;
-        Refund( Tech( topic ).Cost );
+        Refund( ResearchStartCost( Tech( topic ) ) );
+        ClearResearch( );
+        return true;
+    }
+
+    private void ClearResearch( ) {
         PlayerFaction.ResearchSystem = null;
         ActiveResearch = null;
-        _researchWork = 0;
-        return true;
+        _researchWork = _researchScience = 0;
+    }
+
+    private void SettleScience( int output ) {
+        int science = SettleProduction( output, ref _scienceCarry );
+        if ( PlayerFaction.ResearchSystem is { ResearchSuppliedByLabs: true } lab ) {
+            int needed = lab.ResearchScienceRequired - lab._researchScience;
+            int applied = Math.Min( science, needed );
+            // Reserves can match new work, so survey grants help without replacing live lab output.
+            int matched = Math.Min( Science, Math.Min( applied, needed - applied ) );
+            lab._researchScience += applied + matched;
+            science -= applied;
+            Science -= matched;
+        }
+        Science = Math.Min( ResourceCapacity.Science, Science + science );
     }
 
     private void AdvanceIndustry( ) {
         if ( !Frontier ) return;
         if ( (Tick + 1) % ProductionInterval == 0 ) {
-            Energy = Math.Clamp( Energy + EnergyIncome - EnergyUpkeep, 0, ResourceCapacity.Energy );
-            GatherBeltOre( );
+            Energy = Math.Clamp( Energy + SettleProduction( EnergyIncome - EnergyUpkeep, ref _energyCarry ), 0, ResourceCapacity.Energy );
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceFood( );
         AdvanceOrganizations( );
         AdvanceContracts( );
-        if ( ActiveResearch is { } topic && (_researchWork -= ResearchRate) <= 0 ) {
-            PlayerFaction.Unlock( topic );
-            PlayerFaction.ResearchSystem = null;
-            ActiveResearch = null;
-            _researchWork = 0;
-            LastTechnology = topic;
-            ++CompletedResearch;
+        if ( ActiveResearch is { } topic ) {
+            _researchWork = Math.Max( 0, _researchWork - ResearchRate );
+            if ( _researchWork == 0 && _researchScience >= ResearchScienceRequired ) {
+                PlayerFaction.Unlock( topic );
+                ClearResearch( );
+                LastTechnology = topic;
+                ++CompletedResearch;
+            }
         }
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _yardQueues.Size( body ) == 0 ) continue;
@@ -336,14 +376,24 @@ internal sealed partial class FleetSimulation {
         if ( closest >= 0 ) Orbit( unit, closest );
     }
 
-    private void GatherBeltOre( ) {
+    private int BeltOreIncome( ) {
         int income = 0;
         for ( int squad = 0; squad < SquadCount; ++squad ) {
             if ( Role( squad ) != HullRole.Prospector || !IsPlayerSquad( squad ) ) continue;
             var order = _squads[squad].Order;
             if ( MiningBelt( SystemIndex, order.Body - 1 ) && order.Transfer.End <= Tick ) income += ShipCount( squad );
         }
-        if ( income > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + income );
+        return income;
+    }
+
+    internal bool HasFieldwork( ResearchFieldwork fieldwork ) {
+        for ( int body = 1; body < _sites.Survey.Length; ++body ) {
+            if ( IsSol && body == Homeworld ) continue;
+            if ( fieldwork == ResearchFieldwork.FrontierSurvey && (!IsSol || CatalogBody( body ).Parent != Homeworld) &&
+                 _sites.Survey[body] >= SurveyRequired ) return true;
+            if ( fieldwork == ResearchFieldwork.OffworldExtraction && ExtractionIncome( body, Tick ) > 0 ) return true;
+        }
+        return false;
     }
 
     internal bool CanOpenYard( int body ) => Frontier && (uint)body < (uint)_bodyStore.Poses.Length && body > 0 &&
