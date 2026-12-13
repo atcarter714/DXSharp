@@ -5,11 +5,12 @@ namespace FleetBattler;
 // and shortens shipyard builds, construction and upgrades. A grid with nothing stored and a weekly deficit cannot keep
 // them running, so they stand idle until the arrays catch up. Skirmish and sandbox scenarios keep the old flat upkeep.
 internal sealed partial class FleetSimulation {
-    // The campaign's weekly draw before research reductions and farms: each online structure's economy.json upkeep, one
-    // more for each finished upgrade of a structure that draws power, and the fleet's naval weight.
+    // The campaign's weekly draw before research reductions and farms: each online structure's economy.json upkeep, more
+    // for each finished upgrade of a structure that draws power, the fleet's naval weight, the running research project
+    // and the work in progress.
     private int CampaignUpkeep( ) {
         var table = Economy;
-        int draw = NavalUsed * table.FleetUpkeep;
+        int draw = NavalUsed * table.FleetUpkeep + ResearchDraw + ConstructionDraw;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities ) {
                 int upkeep = table.StructureUpkeep[(int)facility];
@@ -19,8 +20,55 @@ internal sealed partial class FleetSimulation {
         return draw;
     }
 
-    // An empty store and a weekly deficit: the grid browns out and the datacenters stop.
+    // Weekly energy the running research project draws in a campaign: economy.json's share of its starting energy.
+    internal int ResearchDraw => FrontierProgression && ActiveResearch is { } topic
+        ? EconomyTable.Percent( Tech( topic ).Cost.Energy, Economy.ResearchDrawPercent ) : 0;
+
+    // Weekly energy work in progress draws in a campaign: each structure and upgrade under construction, and each
+    // shipyard while it builds a hull.
+    internal int ConstructionDraw {
+        get {
+            if ( !FrontierProgression ) return 0;
+            var table = Economy;
+            int draw = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+                foreach ( var facility in Facilities ) {
+                    if ( SiteRemaining( body, facility ) > 0 ) draw += table.SiteDraw;
+                    if ( SiteUpgradeRemaining( body, facility ) > 0 ) draw += table.SiteDraw;
+                }
+                if ( _yardQueues.Size( body ) > 0 ) draw += table.HullDraw;
+            }
+            return draw;
+        }
+    }
+
+    // An empty store and a weekly deficit: the grid browns out, the datacenters stop and research runs at half speed.
     internal bool PowerShortage => FrontierProgression && Energy == 0 && EnergyIncome < EnergyUpkeep;
+    private int Browned( int rate ) => PowerShortage ? Math.Max( 1, rate / 2 ) : rate;
+
+    // Percent of Earth's sunlight that reaches a body's arrays in a true-scale system, up to economy.json's maxSunlight: the
+    // star's luminosity over the square of the distance, a moon taking its planet's. Board systems count as Earth-lit.
+    internal int ArraySunlight( int body ) {
+        if ( !TrueScale || body <= 0 || body >= _bodyStore.Poses.Length ) return 100;
+        return (int)MathF.Min( Economy.SunlightMaxPercent, MathF.Round( 100 * Physical.Insolation( body ) ) );
+    }
+
+    // What a body's rated array output delivers: in a campaign, economy.json's share of it, raised or lowered by its sunlight.
+    internal int SolarYield( int rated, int body ) =>
+        FrontierProgression ? rated * Economy.SolarYieldPercent * ArraySunlight( body ) / 10_000 : rated;
+
+    // Every online array's and soletta's delivered output.
+    internal int SolarIncome {
+        get {
+            int sum = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+                int rated = (SiteRemaining( body, PlanetFacility.Solar ) == 0 ? SiteOutput( body, PlanetFacility.Solar ) : 0) +
+                    (SiteRemaining( body, PlanetFacility.Soletta ) == 0 ? SiteOutput( body, PlanetFacility.Soletta ) : 0);
+                if ( rated > 0 ) sum += SolarYield( rated, body );
+            }
+            return sum;
+        }
+    }
 
     // One datacenter's compute: its rating and upgrade, plus what compute research adds to each.
     internal int DatacenterCompute( int body ) => SiteRemaining( body, PlanetFacility.Datacenter ) == 0

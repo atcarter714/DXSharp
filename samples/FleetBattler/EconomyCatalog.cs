@@ -5,12 +5,13 @@ namespace FleetBattler;
 // The campaign economy tunables from Content/economy.json: what campaign prices are scaled by, how lab output turns
 // into research work, how much stored science can join it, how much science the faction can hold and what share of
 // event and survey science it receives, and what power costs: each structure's and warship's weekly energy upkeep, the
-// homeworld's own output, the share of their rating that solar arrays deliver, and how much a powered datacenter speeds
-// up shipyards and construction. Scenarios without frontier progression ignore the table.
+// homeworld's own output, the share of their rating that solar arrays deliver and how much brighter sunlight can raise it,
+// what a running research project and work in progress draw each week, and how much a powered datacenter speeds up
+// shipyards and construction. Scenarios without frontier progression ignore the table.
 internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent, int RateDivisor, int RateMax, int ReserveMatchPercent,
     int ScienceBase, int LabStore, int ObservatoryStore, int UpgradeStore, int GrantPercent,
     int[] StructureUpkeep, int UpgradeUpkeep, int FleetUpkeep, int HomeworldEnergy, int SolarYieldPercent,
-    int ManufacturingPercent, int ManufacturingMax ) {
+    int ManufacturingPercent, int ManufacturingMax, int ResearchDrawPercent, int SiteDraw, int HullDraw, int SunlightMaxPercent ) {
 
     internal static EconomyTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -29,7 +30,9 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
             Int( "science-store", "upgrade", 0, 10_000 ), Int( "science-grants", "percent", 0, 1000 ),
             Upkeep( ), Int( "structure-upkeep", "upgrade", 0, 100 ), Int( "fleet-upkeep", "naval", 0, 100 ),
             Int( "homeworld-energy", "value", 0, 1000 ), Int( "solar-yield", "percent", 10, 1000 ),
-            Int( "datacenter", "manufacturingPercent", 0, 100 ), Int( "datacenter", "manufacturingMax", 0, 90 ) );
+            Int( "datacenter", "manufacturingPercent", 0, 100 ), Int( "datacenter", "manufacturingMax", 0, 90 ),
+            Int( "research-power", "percent", 0, 1000 ), Int( "construction-power", "site", 0, 100 ), Int( "construction-power", "hull", 0, 100 ),
+            Int( "solar-yield", "maxSunlight", 100, 1000 ) );
 
         // Weekly energy each online structure draws, by structure id. A structure the row leaves out draws nothing; farms
         // draw what food.json gives them on top.

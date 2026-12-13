@@ -72,7 +72,8 @@ internal sealed partial class FleetSimulation {
     }
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeOutput;
+    // A browned-out grid does research at half speed (see Power).
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : Browned( ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeOutput );
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( ScienceIncome / Economy.RateDivisor, 1, Economy.RateMax ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? ResearchScience( Tech( topic ) ) : 0;
@@ -98,9 +99,7 @@ internal sealed partial class FleetSimulation {
     internal int CorvettesLaunched { get; private set; }
     // A campaign's homeworld grid and arrays deliver economy.json's share; a skirmish or sandbox keeps the catalogue figures.
     internal int EnergyIncome => (Established ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
-        SolarYield( StructureOutput( PlanetFacility.Solar ) + StructureOutput( PlanetFacility.Soletta ) ) +
-        (CharterEconomy == EconomicCharter.Power ? 1 : 0);
-    internal int SolarYield( int rated ) => FrontierProgression ? rated * Economy.SolarYieldPercent / 100 : rated;
+        SolarIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (FrontierProgression ? CampaignUpkeep( ) : (NavalUsed + 1) / 2 +
         (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3) +
         // Grow lights and bioreactors run on power, at the weekly draw food.json gives each farm.
@@ -155,7 +154,7 @@ internal sealed partial class FleetSimulation {
     internal BodyOutput OutputAt( int body ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         int energy = (Established && body == Homeworld ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
-            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ) );
+            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
         int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
