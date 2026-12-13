@@ -7,7 +7,8 @@ namespace FleetBattler;
 // is a farm, draws no energy.
 internal sealed record FoodTable( int Consumption, int RationPercent, int FoundingProvisions, int ReliableCover, int WarningWeeks,
     int GraceWeeks, int MaturityWeeks, int ExportReserve, int BaseStorage, int[] Storage, int HomeworldSurplus, int HomeworldStorage,
-    int FreighterCargo, int[] Staff, int CrewBonus, int[] Energy, int GreenhouseMinLight ) {
+    int FreighterCargo, int[] Staff, int CrewBonus, int[] Energy, int GreenhouseMinLight, int HomeworldOpeningStock, int AbundanceWeeks,
+    int AbundanceGrowthPercent ) {
 
     internal static FoodTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -31,7 +32,8 @@ internal sealed record FoodTable( int Consumption, int RationPercent, int Foundi
         return new( Row( "consumption", 1, 100 ), Row( "ration-percent", 10, 100 ), Row( "founding-provisions", 0, 10_000 ),
             Row( "reliable-cover", 0, 104 ), Row( "warning-weeks", 0, 104 ), Row( "grace-weeks", 0, 104 ), Row( "maturity-weeks", 4, 520 ),
             Row( "export-reserve", 0, 104 ), Row( "base-storage", 0, 10_000 ), storage, Row( "homeworld-surplus", 0, 10_000 ),
-            Row( "homeworld-storage", 0, 100_000 ), cargo, staff, Row( "crew-bonus", 0, 50 ), energy, Row( "greenhouse-min-light", 0, 100 ) );
+            Row( "homeworld-storage", 0, 100_000 ), cargo, staff, Row( "crew-bonus", 0, 50 ), energy, Row( "greenhouse-min-light", 0, 100 ),
+            Row( "homeworld-opening-stock", 0, 100_000 ), Row( "abundance-weeks", 1, 104 ), Row( "abundance-growth-percent", 10, 100 ) );
     }
 
     private static int Value( JsonElement row, string id, int min, int max ) =>

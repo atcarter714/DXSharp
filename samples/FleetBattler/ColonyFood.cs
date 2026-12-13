@@ -102,9 +102,10 @@ internal sealed partial class FleetSimulation {
     internal int Dependants( int body ) => _food.DependantsAt( body );
 
     // Staffed sites take workers in this order; a colony short of hands staffs the first it can.
-    private static ReadOnlySpan<PlanetFacility> StaffedFacilities => [PlanetFacility.Mine, PlanetFacility.Lab];
+    private static ReadOnlySpan<PlanetFacility> StaffedFacilities =>
+        [PlanetFacility.Mine, PlanetFacility.Lab, PlanetFacility.Observatory, PlanetFacility.Datacenter];
 
-    // Whether a colony's online rig or lab has its crew.
+    // Whether a colony's online rig, lab, observatory or datacenter has its crew.
     internal bool Staffed( int body, PlanetFacility facility ) {
         if ( !FoodActive || HomeworldExports( body ) || _population[body] == 0 || Food.Staff[(int)facility] == 0 ) return false;
         int workers = Workers( body );
@@ -118,9 +119,73 @@ internal sealed partial class FleetSimulation {
         return false;
     }
 
-    // The extra weekly output a staffed, fed colony site earns.
+    // The extra weekly output a staffed, fed colony site earns: ore at a rig, science at a lab or observatory, compute at a
+    // datacenter.
     internal int CrewBonus( int body, PlanetFacility facility ) =>
-        facility is PlanetFacility.Mine or PlanetFacility.Lab && _food.Shortage[body] == 0 && Staffed( body, facility ) ? Food.CrewBonus : 0;
+        Food.Staff[(int)facility] > 0 && _food.Shortage[body] == 0 && Staffed( body, facility ) ? Food.CrewBonus : 0;
+
+    // A colony holding food.json's abundance weeks after its meals grows sooner.
+    internal bool WellFed( int body ) => FoodActive && !HomeworldExports( body ) && _population[body] > 0 && _food.Shortage[body] == 0 &&
+        !_food.Rationing[body] && _food.Stock[body] >= FoodDemand( body ) * Food.AbundanceWeeks;
+
+    // ---- The system's food at a glance, for the top bar ----
+
+    // Food held in every store in the system, Earth's export store included.
+    internal int FoodHeld {
+        get {
+            int sum = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+                if ( FoodAccount( body ) ) sum += _food.Stock[body];
+            return sum;
+        }
+    }
+
+    // What the system's farms and Earth's surplus grow in a week, less what its colonists eat.
+    internal int FoodNet {
+        get {
+            int net = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+                if ( FoodAccount( body ) ) net += FoodProduction( body ) - FoodDemand( body );
+            return net;
+        }
+    }
+
+    // Settlers in the system's colonies; Earth's billions are not counted.
+    internal int Colonists {
+        get {
+            int sum = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+                if ( !HomeworldExports( body ) ) sum += _population[body];
+            return sum;
+        }
+    }
+
+    // Colonies going hungry this week, and colonies under a food warning (hungry ones included).
+    internal int HungryColonies => CountColonies( body => _food.Shortage[body] > 0 );
+    internal int WarnedColonies => CountColonies( FoodWarning );
+
+    private int CountColonies( Func<int, bool> test ) {
+        int count = 0;
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+            if ( _population[body] > 0 && !HomeworldExports( body ) && test( body ) ) ++count;
+        return count;
+    }
+
+    // A colony ship carries its founders' provisions, loaded from the yard's store when the hull is ordered.
+    internal int ProvisionsShortfall( int yard ) => FoodActive ? Math.Max( 0, Food.FoundingProvisions - _food.Stock[yard] ) : 0;
+
+    private void LoadProvisions( int yard ) {
+        if ( FoodActive ) _food.Stock[yard] -= Food.FoundingProvisions;
+    }
+
+    private void UnloadProvisions( int yard ) {
+        if ( FoodActive ) _food.Stock[yard] = Math.Min( Math.Max( _food.Stock[yard], FoodCapacity( yard ) ), _food.Stock[yard] + Food.FoundingProvisions );
+    }
+
+    // Earth's ports open a campaign with some export food on hand.
+    private void StockHomeworld( ) {
+        if ( FoodActive && HomeworldExports( Homeworld ) ) _food.Stock[Homeworld] = Math.Max( _food.Stock[Homeworld], Food.HomeworldOpeningStock );
+    }
 
     // A colony yard stops building while its colonists go hungry.
     private bool YardHungry( int body ) => FoodActive && !HomeworldExports( body ) && _population[body] > 0 && _food.Shortage[body] > 0;

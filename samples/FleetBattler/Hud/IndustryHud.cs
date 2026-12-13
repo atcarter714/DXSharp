@@ -2,12 +2,15 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum HudIcon { Ore, Energy, Science, Colony, Design, Orders, Log, Merge, Split, Yard, Build, Repair, Retreat, Health, Ship, Chart, Route, Signal, Rally, Launch, Crew, Play, Pause, Flyby, Target, Link }
+internal enum HudIcon { Ore, Energy, Science, Colony, Design, Orders, Log, Merge, Split, Yard, Build, Repair, Retreat, Health, Ship, Chart, Route, Signal, Rally, Launch, Crew, Play, Pause, Flyby, Target, Link, Food, Population }
 
 internal sealed partial class FleetHud {
     private static readonly Vector4 OreTint = new( 0.92f, 0.68f, 0.44f, 1 );
     private static readonly Vector4 EnergyTint = new( 0.99f, 0.84f, 0.36f, 1 );
     private static readonly Vector4 ScienceTint = new( 0.48f, 0.85f, 1, 1 );
+    private static readonly Vector4 FoodTint = new( 0.58f, 0.9f, 0.46f, 1 );
+    private static readonly Vector4 PopulationTint = new( 0.86f, 0.8f, 0.98f, 1 );
+    private static readonly Vector4 HungryTint = new( 1, 0.34f, 0.3f, 1 );
     private static readonly HudIcon[] BranchIcons = [HudIcon.Yard, HudIcon.Flyby, HudIcon.Signal, HudIcon.Ship, HudIcon.Build, HudIcon.Rally, HudIcon.Signal];
     private static readonly ulong[] Icons = [
         0x020e3ae7ddf1c, 0x00820c7e30c30, 0x0d8e7793dce36, 0x1ff1e3eef8e08, 0x08b1f77c70e08,
@@ -23,6 +26,8 @@ internal sealed partial class FleetHud {
         0x1030411370c7c, // Flyby
         0x20a229288a08, // Target
         0x63bb8c000, // Link
+        0x20e2a38a8a08, // Food
+        0x1af5fffe01b36, // Population
     ];
 
     private void Icon( HudIcon icon, float x, float y, float size, Vector4 tint ) {
@@ -36,7 +41,9 @@ internal sealed partial class FleetHud {
         _canvas.FitText( title, x + 19, y + 7, width - 22, 1, tint );
     }
 
-    private void Wallet( FleetSimulation fleet, float x, float y, bool income = false ) {
+    // Food and population sit at the top bar's end when colonies eat: food turns amber while a colony is under a food
+    // warning and red while one goes hungry.
+    private void Wallet( FleetSimulation fleet, float x, float y, bool income = false, bool food = false ) {
         // Campaign blockade assessments have a separate cadence from weekly production.
         int blockadeOre = fleet.FrontierProgression ? 0 : fleet.BlockadeOrePerCycle;
         int blockadeEnergy = fleet.FrontierProgression ? 0 : fleet.BlockadeEnergyPerCycle;
@@ -44,6 +51,11 @@ internal sealed partial class FleetHud {
         Resource( HudIcon.Energy, fleet.Energy, fleet.ProductionRate( fleet.EnergyIncome - fleet.EnergyUpkeep - blockadeEnergy ),
             EnergyTint, x + (income ? 98 : 55) );
         Resource( HudIcon.Science, fleet.Science, fleet.ProductionRate( fleet.ScienceIncome ), ScienceTint, x + (income ? 196 : 110) );
+        if ( food && fleet.FoodActive ) {
+            var foodTint = fleet.HungryColonies > 0 ? HungryTint : fleet.WarnedColonies > 0 ? SpaceDraw.Amber : FoodTint;
+            Resource( HudIcon.Food, fleet.FoodHeld, fleet.ProductionRate( fleet.FoodNet ), foodTint, x + (income ? 294 : 165) );
+            Resource( HudIcon.Population, fleet.Colonists, 0, PopulationTint, x + (income ? 392 : 220) );
+        }
 
         void Resource( HudIcon icon, int balance, decimal rate, Vector4 tint, float left ) {
             Icon( icon, left, y, 10, tint );

@@ -68,6 +68,7 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
+        AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -1601,11 +1602,11 @@ internal static class FleetQualification {
         int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" );
         const int earth = FleetSimulation.Homeworld;
         int week = Pacing.Table.ProductionCycleTicks;
-        Require( fleet.FoodActive && fleet.Colony( moon ).Population == 3 && fleet.FoodStock( moon ) == 12 && fleet.FoodStock( earth ) == 0 &&
+        Require( fleet.FoodActive && fleet.Colony( moon ).Population == 3 && fleet.FoodStock( moon ) == 12 && fleet.FoodStock( earth ) == table.HomeworldOpeningStock &&
             fleet.FoodDemand( moon ) == 3 * table.Consumption && fleet.FoodDemand( earth ) == 0 && fleet.FoodProduction( earth ) == table.HomeworldSurplus &&
             fleet.FoodCapacity( moon ) == table.BaseStorage + table.Storage[(int)PlanetFacility.Depot] &&
             fleet.FoodCapacity( earth ) == table.HomeworldStorage && fleet.GrowthLimit( moon ) == "NEEDS RELIABLE FOOD",
-            "Lunar Larder starts with a hungry three-settler Luna and an empty Earth export store" );
+            "Lunar Larder starts with a hungry three-settler Luna and Earth's opening export store" );
 
         int bodies = fleet.Bodies.Length;
         var settled = new int[bodies];
@@ -1646,8 +1647,8 @@ internal static class FleetQualification {
         // The first week lands on a production boundary: the stores and ledgers settle exactly once.
         Until( () => fleet.Tick % week == 0, "the campaign reaches its first weekly settlement", week );
         Require( fleet.FoodWeek( moon ) is { Demand: 3, Consumed: 3, Shortfall: 0, Produced: 0 } && fleet.FoodStock( moon ) == 9 &&
-            fleet.FoodWeek( earth ) is { Produced: var surplus, Consumed: 0 } && surplus == table.HomeworldSurplus && fleet.FoodStock( earth ) == surplus,
-            "the first week feeds Luna from its stores and fills Earth's export store with the surplus" );
+            fleet.FoodWeek( earth ) is { Produced: var surplus, Consumed: 0 } && surplus == table.HomeworldSurplus && fleet.FoodStock( earth ) == table.HomeworldOpeningStock + surplus,
+            "the first week feeds Luna from its stores and adds the surplus to Earth's export store" );
         Require( fleet.FoodWarning( moon ) && fleet.FoodRunway( moon ) == 3 && fleet.FoodCoverTenths( moon ) == 30 &&
             fleet.FoodWarningsRaised == 1 && fleet.LastFoodWarningBody == moon,
             "Luna raises one warning of a shortage with three weeks of cover and no route" );
@@ -1813,6 +1814,58 @@ internal static class FleetQualification {
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
         Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
             $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
+    }
+
+    // Food as a strategic resource: Earth's ports open with provisions, a colony ship loads its founders' food from the
+    // yard's store, staffed colony observatories and datacenters earn a crew bonus, a well-fed colony grows sooner, and the
+    // top bar totals the system's food and settlers.
+    private static void VerifyColonySupplies( ) {
+        var table = FleetSimulation.Food;
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        const int home = FleetSimulation.Homeworld;
+        int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" ), europa = SolarCatalog.Find( "europa" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
+            new( mars, 3, 200, [PlanetFacility.Depot, PlanetFacility.Observatory] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        Require( fleet.FoodStock( home ) == table.HomeworldOpeningStock && table.HomeworldOpeningStock >= 2 * table.FoundingProvisions,
+            $"Earth's ports open the campaign with provisions for two colony ships ({fleet.FoodStock( home )})" );
+        Require( fleet.FoodHeld == fleet.FoodStock( home ) + fleet.FoodStock( moon ) + fleet.FoodStock( mars ) + fleet.FoodStock( europa ) &&
+            fleet.Colonists == 9 && fleet.FoodNet == table.HomeworldSurplus - 9 * table.Consumption && fleet.HungryColonies == 0,
+            $"the top bar totals the system's food, its weekly net and its settlers ({fleet.FoodHeld} food, {fleet.FoodNet:+0;-0} a week, {fleet.Colonists} settlers)" );
+
+        // Staffed colony sites earn their crew bonus: science at Mars's observatory, compute at Europa's datacenter.
+        int observatory = FleetSimulation.Facility( PlanetFacility.Observatory ).Output;
+        int datacenter = FleetSimulation.Facility( PlanetFacility.Datacenter ).Output;
+        Require( fleet.Staffed( mars, PlanetFacility.Observatory ) && fleet.SiteOutput( mars, PlanetFacility.Observatory ) == observatory + table.CrewBonus &&
+            fleet.Staffed( europa, PlanetFacility.Datacenter ) && fleet.DatacenterCompute( europa ) == datacenter + table.CrewBonus,
+            "a staffed colony observatory and datacenter earn their crew bonus" );
+
+        // Mars holds far more than abundance-weeks of food and grows sooner; Luna's four weeks do not.
+        Require( fleet.WellFed( mars ) && !fleet.WellFed( moon ) &&
+            fleet.GrowthInterval( mars ) == Math.Max( 1, fleet.GrowthInterval( moon ) * table.AbundanceGrowthPercent / 100 ),
+            $"a well-fed colony waits {table.AbundanceGrowthPercent}% as long for its next settler" );
+
+        // A colony ship loads its founders' provisions from Earth's export store and hands them back if cancelled.
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        int stock = fleet.FoodStock( home );
+        string? block = fleet.ShipOrderBlock( home, HullBlueprint.Colony );
+        Require( block is null && fleet.QueueShip( home, HullBlueprint.Colony ) && fleet.FoodStock( home ) == stock - table.FoundingProvisions,
+            $"a colony ship loads {table.FoundingProvisions} food of provisions at Earth's yard ({block})" );
+        int queued = fleet.YardQueue( home ).Length - 1;
+        Require( fleet.CancelShip( home, queued ) && fleet.FoodStock( home ) == stock, "a cancelled colony ship returns its provisions" );
+        var empty = new FleetSimulation( 3, 37, frontier: true );
+        empty.StartScenario( scenario );
+        empty.PlayerFaction.Ore = empty.ResourceCapacity.Ore;
+        empty.PlayerFaction.Energy = empty.ResourceCapacity.Energy;
+        Require( empty.QueueShip( home, HullBlueprint.Colony ) && empty.QueueShip( home, HullBlueprint.Colony ) &&
+            empty.FoodStock( home ) == table.HomeworldOpeningStock - 2 * table.FoundingProvisions &&
+            empty.ProvisionsShortfall( home ) == Math.Max( 0, table.FoundingProvisions - empty.FoodStock( home ) ),
+            "two colony ships draw down Earth's store, and the shortfall says how much more a third would need" );
+        empty.CancelShip( home, empty.YardQueue( home ).Length - 1 );
+        Require( empty.FoodStock( home ) == table.HomeworldOpeningStock - table.FoundingProvisions, "cancelling one refunds its provisions" );
+        Console.WriteLine( $"PASS: colony supplies (Earth opens with {table.HomeworldOpeningStock} food, {fleet.FoodHeld} held in the system, " +
+            $"Mars grows every {Pacing.DaysOf( fleet.GrowthInterval( mars ) ):0} days, Luna every {Pacing.DaysOf( fleet.GrowthInterval( moon ) ):0})." );
     }
 
     // Receiver Colony starts on Proxima's Receiver World, which is a colony like any other: it eats from its own store, has

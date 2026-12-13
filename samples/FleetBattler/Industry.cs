@@ -492,6 +492,7 @@ internal sealed partial class FleetSimulation {
         if ( blueprint == HullBlueprint.Colony ) {
             if ( YardAt( body ) != 0 ) return "REQUIRES AN ORBITAL SHIPYARD";
             if ( ActiveColonyShips( ) + _colonyReserved >= 2 ) return "COLONY SHIP LIMIT REACHED";
+            if ( ProvisionsShortfall( body ) is > 0 and int food ) return $"NEED {food} FOOD FOR PROVISIONS";
         }
         if ( blueprint == HullBlueprint.Scout && ActiveScouts( ) + _scoutsReserved >= 2 ) return "SCOUT LIMIT REACHED";
         if ( blueprint == HullBlueprint.Miner && ActiveMiners( ) + _minersReserved >= MaxWorkers ) return "CONSTRUCTOR LIMIT REACHED";
@@ -505,6 +506,7 @@ internal sealed partial class FleetSimulation {
         int duration = Manufactured( hull.Duration );
         int index = _yardQueues.Add( body, new( blueprint, Blueprint( blueprint ), hull.Cost, duration ) );
         Spend( hull.Cost );
+        if ( blueprint == HullBlueprint.Colony ) LoadProvisions( body );
         ReserveShip( blueprint, 1 );
         if ( index == 0 ) _yardQueues.ReadyTick[body] = Tick + duration;
         return true;
@@ -513,6 +515,7 @@ internal sealed partial class FleetSimulation {
     internal bool CancelShip( int body, int index ) {
         if ( !CanOpenYard( body ) || (uint)index >= (uint)_yardQueues.Size( body ) ) return false;
         Refund( YardQueue( body )[index].Cost );
+        if ( YardQueue( body )[index].Hull == HullBlueprint.Colony ) UnloadProvisions( body );
         RemoveShipOrder( body, index, Tick );
         return true;
     }
