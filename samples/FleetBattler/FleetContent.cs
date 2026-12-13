@@ -15,13 +15,15 @@ internal static class FleetContent {
             if ( !Directory.Exists( path ) ) throw new DirectoryNotFoundException( $"Missing Fleet Battler content pack: {path}" );
     }
 
-    internal static JsonDocument Read( string file, string table ) {
+    // A pack's file may leave out an optional table, such as research.json's "eras", and keep the bundled rows.
+    internal static JsonDocument Read( string file, string table, bool optional = false ) {
         var records = new Dictionary<string, JsonNode>( StringComparer.OrdinalIgnoreCase );
         foreach ( string directory in new[] { Bundled }.Concat( _packs ) ) {
             string path = Path.Combine( directory, file + ".json" );
             if ( !File.Exists( path ) && directory != Bundled ) continue;
             using var input = File.OpenRead( path );
             var root = JsonNode.Parse( input );
+            if ( optional && directory != Bundled && root?["version"]?.GetValue<int>( ) == 1 && root[table] is null ) continue;
             if ( root?["version"]?.GetValue<int>( ) != 1 || root[table] is not JsonArray rows )
                 throw new InvalidDataException( $"{path} requires version 1 and a {table} array." );
             var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );

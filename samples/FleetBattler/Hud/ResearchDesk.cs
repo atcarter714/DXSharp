@@ -3,12 +3,15 @@ using DXSharp.Graphics;
 
 namespace FleetBattler;
 
+// How the research desk lays out projects: a graph of every era's projects and their links, one era as a list, or
+// the older industry, propulsion, sensors... field tabs.
+internal enum ResearchView { Graph, Eras, Fields }
+
 internal sealed class ResearchDesk {
     internal ResearchBranch Page;
     internal ResearchTopic Project = ResearchTopic.Industry;
-    // The desk opens on projects grouped by era, from Earth orbit to the first crossing; BY FIELD shows the older
-    // industry, propulsion, sensors... tabs instead.
-    internal bool ByField;
+    // The desk opens on the graph: three eras side by side, centred on Era, with each project's links drawn in.
+    internal ResearchView View;
     internal ResearchEra Era;
     internal int EraPage = -1; // -1: the page that holds Project
 
@@ -49,16 +52,23 @@ internal sealed partial class FleetHud {
             Button( w - 93, 12, 76, fleet is null ? "BACK TO TITLE" : "BACK TO FLIGHT", true );
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
-        if ( draw ) Button( w - 175, 12, 76, desk.ByField ? "VIEW BY ERA" : "VIEW BY FIELD", true );
-        if ( Hit( w - 175, 12, 76, 21 ) ) { desk.ByField = !desk.ByField; desk.Select( desk.Project ); return false; }
+        for ( int i = 0; i < ViewLabels.Length; ++i ) {
+            float x = w - 279 + i * 61;
+            if ( draw ) Button( x, 12, 58, ViewLabels[i], true, (int)desk.View == i );
+            if ( Hit( x, 12, 58, 21 ) ) { desk.View = (ResearchView)i; desk.Select( desk.Project ); return false; }
+        }
         int crossingDone = fleet?.CrossingResearched ?? 0;
-        return desk.ByField
-            ? ResearchByField( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height )
-            : ResearchByEra( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone );
+        return desk.View switch {
+            ResearchView.Fields => ResearchByField( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height ),
+            ResearchView.Eras => ResearchByEra( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone ),
+            _ => ResearchGraph( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone )
+        };
     }
 
-    private bool ResearchByEra( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float left, float split, float right, float detail,
-        bool draw, Vector2? click, GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+    private static readonly string[] ViewLabels = ["GRAPH", "LIST", "FIELDS"];
+
+    // The seven era tabs across the top of the graph and list views; a click moves the desk to that era.
+    private bool EraTabs( ResearchDesk desk, FleetSimulation? fleet, float w, float left, bool draw, Vector2? click ) {
         bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
         var catalog = ResearchCatalog.Current;
         int eraCount = (int)ResearchEra.Count;
@@ -74,8 +84,16 @@ internal sealed partial class FleetHud {
                 Button( x, 65, button - 3, fleet is not null && _canvas.TextWidth( counted.Length, 1.04f ) <= button - 15 ? counted : label,
                     era.Length > 0, i == (int)desk.Era );
             }
-            if ( era.Length > 0 && Hit( x, 65, button - 3, 21 ) ) { desk.Select( era[0] ); return false; }
+            if ( era.Length > 0 && Hit( x, 65, button - 3, 21 ) ) { desk.Select( era[0] ); return true; }
         }
+        return false;
+    }
+
+    private bool ResearchByEra( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float left, float split, float right, float detail,
+        bool draw, Vector2? click, GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
+        var catalog = ResearchCatalog.Current;
+        if ( EraTabs( desk, fleet, w, left, draw, click ) ) return false;
         var all = catalog.Era( desk.Era );
         int rows = ResearchDesk.EraRows( h );
         int pages = Math.Max( 1, (all.Length + rows - 1) / rows );

@@ -77,6 +77,8 @@ internal static class FleetQualification {
         AtDayWarp( VerifyCivilianAutomation );
         AtDayWarp( VerifyHullFittings );
         AtDayWarp( VerifyResearchTree );
+        VerifyEraGates( );
+        VerifyResearchGraph( );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -2393,6 +2395,15 @@ internal static class FleetQualification {
             fleet.PlayerFaction.Unlock( next );
             ++taken;
         }
+        // In the campaign the walk stops where a later era still waits for fieldwork; past that gate the rest of the
+        // path is the same projects in the same order.
+        int left = fleet.ResearchPath( hibernation, path );
+        Require( left > 0 && fleet.EraLock( catalog[path[0]].Era ) is { } gate && gate.StartsWith( "OPENS WITH", StringComparison.Ordinal ) &&
+            !fleet.ResearchUnlocked( path[0] ), $"the next step stops at an era gate after {taken} projects ({fleet.EraLock( catalog[path[0]].Era )})" );
+        foreach ( var step in path[..left].ToArray( ) ) {
+            fleet.PlayerFaction.Unlock( step );
+            ++taken;
+        }
         Require( taken == steps && fleet.Researched( hibernation ) && fleet.ResearchPath( hibernation, path ) == 0,
             $"taking the next step {taken} times finishes a {steps}-project path" );
 
@@ -4242,6 +4253,84 @@ internal static class FleetQualification {
     // kilometres a second used to cross its sphere before the capture lit and hit the ground, and one sent to Ceres on
     // the tanks it had before its drive refit ran dry halfway through the capture and flew on past. Each scout here
     // brakes before the sphere where it must, settles into orbit and finishes the survey.
+    // Later eras open with fieldwork in Sol: a share of the era before, surveyed worlds and settled ones.
+    private static void VerifyEraGates( ) {
+        var catalog = ResearchCatalog.Current;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var orbit = catalog.Era( ResearchEra.Orbit ).ToArray( );
+        int needed = (orbit.Length * catalog.Gate( ResearchEra.Cislunar ).PreviousPercent + 99) / 100;
+        int done = orbit.Count( fleet.Researched );
+        Require( fleet.FrontierProgression && needed > done && fleet.EraLock( ResearchEra.Cislunar ) is { } cislunar &&
+            cislunar.Contains( "ORBIT PROJECT", StringComparison.Ordinal ),
+            $"Earth and Moon research waits for {needed} Earth-orbit projects ({fleet.EraLock( ResearchEra.Cislunar )})" );
+        foreach ( var topic in orbit ) fleet.PlayerFaction.Unlock( topic );
+        foreach ( var topic in catalog.Era( ResearchEra.Cislunar ) ) fleet.PlayerFaction.Unlock( topic );
+        Require( fleet.EraLock( ResearchEra.Cislunar ) is null && fleet.EraLock( ResearchEra.Inner ) is { } inner &&
+            inner.Contains( "SURVEY", StringComparison.Ordinal ) && fleet.ResearchBlock( ResearchTopic.Drive ) == inner &&
+            !fleet.ResearchUnlocked( ResearchTopic.Drive ),
+            $"the inner system opens only after surveys beyond Earth ({fleet.EraLock( ResearchEra.Inner )})" );
+        Require( fleet.EraLock( ResearchEra.Interstellar ) is { } stars && stars.Contains( "SETTLED WORLD", StringComparison.Ordinal ),
+            "the crossing to other stars waits for settled worlds across Sol" );
+
+        // Seeded colonies count as surveyed and settled; the sandbox skips the gates entirely.
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        var mars = scenario.Colonies[0] with { Body = SolarCatalog.Find( "mars" ) };
+        var settled = new FleetSimulation( 3, 37, frontier: true );
+        settled.StartScenario( scenario with { Colonies = [scenario.Colonies[0], mars] } );
+        foreach ( var topic in catalog.Era( ResearchEra.Cislunar ) ) settled.PlayerFaction.Unlock( topic );
+        Require( settled.PlayerFaction.Milestones is { Surveyed: >= 2, Settled: >= 2 } && settled.EraLock( ResearchEra.Inner ) is null,
+            $"two settled worlds open the inner system ({settled.PlayerFaction.Milestones})" );
+        var sandbox = new FleetSimulation( 3, 37, frontier: true );
+        sandbox.StartScenario( scenario with { FrontierProgression = false } );
+        bool open = true;
+        for ( var era = ResearchEra.Orbit; era < ResearchEra.Count; ++era ) open &= sandbox.EraLock( era ) is null;
+        Require( open, "outside the campaign every era is open" );
+    }
+
+    // The research graph places every project once, under its same-era prerequisite, inside the area it draws in.
+    private static void VerifyResearchGraph( ) {
+        var catalog = ResearchCatalog.Current;
+        int placed = 0;
+        bool tree = true;
+        for ( var era = ResearchEra.Orbit; era < ResearchEra.Count; ++era ) {
+            var nodes = ResearchGraphLayout.Era( era );
+            placed += nodes.Length;
+            for ( int i = 0; i < nodes.Length; ++i ) {
+                var node = nodes[i];
+                tree &= node.Row == i && catalog[node.Topic].Era == era;
+                if ( node.Parent >= 0 )
+                    tree &= node.Parent < i && node.Depth == nodes[node.Parent].Depth + 1 &&
+                        catalog[node.Topic].Requires.Contains( nodes[node.Parent].Topic );
+                else tree &= node.Depth == 0;
+                foreach ( var required in catalog[node.Topic].Requires ) // same-era prerequisites always sit above
+                    for ( int j = i + 1; j < nodes.Length; ++j ) tree &= nodes[j].Topic != required;
+            }
+        }
+        Require( placed == catalog.Count && tree, $"the research graph places all {catalog.Count} projects as same-era trees ({placed})" );
+
+        foreach ( var (w, h) in new[] { (660f, 500f), (800f, 500f), (1200f, 675f) } ) {
+            bool inside = true, apart = true;
+            float pane = w - 16 - Math.Clamp( w * .3f, 170, 260 ) - 12; // the detail pane starts here
+            for ( var window = ResearchEra.Orbit; window < ResearchEra.Count; ++window ) {
+                var rects = new List<(float X, float Y, float W, float H)>( );
+                for ( int t = 0; t < catalog.Count; ++t )
+                    if ( FleetHud.GraphNodeRect( window, (ResearchTopic)t, w, h ) is { } r ) {
+                        inside &= r.X >= 16 && r.Width > 40 && r.Y >= FleetHud.GraphTop && r.Y + r.Height <= h - 62 && r.X + r.Width <= pane;
+                        rects.Add( r );
+                    }
+                foreach ( var a in rects )
+                    foreach ( var b in rects )
+                        if ( a != b ) apart &= a.X + a.W <= b.X || b.X + b.W <= a.X || a.Y + a.H <= b.Y || b.Y + b.H <= a.Y;
+                inside &= rects.Count > 0;
+            }
+            Require( inside && apart, $"graph projects fit the {w}x{h} desk without overlapping" );
+        }
+        Require( FleetHud.GraphFirstEra( ResearchEra.Orbit ) == 0 && FleetHud.GraphFirstEra( ResearchEra.Inner ) == 1 &&
+            FleetHud.GraphFirstEra( ResearchEra.Interstellar ) == (int)ResearchEra.Count - FleetHud.GraphColumns,
+            "the graph centres on the chosen era where it can" );
+    }
+
     private static void VerifySmallBodyArrivals( ) {
         foreach ( string id in new[] { "pallas", "psyche", "ceres" } ) {
             int target = Ephemeris.Sol.Find( id );

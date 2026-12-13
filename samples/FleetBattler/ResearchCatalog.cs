@@ -16,10 +16,16 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
     int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
     ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0 );
 
+// What opens an era of research in a campaign: a share of the era before it researched, worlds surveyed beyond the
+// homeworld, and worlds settled. The player learns Sol before the projects that reach past it, and the deep-space and
+// interstellar eras wait on a real foothold across the system. research.json's "eras" rows set the numbers.
+internal readonly record struct EraGate( int PreviousPercent, int Surveyed, int Settled );
+
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
         using var document = FleetContent.Read( "research", "projects" );
-        return Parse( document.RootElement );
+        using var eras = FleetContent.Read( "research", "eras", optional: true );
+        return Parse( document.RootElement, eras.RootElement.GetProperty( "eras" ) );
     } );
     private readonly Technology[] _projects;
     private readonly ResearchTopic[][] _branches;
@@ -27,8 +33,9 @@ internal sealed class ResearchCatalog {
     private readonly Dictionary<string, ResearchTopic> _ids;
     private readonly ResearchTopic[][] _eras;
     private readonly ResearchTopic[] _crossing;
-    private ResearchCatalog( Technology[] projects, ResearchTopic[][] branches, Dictionary<string, ResearchTopic> ids ) {
-        (_projects, _branches, _ids) = (projects, branches, ids);
+    private readonly EraGate[] _gates;
+    private ResearchCatalog( Technology[] projects, ResearchTopic[][] branches, Dictionary<string, ResearchTopic> ids, EraGate[] gates ) {
+        (_projects, _branches, _ids, _gates) = (projects, branches, ids, gates);
         _eras = Enumerable.Range( 0, (int)ResearchEra.Count )
             .Select( era => Enumerable.Range( 0, projects.Length ).Where( i => (int)projects[i].Era == era ).Select( i => (ResearchTopic)i ).ToArray( ) )
             .ToArray( );
@@ -37,6 +44,8 @@ internal sealed class ResearchCatalog {
 
     // Every project of one era, in research.json order.
     internal ReadOnlySpan<ResearchTopic> Era( ResearchEra era ) => _eras[(int)era];
+
+    internal EraGate Gate( ResearchEra era ) => _gates[(int)era];
 
     // The projects research.json marks "crossing": the first expedition to another star needs all of them.
     internal ReadOnlySpan<ResearchTopic> Crossing => _crossing;
@@ -76,7 +85,8 @@ internal sealed class ResearchCatalog {
         return Parse( document.RootElement );
     }
 
-    internal static ResearchCatalog Parse( JsonElement root ) {
+    // Era gates come from root's own "eras" array, or from eras when content packs were merged into it.
+    internal static ResearchCatalog Parse( JsonElement root, JsonElement? eras = null ) {
         if ( Number( root, "version", 1, 1 ) != 1 ) throw new InvalidDataException( "Unsupported research catalog version." );
         var ids = Enum.GetValues<ResearchTopic>( ).Where( t => t != ResearchTopic.Count )
             .ToDictionary( t => t.ToString( ), t => t, StringComparer.OrdinalIgnoreCase );
@@ -125,7 +135,14 @@ internal sealed class ResearchCatalog {
         if ( branches.Any( branch => branch.Count == 0 ) ) throw new InvalidDataException( "Research categories require at least one project." );
         var marks = new byte[projects.Length];
         for ( int i = 0; i < projects.Length; ++i ) Visit( (ResearchTopic)i );
-        return new( projects, branches.Select( branch => branch.ToArray( ) ).ToArray( ), ids );
+        var gates = new EraGate[(int)ResearchEra.Count];
+        if ( eras is { } merged || root.TryGetProperty( "eras", out merged ) )
+            foreach ( var row in merged.EnumerateArray( ) ) {
+                var era = Named<ResearchEra>( row, "id" );
+                if ( era == ResearchEra.Count ) throw new InvalidDataException( "Unknown research era." );
+                gates[(int)era] = new( Number( row, "previousPercent", 0, 100, 0 ), Number( row, "surveyed", 0, 200, 0 ), Number( row, "settled", 0, 100, 0 ) );
+            }
+        return new( projects, branches.Select( branch => branch.ToArray( ) ).ToArray( ), ids, gates );
 
         void Visit( ResearchTopic topic ) {
             ref byte mark = ref marks[(int)topic];
