@@ -3,13 +3,18 @@ using System.Text.Json;
 namespace FleetBattler;
 
 internal enum ResearchBranch { Industry, Propulsion, Sensors, Warfare, Infrastructure, Doctrine, Computing, Count }
+// How far from Earth a project takes the player, from the first orbital yards to the first crossing to another star.
+// The research desk groups projects by era; research.json gives each row one, and a row without one (a mod's) takes
+// the latest era among its prerequisites.
+internal enum ResearchEra { Orbit, Cislunar, Inner, Belt, Jovian, Outer, Interstellar, Count }
 internal enum ResearchFieldwork { FrontierSurvey, OffworldExtraction }
 internal enum ContentArt : uint { Scout, Miner, Corvette, Yard, Mine, Lab, Receiver, Flyby, Burn }
 
 internal sealed record Technology( string Name, string Benefit, string Description, ContentArt Artwork,
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
-    int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null );
+    int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
+    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -20,8 +25,29 @@ internal sealed class ResearchCatalog {
     private readonly ResearchTopic[][] _branches;
 
     private readonly Dictionary<string, ResearchTopic> _ids;
-    private ResearchCatalog( Technology[] projects, ResearchTopic[][] branches, Dictionary<string, ResearchTopic> ids ) =>
+    private readonly ResearchTopic[][] _eras;
+    private readonly ResearchTopic[] _crossing;
+    private ResearchCatalog( Technology[] projects, ResearchTopic[][] branches, Dictionary<string, ResearchTopic> ids ) {
         (_projects, _branches, _ids) = (projects, branches, ids);
+        _eras = Enumerable.Range( 0, (int)ResearchEra.Count )
+            .Select( era => Enumerable.Range( 0, projects.Length ).Where( i => (int)projects[i].Era == era ).Select( i => (ResearchTopic)i ).ToArray( ) )
+            .ToArray( );
+        _crossing = Enumerable.Range( 0, projects.Length ).Where( i => projects[i].Crossing ).Select( i => (ResearchTopic)i ).ToArray( );
+    }
+
+    // Every project of one era, in research.json order.
+    internal ReadOnlySpan<ResearchTopic> Era( ResearchEra era ) => _eras[(int)era];
+
+    // The projects research.json marks "crossing": the first expedition to another star needs all of them.
+    internal ReadOnlySpan<ResearchTopic> Crossing => _crossing;
+
+    // Projects that list this one as a prerequisite.
+    internal int Dependents( ResearchTopic topic, Span<ResearchTopic> found ) {
+        int count = 0;
+        for ( int i = 0; i < _projects.Length && count < found.Length; ++i )
+            if ( Array.IndexOf( _projects[i].Requires, topic ) >= 0 ) found[count++] = (ResearchTopic)i;
+        return count;
+    }
     internal int Count => _projects.Length;
     internal ResearchTopic Resolve( string id ) => _ids.TryGetValue( id, out var topic ) ? topic
         : throw new InvalidDataException( $"Unknown research project '{id}'." );
@@ -89,7 +115,9 @@ internal sealed class ResearchCatalog {
                 item.TryGetProperty( "pulseEffect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
                 Number( item, "exhaustPercent", 100, 1000, 100 ),
                 Number( item, "researchThroughput", 0, 8, topic == ids.GetValueOrDefault( "ParallelComputing", ResearchTopic.Count ) ? 1 : 0 ),
-                partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null );
+                partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null,
+                item.TryGetProperty( "era", out var era ) ? Named<ResearchEra>( era ) : ResearchEra.Count,
+                item.TryGetProperty( "crossing", out var crossing ) && crossing.ValueKind == JsonValueKind.True );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );
@@ -108,6 +136,11 @@ internal sealed class ResearchCatalog {
                     throw new InvalidDataException( $"Conflicting prerequisite for {topic}." );
                 Visit( required );
             }
+            // A row without an era takes its latest prerequisite's; one with an era may not come before a prerequisite.
+            var project = projects[(int)topic]!;
+            var latest = project.Requires.Select( required => projects[(int)required]!.Era ).DefaultIfEmpty( ResearchEra.Orbit ).Max( );
+            if ( project.Era == ResearchEra.Count ) projects[(int)topic] = project with { Era = latest };
+            else if ( project.Era < latest ) throw new InvalidDataException( $"Research project {topic} comes in an earlier era than its prerequisites." );
             mark = 2;
         }
     }
@@ -131,5 +164,29 @@ internal sealed class ResearchCatalog {
         if ( name is not null && Enum.TryParse( name, ignoreCase: true, out T result ) &&
              string.Equals( Enum.GetName( result ), name, StringComparison.OrdinalIgnoreCase ) ) return result;
         throw new InvalidDataException( $"Unknown {typeof(T).Name} '{name}'." );
+    }
+}
+
+// What finishing a project opens up, for the research desk: the projects that list it as a prerequisite, then the hulls,
+// ship modules, hull fittings and structures whose content rows require it.
+internal static class ResearchUnlocks {
+    internal static List<string> Of( ResearchTopic topic ) {
+        var names = new List<string>( );
+        Span<ResearchTopic> dependents = stackalloc ResearchTopic[ResearchCatalog.Current.Count];
+        foreach ( var dependent in dependents[..ResearchCatalog.Current.Dependents( topic, dependents )] )
+            names.Add( ResearchCatalog.Current[dependent].Name );
+        foreach ( var role in Enum.GetValues<HullRole>( ) )
+            if ( GameCatalog.Hull( role ).Requirement == topic ) names.Add( $"{GameCatalog.Hull( role ).Name.ToUpperInvariant( )} HULL" );
+        for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
+            foreach ( var module in GameCatalog.Options( slot ) )
+                if ( module.Requirement == topic ) names.Add( module.Name.ToUpperInvariant( ) );
+        for ( var slot = (FitSlot)0; slot < FitSlot.Count; ++slot )
+            foreach ( var fitting in Fittings.Options( slot ) )
+                if ( fitting.Requirement == topic ) names.Add( fitting.Name.ToUpperInvariant( ) );
+        foreach ( var facility in Enum.GetValues<PlanetFacility>( ) ) {
+            var plan = GameCatalog.Facility( facility );
+            if ( plan.Requirement == topic || plan.BuildRequirement == topic ) names.Add( plan.Name.ToUpperInvariant( ) );
+        }
+        return names;
     }
 }

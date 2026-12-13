@@ -227,7 +227,7 @@ internal sealed class PlayerState {
         var (scout, builder) = firstCrossing ? Fleet.ReadyExpeditionCrew() : (-1, -1);
         string? readiness = firstCrossing ? $"CREW {(scout >= 0 ? 1 : 0) + (builder >= 0 ? 1 : 0)}/2 / {Fleet.Ore}/{cost.Ore} ORE / {Fleet.Energy}/{cost.Energy} EN" : null;
         return new( source, RouteTarget, status, block, automaticCrew ? 2 : Selection.Count, CanSurvey: canSurvey, Quote: quote,
-            RallyCrew: firstCrossing, FusionResearch: firstCrossing && !Fleet.FusionUpgrade, Readiness: readiness );
+            RallyCrew: firstCrossing, FusionResearch: firstCrossing && (!Fleet.FusionUpgrade || Fleet.MissingCrossing is not null), Readiness: readiness );
     }
 
     private string? SuggestedCrewBlock() {
@@ -287,8 +287,9 @@ internal sealed class PlayerState {
             case GalaxyAction.FusionResearch:
                 Galaxy = false;
                 SelectTab( CommandTab.Research );
-                Panels.ResearchBranch = ResearchCatalog.Current.PageOf( ResearchTopic.Fusion );
-                ResearchDesk.Select( ResearchTopic.Fusion );
+                var crossing = Fleet.FusionUpgrade ? Fleet.MissingCrossing ?? ResearchTopic.Fusion : ResearchTopic.Fusion;
+                Panels.ResearchBranch = ResearchCatalog.Current.PageOf( crossing );
+                ResearchDesk.Select( crossing );
                 break;
             case GalaxyAction.Move: IssueTravel( survey: false ); break;
             case GalaxyAction.Survey: IssueTravel( survey: true ); break;

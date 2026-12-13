@@ -6,11 +6,24 @@ namespace FleetBattler;
 internal sealed class ResearchDesk {
     internal ResearchBranch Page;
     internal ResearchTopic Project = ResearchTopic.Industry;
+    // The desk opens on projects grouped by era, from Earth orbit to the first crossing; BY FIELD shows the older
+    // industry, propulsion, sensors... tabs instead.
+    internal bool ByField;
+    internal ResearchEra Era;
+    internal int EraPage = -1; // -1: the page that holds Project
 
     internal void Select( ResearchTopic topic ) {
         Project = topic;
         Page = ResearchCatalog.Current.PageOf( topic );
+        Era = ResearchCatalog.Current[topic].Era;
+        EraPage = -1;
     }
+
+    internal const float EraRowHeight = 31;
+    internal static int EraRows( float hudHeight ) => Math.Max( 3, (int)((hudHeight - 180) / EraRowHeight) );
+
+    internal static readonly string[] EraLabels = ["ORBIT", "CISLUNAR", "INNER", "BELT", "JOVIAN", "OUTER", "STARS"];
+    internal static readonly string[] EraTitles = ["EARTH ORBIT", "EARTH AND MOON", "INNER SYSTEM", "ASTEROID BELT", "GIANT PLANETS", "OUTER SYSTEM", "TO THE STARS"];
 }
 
 internal sealed partial class FleetHud {
@@ -36,6 +49,85 @@ internal sealed partial class FleetHud {
             Button( w - 93, 12, 76, fleet is null ? "BACK TO TITLE" : "BACK TO FLIGHT", true );
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
+        if ( draw ) Button( w - 175, 12, 76, desk.ByField ? "VIEW BY ERA" : "VIEW BY FIELD", true );
+        if ( Hit( w - 175, 12, 76, 21 ) ) { desk.ByField = !desk.ByField; desk.Select( desk.Project ); return false; }
+        int crossingDone = fleet?.CrossingResearched ?? 0;
+        return desk.ByField
+            ? ResearchByField( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height )
+            : ResearchByEra( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone );
+    }
+
+    private bool ResearchByEra( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float left, float split, float right, float detail,
+        bool draw, Vector2? click, GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
+        var catalog = ResearchCatalog.Current;
+        int eraCount = (int)ResearchEra.Count;
+        float button = (w - 2*left) / eraCount;
+        for ( int i = 0; i < eraCount; ++i ) {
+            float x = left + button * i;
+            var era = catalog.Era( (ResearchEra)i );
+            if ( draw ) {
+                int done = 0;
+                if ( fleet is not null ) foreach ( var topic in era ) if ( fleet.Researched( topic ) ) ++done;
+                string label = ResearchDesk.EraLabels[i];
+                string counted = $"{label} {done}/{era.Length}";
+                Button( x, 65, button - 3, fleet is not null && _canvas.TextWidth( counted.Length, 1.04f ) <= button - 15 ? counted : label,
+                    era.Length > 0, i == (int)desk.Era );
+            }
+            if ( era.Length > 0 && Hit( x, 65, button - 3, 21 ) ) { desk.Select( era[0] ); return false; }
+        }
+        var all = catalog.Era( desk.Era );
+        int rows = ResearchDesk.EraRows( h );
+        int pages = Math.Max( 1, (all.Length + rows - 1) / rows );
+        if ( desk.EraPage < 0 ) {
+            int at = 0;
+            for ( int i = 0; i < all.Length; ++i ) if ( all[i] == desk.Project ) at = i;
+            desk.EraPage = at / rows;
+        }
+        int page = Math.Min( desk.EraPage, pages - 1 );
+        var topics = all.Slice( page * rows, Math.Min( rows, all.Length - page * rows ) );
+        if ( draw ) {
+            string heading = ResearchDesk.EraTitles[(int)desk.Era];
+            if ( desk.Era == ResearchEra.Interstellar && catalog.Crossing.Length > 0 && fleet is not null )
+                heading += $" / CROSSING {crossingDone} OF {catalog.Crossing.Length}";
+            _canvas.FitText( heading, left, 101, split - left - (pages > 1 ? 95 : 0), 1.35f, White );
+            if ( pages > 1 ) Button( split - 89, 92, 89, $"PAGE {page + 1}/{pages}", true );
+        }
+        if ( pages > 1 && Hit( split - 89, 92, 89, 21 ) ) {
+            desk.EraPage = (page + 1) % pages;
+            desk.Project = all[desk.EraPage * rows];
+            return false;
+        }
+        for ( int i = 0; i < topics.Length; ++i ) {
+            var topic = topics[i];
+            var project = FleetSimulation.Tech( topic );
+            float y = 120 + i * ResearchDesk.EraRowHeight, tall = ResearchDesk.EraRowHeight - 3;
+            if ( draw ) {
+                var (state, tint) = ResearchState( fleet, topic );
+                _canvas.Rect( left, y, split - left, tall, desk.Project == topic ? Active : Well );
+                _canvas.Rect( left, y, 2, tall, tint, 3 );
+                _canvas.FitText( project.Name, left + 8, y + 5, split - left - 14, 1, White );
+                string field = ResearchLabels[(int)project.Branch];
+                if ( project.Crossing ) field += " / CROSSING";
+                _canvas.FitText( state is null ? field : $"{field} / {state}", left + 8, y + 18, split - left - 14, .85f, state is null ? Label : tint );
+            }
+            if ( Hit( left, y, split - left, tall ) ) { desk.Project = topic; return false; }
+        }
+        return ResearchDetail( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone );
+    }
+
+    // A project's state on the research desk, and the tint it is drawn in: complete, active, ready, or what blocks it.
+    private static (string? State, Vector4 Tint) ResearchState( FleetSimulation? fleet, ResearchTopic topic ) {
+        if ( fleet is null ) return (null, Label);
+        if ( fleet.Researched( topic ) ) return ("COMPLETE", SpaceDraw.Cyan);
+        if ( fleet.ActiveResearch == topic ) return ("IN PROGRESS", SpaceDraw.Cyan);
+        if ( !fleet.ResearchUnlocked( topic ) ) return ("LOCKED", Disabled);
+        return fleet.ResearchBlock( topic ) is { } block ? (block, EnergyTint) : ("READY TO START", SpaceDraw.Cyan);
+    }
+
+    private bool ResearchByField( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float left, float split, float right, float detail,
+        bool draw, Vector2? click, GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height ) {
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
         int branchCount = (int)ResearchBranch.Count;
         float button = (w - 2*left) / branchCount;
         for ( int i = 0; i < branchCount; ++i ) {
@@ -71,6 +163,13 @@ internal sealed partial class FleetHud {
             }
             if ( Hit( left, y, split - left, rowHeight - 4 ) ) { desk.Select( topic ); return false; }
         }
+        return ResearchDetail( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height,
+            fleet?.CrossingResearched ?? 0 );
+    }
+
+    private bool ResearchDetail( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float left, float split, float right, float detail,
+        bool draw, Vector2? click, GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
         var tech = FleetSimulation.Tech( desk.Project );
         float artHeight = Math.Clamp( h * .17f, 42, 110 );
         float title = 100 + artHeight;
@@ -83,11 +182,33 @@ internal sealed partial class FleetHud {
         }
         float linkY = title + Math.Min( 97, Math.Max( 55, action-title-53 ) );
         foreach ( var prerequisite in tech.Requires ) {
-            if ( linkY + 21 >= action ) break;
+            if ( linkY + 21 >= action - 10 ) break;
             if ( draw ) Button( right, linkY, detail, $"{(fleet?.Researched( prerequisite ) == true ? "DONE" : "REQUIRES")} / {FleetSimulation.Tech( prerequisite ).Name}", true );
             if ( Hit( right, linkY, detail, 21 ) ) { desk.Select( prerequisite ); return false; }
             linkY += 23;
         }
+        // What the project opens up, and how far the player still is from it.
+        if ( draw && linkY + 12 <= action - 10 ) {
+            var unlocks = ResearchUnlocks.Of( desk.Project );
+            _canvas.FitText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
+                right, linkY + 2, detail, .9f, Label );
+            linkY += 14;
+        }
+        int pathLength = 0;
+        ResearchTopic? next = null;
+        if ( fleet is not null && !fleet.Researched( desk.Project ) ) {
+            Span<ResearchTopic> path = stackalloc ResearchTopic[ResearchCatalog.Current.Count];
+            pathLength = fleet.ResearchPath( desk.Project, path );
+            next = fleet.NextResearchStep( desk.Project );
+        }
+        if ( draw && linkY + 12 <= action - 10 && (pathLength > 1 || tech.Crossing) ) {
+            string path = pathLength > 1 ? $"PATH / {pathLength - 1} PROJECTS FIRST" : "PATH / NO PREREQUISITES LEFT";
+            if ( tech.Crossing ) path += $" / CROSSING {crossingDone} OF {ResearchCatalog.Current.Crossing.Length}";
+            _canvas.FitText( path, right, linkY + 2, detail, .9f, ScienceTint );
+        }
+        // A locked project offers to start the first step on its path instead.
+        bool stepOffer = fleet is not null && fleet.ActiveResearch != desk.Project && !fleet.CanResearch( desk.Project ) &&
+            next is { } step && step != desk.Project && fleet.CanResearch( step );
         if ( draw ) {
             Cost( fleet is null ? tech.Cost : fleet.ResearchStartCost( tech ), left, action );
             if ( fleet is not null ) {
@@ -98,12 +219,14 @@ internal sealed partial class FleetHud {
                         _canvas.FitText( $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", left, action - 13, split - left - 12, 1, ScienceTint );
                 } else if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
                     _canvas.FitText( $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", left, action - 13, split - left - 12, 1, ScienceTint );
-                Button( right, action, detail, active ? "CANCEL PROJECT" : fleet.ResearchBlock( desk.Project ) ?? "START PROJECT", active || fleet.CanResearch( desk.Project ) );
+                Button( right, action, detail, active ? "CANCEL PROJECT" : stepOffer ? $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}"
+                    : fleet.ResearchBlock( desk.Project ) ?? "START PROJECT", active || stepOffer || fleet.CanResearch( desk.Project ) );
             }
             Submit( commands!, pipeline!, upload!, width, height );
         }
         if ( fleet is not null && Hit( right, action, detail, 21 ) ) {
             if ( fleet.ActiveResearch == desk.Project ) fleet.CancelResearch();
+            else if ( stepOffer && fleet.StartResearch( next!.Value ) ) desk.Select( next.Value );
             else fleet.StartResearch( desk.Project );
         }
         return false;
