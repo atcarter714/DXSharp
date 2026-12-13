@@ -389,6 +389,13 @@ internal sealed class PlayerState {
         _cues.Cue( SoundCue.Order );
     }
 
+    internal void Rescue( ) {
+        if ( Fleet.RescueBlock( Selection.Ships ) is { } reason ) { Notify( reason ); return; }
+        int sent = Fleet.Rescue( Selection.Ships );
+        Notify( sent > 0 ? $"TANKER RESCUE / {sent} FUEL DELIVERY(S) UNDER WAY" : "NO ELIGIBLE TANKER OR SHIP" );
+        if ( sent > 0 ) _cues.Cue( SoundCue.Order );
+    }
+
     internal void Settle( int body ) {
         var unit = Fleet.FindColonyShip( body, Selection.Ships );
         if ( Fleet.ColonyBlock( body, unit ) is { } reason ) { Notify( reason ); return; }

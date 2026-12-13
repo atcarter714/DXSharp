@@ -9,6 +9,7 @@ internal sealed class SystemAlerts {
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
     private int _sitesHeard, _buildsHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
     private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _disputesSeen;
+    private int _awaitingRescue, _rescueCheck, _abandonedSeen;
     private string? _hostileAlert;
     private long _hostileAlertUntil;
 
@@ -24,6 +25,8 @@ internal sealed class SystemAlerts {
     // The hostile banner to show at this time, if one is still up.
     internal string? Banner( long now ) => now < _hostileAlertUntil ? _hostileAlert : null;
 
+    private const int RescueCheckTicks = 30;
+
     internal void Reset( FleetSimulation fleet ) {
         _launchesSeen = fleet.ShipsLaunched;
         _raidersSeen = fleet.ActiveRaids;
@@ -34,6 +37,9 @@ internal sealed class SystemAlerts {
         _foodWarningsSeen = fleet.FoodWarningsRaised;
         _departuresSeen = fleet.ColonistsDeparted;
         _disputesSeen = fleet.DisputesOpened;
+        _awaitingRescue = fleet.AwaitingRescue;
+        _rescueCheck = fleet.Tick;
+        _abandonedSeen = fleet.AbandonedFuelDeliveries;
         _dispatchesSeen = fleet.DispatchCount;
         _hostileAlert = null;
         _shotsHeard = fleet.ShotsFired;
@@ -148,6 +154,21 @@ internal sealed class SystemAlerts {
             _disputesSeen = fleet.DisputesOpened;
             _player.Notify( $"{fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} DISPUTE / BELT TRADE HALTED / MEDIATE OR BACK A SIDE" );
             _cues.Cue( SoundCue.Hostile );
+        }
+        if ( _abandonedSeen != fleet.AbandonedFuelDeliveries ) {
+            _abandonedSeen = fleet.AbandonedFuelDeliveries;
+            int ship = fleet.LastAbandonedRecipient;
+            string target = fleet.Alive( ship ) ? _player.UnitName( new( fleet.SquadronOf( ship ), ship ) ) : "ITS TARGET";
+            _player.Notify( $"TANKER CAN'T REACH {target} / DELIVERY CANCELLED" );
+            _cues.Cue( SoundCue.Hostile );
+        }
+        // Stranded ships are counted twice a day of game time rather than every frame: the count walks every ship.
+        if ( fleet.TrueScale && fleet.Tick - _rescueCheck >= RescueCheckTicks ) {
+            _rescueCheck = fleet.Tick;
+            int awaiting = fleet.AwaitingRescue;
+            if ( awaiting > _awaitingRescue )
+                _player.Notify( awaiting == 1 ? "SHIP STRANDED / SELECT IT AND PRESS TANKER RESCUE" : $"{awaiting} SHIPS STRANDED / SELECT ONE AND PRESS TANKER RESCUE" );
+            _awaitingRescue = awaiting;
         }
     }
 }

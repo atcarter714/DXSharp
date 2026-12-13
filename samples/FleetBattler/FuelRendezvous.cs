@@ -11,10 +11,15 @@ internal sealed partial class FleetSimulation {
         return Alive( target ) && ShipGeneration( target ) == order.FuelGeneration ? target : -1;
     }
 
+    // The Sol flight state, for qualification checks that need a ship's tanks.
+    internal FlightStore? SolFlight => _flight;
+
     internal double FuelCargo( int ship ) => _flight is { } flight && Alive( ship ) ? flight.CargoTons[ship] : 0;
 
     internal int CompletedFuelDeliveries { get; private set; }
     internal double DeliveredPropellantTons { get; private set; }
+    internal int AbandonedFuelDeliveries { get; private set; }
+    internal int LastAbandonedRecipient { get; private set; } = -1;
 
     // Early recovery capability: ordinary ships can donate compatible drive propellant.
     // Dedicated cargo tankers can later use the same rendezvous protocol.
@@ -30,7 +35,121 @@ internal sealed partial class FleetSimulation {
             Body = (byte)(flight.Body[recipient] + 1), Target = _ships.Positions[recipient],
             Transfer = InTransit( _ships.Positions[donor], _ships.Positions[recipient] )
         } );
+        LoadForDelivery( donor, recipient );
         return true;
+    }
+
+    // Share of the recipient's shortfall a tanker loads on top, for what its own drive and the recipient's drift use up.
+    internal const double DeliveryMargin = 1.25;
+
+    // A tanker leaving port takes on only the propellant the delivery needs, with a margin. A full hold is heavy enough
+    // to keep a laden tanker short of Mars; a scout's worth leaves it light enough to fly most of the inner system.
+    private void LoadForDelivery( int donor, int recipient ) {
+        var flight = _flight!;
+        var pilots = _pilots!;
+        if ( flight.CargoCapacity[donor] <= 0 || flight.Mode[donor] != FlightMode.Coast || !RefuelsAt( flight.Body[donor] ) ||
+             pilots.Phase[donor] is not (PilotPhase.Planning or PilotPhase.Arrived or PilotPhase.Trimming) ) return;
+        double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons + flight.CargoTons[recipient];
+        double load = Math.Min( flight.CargoCapacity[donor], Math.Max( 0, full - flight.Tons[recipient] ) * DeliveryMargin );
+        double unload = flight.CargoTons[donor] - load;
+        if ( unload <= 0 ) return;
+        flight.CargoTons[donor] = load;
+        flight.Tons[donor] -= unload;
+    }
+
+    // ----- Rescue: the orders panel's one-button tanker dispatch -----
+
+    // Share of a full tank below which the HUD offers a rescue, as well as for any ship its pilot has stranded.
+    internal const float LowPropellantFraction = .2f;
+
+    // Whether a friendly ship is stranded or running low and could take on propellant.
+    internal bool NeedsPropellant( int ship ) {
+        if ( !TrueScale || !Alive( ship ) || SideOf( ship ) != 0 ) return false;
+        var flight = _flight!;
+        var drive = ShipDrive( Role( SquadronOf( ship ) ), flight.Faction[ship] );
+        if ( flight.Tons[ship] >= drive.FullTons + flight.CargoTons[ship] ) return false;
+        if ( _pilots!.Phase[ship] == PilotPhase.Stranded ) return true;
+        double left = flight.Tons[ship] - flight.InertTons( ship );
+        return drive.PropellantTons > 0 && left < drive.PropellantTons * LowPropellantFraction;
+    }
+
+    // A friendly tanker with fuel in its hold and no delivery already under way.
+    internal bool AvailableTanker( int ship ) => TrueScale && Alive( ship ) && SideOf( ship ) == 0 &&
+        Role( SquadronOf( ship ) ) == HullRole.Tanker && _flight!.CargoTons[ship] > 0 && _ships.Orders[ship].FuelTarget == 0;
+
+    // Whether some tanker is already flying fuel to this ship.
+    internal bool RescueUnderWay( int ship ) {
+        for ( int donor = 0; donor < Count; ++donor )
+            if ( Alive( donor ) && FuelRecipient( new( SquadronOf( donor ), donor ) ) == ship ) return true;
+        return false;
+    }
+
+    // The nearest available tanker to a ship, or -1.
+    internal int NearestTanker( int recipient ) {
+        int best = -1;
+        float distance = float.MaxValue;
+        for ( int ship = 0; ship < Count; ++ship ) {
+            if ( ship == recipient || !AvailableTanker( ship ) ) continue;
+            float d = WorldPoint.DistanceSquared( _ships.Positions[ship], _ships.Positions[recipient] );
+            if ( d < distance ) { distance = d; best = ship; }
+        }
+        return best;
+    }
+
+    // The nearest ship short of propellant that no tanker is serving yet, or -1.
+    internal int NearestStranded( int tanker ) {
+        int best = -1;
+        float distance = float.MaxValue;
+        for ( int ship = 0; ship < Count; ++ship ) {
+            if ( ship == tanker || !NeedsPropellant( ship ) || RescueUnderWay( ship ) ) continue;
+            float d = WorldPoint.DistanceSquared( _ships.Positions[ship], _ships.Positions[tanker] );
+            if ( d < distance ) { distance = d; best = ship; }
+        }
+        return best;
+    }
+
+    // Why the selection cannot start a rescue, or null when the RESCUE button would send a tanker.
+    internal string? RescueBlock( ReadOnlySpan<bool> selected ) {
+        if ( !TrueScale ) return "RESCUE NEEDS THE SOLAR FLIGHT MODEL";
+        bool tanker = false, needy = false, served = false;
+        for ( int ship = 0; ship < Math.Min( Count, selected.Length ); ++ship ) {
+            if ( !selected[ship] ) continue;
+            if ( AvailableTanker( ship ) ) {
+                tanker = true;
+                if ( NearestStranded( ship ) >= 0 ) return null;
+            } else if ( NeedsPropellant( ship ) ) {
+                needy = true;
+                if ( RescueUnderWay( ship ) ) served = true;
+                else if ( NearestTanker( ship ) >= 0 ) return null;
+            }
+        }
+        return served ? "TANKER ALREADY ON THE WAY" : tanker ? "NO SHIP NEEDS PROPELLANT" : needy ? "NO LOADED TANKER AVAILABLE" : "SELECT A STRANDED SHIP OR A TANKER";
+    }
+
+    // Selected tankers fly to the nearest ships short of propellant; selected ships short of propellant call the nearest
+    // free tanker. Returns how many deliveries started.
+    internal int Rescue( ReadOnlySpan<bool> selected ) {
+        if ( !TrueScale ) return 0;
+        int sent = 0;
+        for ( int ship = 0; ship < Math.Min( Count, selected.Length ); ++ship ) {
+            if ( !selected[ship] ) continue;
+            if ( AvailableTanker( ship ) ) {
+                if ( NearestStranded( ship ) is >= 0 and var recipient && OrderFuelRendezvous( ship, recipient ) ) ++sent;
+            } else if ( NeedsPropellant( ship ) && !RescueUnderWay( ship ) && NearestTanker( ship ) is >= 0 and var donor &&
+                        OrderFuelRendezvous( donor, ship ) ) ++sent;
+        }
+        return sent;
+    }
+
+    // Friendly ships short of propellant with no tanker on the way, for the alert.
+    internal int AwaitingRescue {
+        get {
+            if ( !TrueScale ) return 0;
+            int count = 0;
+            for ( int ship = 0; ship < Count; ++ship )
+                if ( NeedsPropellant( ship ) && _pilots!.Phase[ship] == PilotPhase.Stranded && !RescueUnderWay( ship ) ) ++count;
+            return count;
+        }
     }
 
     // Transfer only when both ships are coasting in the same reference frame, at a safe
@@ -63,7 +182,13 @@ internal sealed partial class FleetSimulation {
             int recipient = order.FuelTarget - 1;
             bool valid = Alive( recipient ) && ShipGeneration( recipient ) == order.FuelGeneration &&
                 SideOf( donor ) == 0 && SideOf( recipient ) == 0;
-            if ( valid && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
+            if ( valid && pilots.Phase[donor] == PilotPhase.Stranded ) {
+                // The donor can't make the trip (or ran its own tanks dry on the way): end the delivery so the ship it
+                // was flying to can call another tanker, and so the donor shows up as a ship needing rescue itself.
+                ++AbandonedFuelDeliveries;
+                LastAbandonedRecipient = recipient;
+                valid = false;
+            } else if ( valid && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
             if ( valid ) {
                 double full = ShipDrive( Role( SquadronOf( recipient ) ), flight.Faction[recipient] ).FullTons;
                 if ( flight.Tons[recipient] < full + flight.CargoTons[recipient] && (flight.CargoTons[donor] > 0 || flight.CargoCapacity[donor] == 0 && flight.Tons[donor] > flight.InertTons( donor )) ) {

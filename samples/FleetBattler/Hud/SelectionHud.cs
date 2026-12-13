@@ -86,7 +86,9 @@ internal sealed partial class FleetHud {
                 _canvas.FitText( $"AUTO REFUEL IN ORBIT AT {fleet.BodyName( local.Body )}", x + 11, y + detailTop, 275, 1, EnergyTint );
             else {
                 _canvas.FitText( "AUTO REFUEL IN ORBIT AT EARTH, LUNA, OR COLONIES", x + 11, y + detailTop, 275, 1, EnergyTint );
-                _canvas.FitText( "SELECT DONOR / SHIFT-RIGHT-CLICK THIS SHIP", x + 11, y + detailTop + 13, 275, 1, EnergyTint );
+                _canvas.FitText( fleet.NeedsPropellant( unit.Ship ) ? fleet.RescueUnderWay( unit.Ship ) ? "TANKER ON THE WAY"
+                    : "PRESS TANKER RESCUE TO CALL THE NEAREST TANKER" : "OR SELECT A DONOR AND SHIFT-RIGHT-CLICK THIS SHIP",
+                    x + 11, y + detailTop + 13, 275, 1, EnergyTint );
             }
             detailTop += 30;
         }
@@ -99,7 +101,7 @@ internal sealed partial class FleetHud {
                 _canvas.WrapText( role switch {
                     HullRole.Scout => "SURVEY UNSCANNED BODIES. HOLDS POSITION WHILE ITS SENSOR SWEEP RUNS.",
                     HullRole.Miner => "BUILDS AND SERVICES ORBITAL SITES. REQUIRES A SURVEY BEFORE CONSTRUCTION.",
-                    HullRole.Tanker => "DELIVERS PROPELLANT TO FRIENDLY SHIPS. RELOADS AT SUPPLIED ORBITS.",
+                    HullRole.Tanker => "DELIVERS PROPELLANT TO FRIENDLY SHIPS: PRESS TANKER RESCUE TO FLY TO THE NEAREST SHIP RUNNING LOW. RELOADS AT SUPPLIED ORBITS.",
                     HullRole.Colony => "CARRIES SETTLERS TO A SURVEYED BODY WITH A LANDING DEPOT.",
                     _ => "CIVILIAN SUPPORT HULL."
                 }, x + 11, y + detailTop, 275, panel.W - detailTop - 5, 1, Label );

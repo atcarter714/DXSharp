@@ -14,6 +14,10 @@ internal sealed partial class FleetHud {
         IconButton( 14, y, 157, HudIcon.Orders, title[..count], true, stance == FleetStance.Aggressive );
         if ( fleet.TrueScale && y + 72 < layout.Bottom )
             IconButton( 14, y + 50, 157, HudIcon.Flyby, $"TRANSIT / {fleet.NavigationObjective.ToString().ToUpperInvariant()}", true );
+        // One press sends the nearest loaded tanker to a selected ship that is short of propellant, or sends selected
+        // tankers to the nearest ships that are.
+        if ( fleet.TrueScale && y + 97 < layout.Bottom )
+            IconButton( 14, y + 75, 157, HudIcon.Rally, "TANKER RESCUE", fleet.RescueBlock( selection ) is null );
         IconButton( 14, y + 25, 51, HudIcon.Retreat, "FLEE", true );
         IconButton( 68, y + 25, 51, HudIcon.Health, "FIX", fleet.YardCount > 0 );
         IconButton( 122, y + 25, 49, HudIcon.Design, "FIT", fleet.YardCount > 0 && fleet.Design.Valid );
@@ -22,6 +26,7 @@ internal sealed partial class FleetHud {
     private static HudHit HitFleetOrders( Layout layout, Vector2 p, FleetSimulation fleet ) {
         float y = layout.FleetControls( fleet ) + 25;
         if ( fleet.TrueScale && y + 72 < layout.Bottom && Contains( p, 14, y + 50, 157, 21 ) ) return new( HudAction.TransitObjective );
+        if ( fleet.TrueScale && y + 97 < layout.Bottom && Contains( p, 14, y + 75, 157, 21 ) ) return new( HudAction.Rescue );
         if ( y + 51 >= layout.Bottom || !Contains( p, 14, y, 157, 51 ) ) return default;
         if ( p.Y < y + 21 ) return new( HudAction.Stance );
         if ( p.Y < y + 25 || p.Y >= y + 46 ) return new( HudAction.Panel );
