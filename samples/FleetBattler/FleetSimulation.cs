@@ -678,7 +678,7 @@ internal sealed partial class FleetSimulation {
         return hash;
 
         void AppendDesign( ShipDesign design ) {
-            Append( (uint)design.Weapon ); Append( design.Plating ? 1u : 0u ); Append( (uint)design.Shielding );
+            Append( (uint)design.Weapon ); Append( (uint)design.Plates ); Append( (uint)design.Shielding );
             Append( (uint)design.Computer ); Append( (uint)design.Reactor ); Append( (uint)design.Drive );
             // Fittings only join the hash once a design carries any, so older runs keep their hashes.
             var fit = design.Fit;

@@ -110,7 +110,7 @@ internal static class GameCatalog {
         foreach ( var row in rows.EnumerateArray() ) {
             var slot = CatalogJson.EnumId<ModuleSlot>( row.GetProperty( "slot" ) );
             if ( slot == ModuleSlot.Count ) throw new InvalidDataException( "Unknown module slot." );
-            int max = slot switch { ModuleSlot.Weapon => (int)WeaponKind.Torpedo - 1, ModuleSlot.Armor => 1, _ => 255 };
+            int max = slot switch { ModuleSlot.Weapon => (int)WeaponKind.Torpedo - 1, ModuleSlot.Armor => (int)ArmorModule.Nanolattice, _ => 255 };
             int id = CatalogJson.Int( row, "id", 0, max );
             counts[(int)slot] = Math.Max( counts[(int)slot], id + 1 );
         }

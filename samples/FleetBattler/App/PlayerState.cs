@@ -150,6 +150,9 @@ internal sealed class PlayerState {
                         Panels.CommandTab = CommandTab.Research;
                     }, null) );
                     _cues.Cue( SoundCue.Launch );
+                    // A module unlock is only useful once a blueprint uses it and the fleet refits, so say so.
+                    if ( ResearchUnlocks.Modules( entry.Technology ) is { } modules )
+                        Notify( $"UNLOCKED {modules} / SAVE A FIT, THEN REFIT" );
                     break;
                 case CampaignEventKind.EconomicCharter:
                     Briefings.Enqueue( (new( "THE FRONTIER CHARTER", $"{system.PlayerFaction.Name} / FIRST SURVEY",

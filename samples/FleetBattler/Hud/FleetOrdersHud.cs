@@ -28,7 +28,8 @@ internal sealed partial class FleetHud {
         }
         IconButton( 14, y + 25, 51, HudIcon.Retreat, "FLEE", true );
         IconButton( 68, y + 25, 51, HudIcon.Health, "FIX", fleet.YardCount > 0 );
-        IconButton( 122, y + 25, 49, HudIcon.Design, "FIT", fleet.YardCount > 0 && fleet.Design.Valid );
+        // FIT lights up when a selected ship flies an older loadout than its saved blueprint.
+        IconButton( 122, y + 25, 49, HudIcon.Design, "FIT", fleet.YardCount > 0 && fleet.Design.Valid, fleet.RefitWanted( selection ) );
     }
 
     private static HudHit HitFleetOrders( Layout layout, Vector2 p, FleetSimulation fleet ) {

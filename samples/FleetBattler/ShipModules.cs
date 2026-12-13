@@ -2,10 +2,12 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum ShieldModule { Standard, Reinforced, None }
-internal enum ComputerModule { General, Targeting, RapidCycle }
-internal enum ReactorModule { Standard, HighOutput }
-internal enum DriveModule { Cruise, HighThrust, LongRange }
+// Each value is the module's id in Content/modules.json. Later research adds tiers at the end of each list.
+internal enum ArmorModule { Standard, Heavy, Composite, SlagCast, Whipple, Nanolattice }
+internal enum ShieldModule { Standard, Reinforced, None, Capacitor, Magnetic }
+internal enum ComputerModule { General, Targeting, RapidCycle, Parallax, Autonomous, Neuromorphic, ShipMind }
+internal enum ReactorModule { Standard, HighOutput, Fission, SwarmReceiver, NuclearElectric, Helium3, Torch }
+internal enum DriveModule { Cruise, HighThrust, LongRange, ArgonIon, RadiatorTug, Magnetoplasma, FusionTorch }
 internal enum ModuleSlot { Weapon, Armor, Shield, Computer, Power, Drive, Count }
 
 // Fold flat bonuses before scaling. Combine sources without allocating modifier lists.
@@ -17,11 +19,21 @@ internal readonly record struct StatModifier<T>( T Flat, T Scale ) where T : INu
     internal T Apply( T basis ) => (basis + Flat) * Scale;
 }
 
-internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, ShieldModule Shielding = ShieldModule.Standard,
+internal readonly record struct ShipDesign( WeaponKind Weapon, ArmorModule Plates, ShieldModule Shielding = ShieldModule.Standard,
     ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise, HullFit Fit = default ) {
+    // The older two-tier form: plating means heavy plating.
+    internal ShipDesign( WeaponKind weapon, bool plating, ShieldModule Shielding = ShieldModule.Standard,
+        ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise,
+        HullFit Fit = default ) : this( weapon, plating ? ArmorModule.Heavy : ArmorModule.Standard, Shielding, Computer, Reactor, Drive, Fit ) { }
+
+    // True for any armor above standard plating. Setting it picks heavy plating, or standard when cleared.
+    internal bool Plating {
+        get => Plates != ArmorModule.Standard;
+        init => Plates = value ? (Plates == ArmorModule.Standard ? ArmorModule.Heavy : Plates) : ArmorModule.Standard;
+    }
     private ModuleDefinition WeaponStats => GameCatalog.Module( ModuleSlot.Weapon, WeaponModule );
     private int WeaponModule => Math.Max( 0, (int)Weapon - 1 );
-    private ModuleDefinition ArmorStats => GameCatalog.Module( ModuleSlot.Armor, Plating ? 1 : 0 );
+    private ModuleDefinition ArmorStats => GameCatalog.Module( ModuleSlot.Armor, (int)Plates );
     private ModuleDefinition ShieldStats => GameCatalog.Module( ModuleSlot.Shield, (int)Shielding );
     private ModuleDefinition ComputerStats => GameCatalog.Module( ModuleSlot.Computer, (int)Computer );
     private ModuleDefinition PowerStats => GameCatalog.Module( ModuleSlot.Power, (int)Reactor );
@@ -50,13 +62,13 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, bool Plating, Shi
     internal float Handling( ) => ArmorStats.Handling * DriveStats.Handling;
     internal float Reach => DriveStats.Reach;
     internal int Variant( ModuleSlot slot ) => slot switch {
-        ModuleSlot.Weapon => WeaponModule, ModuleSlot.Armor => Plating ? 1 : 0,
+        ModuleSlot.Weapon => WeaponModule, ModuleSlot.Armor => (int)Plates,
         ModuleSlot.Shield => (int)Shielding, ModuleSlot.Computer => (int)Computer, ModuleSlot.Power => (int)Reactor,
         ModuleSlot.Drive => (int)Drive, _ => throw new ArgumentOutOfRangeException( nameof(slot) )
     };
     internal ShipDesign Install( ModuleSlot slot, int option ) => slot switch {
         ModuleSlot.Weapon => this with { Weapon = (WeaponKind)(option + 1) },
-        ModuleSlot.Armor => this with { Plating = option != 0 }, ModuleSlot.Shield => this with { Shielding = (ShieldModule)option },
+        ModuleSlot.Armor => this with { Plates = (ArmorModule)option }, ModuleSlot.Shield => this with { Shielding = (ShieldModule)option },
         ModuleSlot.Computer => this with { Computer = (ComputerModule)option }, ModuleSlot.Power => this with { Reactor = (ReactorModule)option },
         ModuleSlot.Drive => this with { Drive = (DriveModule)option }, _ => throw new ArgumentOutOfRangeException( nameof(slot) )
     };
