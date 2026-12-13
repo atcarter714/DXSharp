@@ -4,6 +4,8 @@
   "pacing": [
     { "id": "proxima-crossing", "days": 730, "note": "Sol to Proxima with the pulsed fusion drive, before propulsion research. The first crossing and every later trip scale from this reference." },
     { "id": "crossing-overhead", "days": 150, "note": "Fixed spin-up, departure and braking time of any interstellar trip; the rest scales with chart distance." },
+    { "id": "interstellar-exit", "days": 60, "note": "Campaign: the climb from orbit to the system's edge at the start of an interstellar trip, flown on the chart and accelerating all the way. Never more than a quarter of the trip; part of its total time." },
+    { "id": "interstellar-entry", "days": 60, "note": "Campaign: the braking from the destination's edge into orbit about its homeworld, flown on the chart. Never more than a quarter of the trip; part of its total time." },
     { "id": "pre-fusion", "factor": 1.333, "note": "Interstellar trip time multiplier before Pulsed Fusion is researched." },
     { "id": "transit.Radiators", "factor": 0.85, "note": "Better heat rejection lets drives run hotter." },
     { "id": "transit.AttitudeJets", "factor": 0.9, "note": "Tighter burns waste less of the transfer." },

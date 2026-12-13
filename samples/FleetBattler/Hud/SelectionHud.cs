@@ -10,6 +10,8 @@ internal sealed partial class FleetHud {
             ArrivalStatus.Planning => "ETA PENDING",
             ArrivalStatus.Stranded => "STRANDED",
             ArrivalStatus.Mixed => "MULTIPLE DESTINATIONS",
+            ArrivalStatus.Leaving => $"LEAVING / EDGE IN {TimeLeft( arrival.Ticks, speed ):c}",
+            ArrivalStatus.Braking => $"BRAKING / ORBIT IN {TimeLeft( arrival.Ticks, speed ):c}",
             _ => "PARKED"
         };
         return destination && arrival.Body >= 0 ? $"{fleet.BodyName( arrival.Body )} / {label}" : label;

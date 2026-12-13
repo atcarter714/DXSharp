@@ -172,10 +172,14 @@ internal sealed class PlayerState {
                             ? "CERES PATROL FUNDED / RAID DELAYED" : "PATROL UNAVAILABLE / PREPARE YOUR FLEET" ), null) );
                     break;
                 case CampaignEventKind.TravelArrival:
-                    Notify( $"FLEET ARRIVED / {system.SystemName}" );
+                    Notify( system.VoyagingShips > 0 ? $"FLEET CROSSED INTO {system.SystemName} / BRAKING TO ORBIT" : $"FLEET ARRIVED / {system.SystemName}" );
+                    break;
+                case CampaignEventKind.LeftSystem:
+                    Notify( $"FLEET LEFT {(system.SystemIndex == 0 ? "SOL" : system.SystemName)} / DEEP SPACE CRUISE" );
                     break;
                 case CampaignEventKind.Arrival:
                     Briefings.Enqueue( (new( "EXPEDITION ARRIVED", "PROXIMA / FLIGHT OPERATIONS",
+                        (system.VoyagingShips > 0 ? "The expedition has crossed Proxima's edge and is braking toward Receiver World. " : "") +
                         "The first crossing is complete. Other star routes are open. Survey Receiver World and send a constructor to establish an orbital lab and restore the transmitter.",
                         ContentArt.Receiver, "FOCUS ARRIVAL", "KEEP CURRENT VIEW" ), () => Enter( system.SystemIndex ), null) );
                     _cues.Cue( SoundCue.Launch );
@@ -201,6 +205,16 @@ internal sealed class PlayerState {
         }
     }
 
+    // A flown trip's phase for the route panel: climbing out to the edge, cruising between the stars, and how long is
+    // left of each. The braking at the far end is on the destination's chart.
+    private string TransitPhase( in FleetTransit flight ) {
+        string from = flight.Source == 0 ? "SOL" : CelestialSystem.Systems[flight.Source];
+        string to = flight.Destination == 0 ? "SOL" : CelestialSystem.Systems[flight.Destination];
+        return flight.Leaving
+            ? $"LEAVING {from} / {flight.Ships} HULLS ACCELERATING TO THE EDGE / {new GameSpan( Math.Max( 0, flight.Exit - Home.Tick ), Speed, true )}"
+            : $"DEEP SPACE / {flight.Ships} HULLS / {to} EDGE IN {new GameSpan( Math.Max( 0, flight.Arrival - Home.Tick ), Speed, true )} / THEN {new GameSpan( flight.Entry, Speed, true )} BRAKING";
+    }
+
     internal GalaxyRoute RouteView( ) {
         int source = Fleet.SystemIndex;
         if ( source == 0 && RouteTarget == FleetSimulation.Proxima && Campaign.InTransit is { } expedition ) {
@@ -211,8 +225,11 @@ internal sealed class PlayerState {
         foreach ( var flight in Campaign.Transfers ) {
             if ( flight.Source != source || flight.Destination != RouteTarget || Selection.Count != 0 ) continue;
             int remaining = Math.Max( 0, flight.Arrival - Home.Tick );
-            return new( source, RouteTarget, $"IN TRANSIT / {flight.Hulls.Length} HULLS / {Math.Ceiling( remaining * FleetSimulation.StepSeconds / Speed )} SEC",
-                null, 0, InTransit: true, Progress: (float)(Home.Tick - flight.Departure) / (flight.Arrival - flight.Departure) );
+            float progress = (float)(Home.Tick - flight.Departure) / (flight.Arrival - flight.Departure);
+            if ( flight.Entry == 0 )
+                return new( source, RouteTarget, $"IN TRANSIT / {flight.Hulls.Length} HULLS / {Math.Ceiling( remaining * FleetSimulation.StepSeconds / Speed )} SEC",
+                    null, 0, InTransit: true, Progress: progress );
+            return new( source, RouteTarget, TransitPhase( flight ), null, 0, InTransit: true, Progress: progress );
         }
         var block = Campaign.TravelBlock( Fleet, RouteTarget, Selection.Ships, survey: false );
         bool firstCrossing = Fleet.FrontierProgression && !Campaign.Arrived && source == 0 && RouteTarget == FleetSimulation.Proxima;

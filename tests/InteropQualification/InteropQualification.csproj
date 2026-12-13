@@ -19,6 +19,7 @@
     <None Include="../../samples/FleetBattler/Content/*.json" Link="Content/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetCampaign.cs" Link="Fleet/FleetCampaign.cs" />
     <Compile Include="../../samples/FleetBattler/Expedition.cs" Link="Fleet/Expedition.cs" />
+    <Compile Include="../../samples/FleetBattler/Voyages.cs" Link="Fleet/Voyages.cs" />
     <None Include="../../samples/FleetBattler/Art/*.jpg" Link="Art/%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetContent.cs" Link="FleetContent.cs" />

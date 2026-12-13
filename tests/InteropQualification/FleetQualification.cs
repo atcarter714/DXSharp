@@ -103,6 +103,7 @@ internal static class FleetQualification {
         VerifyOrbits( );
         VerifyAudio( );
         VerifyExpedition( );
+        VerifyInterstellarVoyage( );
         VerifyProximaTrueScale( );
         VerifyGeneratedSystems( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
@@ -3166,6 +3167,77 @@ internal static class FleetQualification {
             remote.ShipName( 1 ) == "MARINER" && remote.Hull( 1 ) == 102 && remote.Shield( 1 ) == 28 &&
             remote.Armor( 1 ) == 23 && remote.Loadout( 1 ) == hull.Design,
             "expedition arrival consumes its manifest once and preserves the frigate's fit and condition" );
+    }
+
+    // On the campaign calendar the first crossing is flown: the crew climbs out of Sol, accelerating all the way to the
+    // system's edge, leaves the chart for the cruise, and crosses Proxima's edge at speed to brake into orbit of the
+    // Receiver World. The whole trip still takes the paced crossing time.
+    private static void VerifyInterstellarVoyage( ) {
+        using var coarse = Pacing.Coarse( 240 );
+        const int proxima = FleetSimulation.Proxima, home = FleetSimulation.Homeworld;
+        var sol = new FleetSimulation( FleetSimulation.DefaultShips, 37, frontier: true, battle: false );
+        sol.StartScenario( ScenarioCatalog.Load( "frontier" ) with { StartingSites = [PlanetFacility.Yard], Stores = new( 400, 400 ) } );
+        sol.PlayerFaction.Unlock( ResearchTopic.Fusion );
+        foreach ( var topic in ResearchCatalog.Current.Crossing ) sol.PlayerFaction.Unlock( topic );
+        var campaign = new FleetCampaign( sol, 37 );
+        var crew = new CommandSelection( sol.Capacity );
+        int ships = sol.CyanCount, total = sol.CrossingTicks, ordered = sol.Tick;
+        var plan = VoyagePlan.Split( total );
+        Require( sol.FrontierProgression && sol.SelectExpedition( crew ) == 2 &&
+            campaign.Travel( sol, proxima, crew.Ships, survey: false ) && sol.CyanCount == ships && sol.VoyagingShips == 2 &&
+            campaign.Transfers is [{ Leaving: true, Ships: 2 }] && plan.Total == total && plan.Exit < total / 3,
+            "the first crossing's crew stays on Sol's chart, flying out, once launched" );
+        int climber = -1;
+        for ( int ship = 0; ship < sol.Count && climber < 0; ++ship ) if ( sol.Voyaging( ship ) ) climber = ship;
+        crew.Click( sol, climber, false, SelectionMode.Replace );
+        Require( crew.Count == 0 && !sol.TravelReady( climber ) && sol.ArrivalForShip( climber ).Status == ArrivalStatus.Leaving,
+            "a ship leaving the system takes no orders and shows how long its climb has left" );
+        double edge = sol.NavigationRadius, closest = double.MaxValue, last = 0;
+        var speeds = new List<double>( );
+        bool outward = true;
+        while ( campaign.Transfers is [{ Leaving: true }] && sol.Tick - ordered <= plan.Exit + 2 ) {
+            sol.Step( ); campaign.Advance( );
+            if ( !sol.Voyaging( climber ) ) break;
+            var (_, distance, speed) = sol.VoyageStatus( climber );
+            closest = Math.Min( closest, distance );
+            if ( sol.Tick - ordered > plan.Exit / 4 ) outward &= distance >= last;
+            last = distance;
+            speeds.Add( speed );
+        }
+        Require( campaign.Transfers is [{ Leaving: false, Hulls.Length: 2 } flight] && sol.VoyagingShips == 0 && sol.CyanCount == ships - 2 &&
+            sol.Tick - ordered == plan.Exit && last > edge * 0.97 && outward && closest > 0.3 * FleetSimulation.AuKm &&
+            speeds.Count > 8 && speeds[speeds.Count / 4] < speeds[speeds.Count / 2] && speeds[speeds.Count / 2] < speeds[^2] &&
+            flight.Arrival - ordered == plan.Exit + plan.Cruise,
+            $"the crew accelerates out to Sol's edge and leaves for the cruise (last {last / FleetSimulation.AuKm:F1} AU of {edge / FleetSimulation.AuKm:F1}, closest {closest / FleetSimulation.AuKm:F2} AU)" );
+        Require( campaign.TryTakeEvent( out var left ) && left.Kind == CampaignEventKind.LeftSystem && !campaign.TryTakeEvent( out _ ),
+            "leaving Sol posts one notice" );
+        int arrival = campaign.Transfers[0].Arrival;
+        while ( sol.Tick < arrival ) { sol.Step( ); campaign.Advance( ); }
+        var chart = campaign.System( proxima );
+        Require( campaign.Arrived && campaign.Transfers.IsEmpty && chart.VoyagingShips == 2 && chart.CanSeeContacts &&
+            campaign.TryTakeEvent( out var landing ) && landing.Kind == CampaignEventKind.Arrival,
+            "the crew crosses Proxima's edge when the cruise ends and the system opens" );
+        int braking = -1;
+        for ( int ship = 0; ship < chart.Count && braking < 0; ++ship ) if ( chart.Voyaging( ship ) ) braking = ship;
+        speeds.Clear( );
+        double entered = 0;
+        int entryStart = sol.Tick;
+        while ( chart.Voyaging( braking ) && sol.Tick - entryStart <= plan.Entry + 2 ) {
+            sol.Step( ); campaign.Advance( );
+            if ( !chart.Voyaging( braking ) ) break;
+            var (_, distance, speed) = chart.VoyageStatus( braking );
+            if ( entered == 0 ) entered = distance;
+            speeds.Add( speed );
+        }
+        var homeworld = chart.Bodies[home].Center;
+        double parked = WorldPoint.Distance( chart.Positions[braking], homeworld );
+        Require( chart.VoyagingShips == 0 && sol.Tick - ordered == total && entered > chart.NavigationRadius * 0.9 &&
+            speeds.Count > 8 && speeds[1] > speeds[speeds.Count / 2] && speeds[speeds.Count / 2] > speeds[^1] &&
+            chart.ArrivalForShip( braking ).Status is not (ArrivalStatus.Leaving or ArrivalStatus.Braking) && parked < chart.Bodies[home].Radius * 40,
+            $"the crew brakes from the edge into orbit of the Receiver World when the paced trip ends ({parked:F0} km from it)" );
+        var select = new CommandSelection( chart.Capacity );
+        select.Click( chart, braking, false, SelectionMode.Replace );
+        Require( select.Count == 1 && chart.TravelReady( braking ), "a crew in orbit takes orders again" );
     }
 
     // Proxima flies at true scale from its fixture: the measured worlds, the red dwarf's light, a belt the scout reaches on
