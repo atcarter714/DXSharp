@@ -5,7 +5,7 @@ namespace InteropQualification;
 
 // Orders turned into flights. Each ship gets one order (orbit a body, or meet a ship or moonlet) and the pilot plans
 // every burn itself from where the ship really is, for the FlightSystem to fly: transfers to the Moon and Mars, a climb
-// home from the Moon, a meeting with Phobos, a change of orbit about the Sun, a rendezvous in low Earth orbit, and a
+// home from the Moon, a scout from Europa to Saturn, a meeting with Phobos, a change of orbit about the Sun, a rendezvous in low Earth orbit, and a
 // ship saved from falling into the Moon.
 internal static class PilotQualification {
     private const double Day = Ephemeris.Day, EconomySeconds = 1440;
@@ -16,6 +16,7 @@ internal static class PilotQualification {
         VerifyMarsSurveyWindow( );
         VerifyMarsDecember( );
         VerifyHome( );
+        VerifyEuropaToSaturn( );
         VerifyPhobos( );
         VerifyPhobosWithoutPropellant( );
         VerifySunOrbit( );
@@ -173,6 +174,39 @@ internal static class PilotQualification {
         var orbit = flight.Orbit( );
         Require( arrived && flight.Ships.Body[0] == earth && Round( orbit, radius ) && flight.Used( ) < 5,
             $"a scout ordered home from the Moon climbs out and settles into low Earth orbit ({flight.Pilots.Phase[0]}, {(flight.Time - Start) / Day:F1} days, {orbit.Periapse - Sol.Radius[earth]:F0} by {orbit.Apoapse - Sol.Radius[earth]:F0} km, {flight.Used( ):F2} km/s)" );
+    }
+
+    // A long burn scout parked at Europa and sent to Saturn climbs out of Europa onto a high orbit about Jupiter, waits there for its
+    // launch window and leaves Jupiter with enough left to settle into Saturn's parking orbit. Dropping to a low Jupiter
+    // orbit first, or leaving Jupiter's pull at the edge of its sphere to the midpoint correction, strands it.
+    private static void VerifyEuropaToSaturn( ) {
+        int jupiter = Sol.Find( "jupiter" ), europa = Sol.Find( "europa" ), saturn = Sol.Find( "saturn" );
+        double speed = SolarCatalog.Scale.ParkingSpeedKms;
+        double parked = Math.Max( Pilot.Parking( Sol, europa ), Math.Min( Sol.Mu[europa] / (speed * speed), Sol.SphereOfInfluence[europa] * .25 ) );
+        double radius = Math.Max( Pilot.Parking( Sol, saturn ), Math.Min( Sol.Mu[saturn] / (speed * speed), Sol.SphereOfInfluence[saturn] * .25 ) );
+        var flight = new Flight( );
+        flight.Time = Start + 1685 * Day;
+        var (r, v) = Circular( europa, parked );
+        // Jupiter is past the reach of the starting drive, so the scout flies with the long burn drive that opens it.
+        var scout = Drive.Hulls["Scout"];
+        flight.Ships.Add( scout with { ExhaustKmS = scout.ExhaustKmS * ResearchCatalog.Current[ResearchTopic.Drive].ExhaustPercent / 100 }, europa, r, v, faction: 1 );
+        flight.Order( 0, PilotGoal.Orbit( saturn, radius ) );
+        double lowest = double.PositiveInfinity, left = double.NaN;
+        bool arrived = false;
+        for ( double end = flight.Time + 4500 * Day; flight.Time < end && !arrived; ) {
+            arrived = flight.Fly( 10 * Day );
+            int body = flight.Ships.Body[0];
+            if ( body == jupiter ) lowest = Math.Min( lowest, flight.Ships.Position[0].Length );
+            if ( double.IsNaN( left ) && body != jupiter && body != europa ) left = flight.Time;
+            if ( flight.Pilots.Phase[0] is PilotPhase.Lost or PilotPhase.Stranded ) break;
+        }
+        var orbit = flight.Orbit( );
+        string state = $"{flight.Pilots.Phase[0]} at {Sol.Ids[flight.Ships.Body[0]]}, {(flight.Time - Start) / Day - 1685:F0} days, {flight.Ships.DeltaVLeft( 0 ):F2} of {flight.Full:F2} km/s left, lowest over Jupiter {lowest:F0} km";
+        Require( !double.IsNaN( left ), $"a scout sent from Europa to Saturn leaves Jupiter's sphere ({state})" );
+        Require( lowest > 100_000, $"the scout waits for its window high above Jupiter, not in a low parking orbit ({state})" );
+        Require( arrived && flight.Ships.Body[0] == saturn && Round( orbit, radius ) && flight.Ships.DeltaVLeft( 0 ) > 1,
+            $"the scout settles into Saturn's parking orbit with a reserve ({state})" );
+        Console.WriteLine( $"PASS: Europa to Saturn: {state}" );
     }
 
     // Phobos is too small to have a sphere of influence, so meeting it means matching its orbit about Mars and holding

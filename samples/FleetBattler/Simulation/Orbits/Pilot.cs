@@ -96,7 +96,7 @@ internal sealed class PilotStore {
 // - Beside it (Earth, for Mars): wait in a circular parking orbit for the launch window, burn onto the departure
 //   hyperbola at the point that sends it off along the window's excess velocity, then cruise and correct as above.
 // - Below it (the Moon, for Earth): climb out onto an orbit about the parent that reaches the goal radius.
-// - Elsewhere: climb out to the parent and carry on from there.
+// - Elsewhere: climb out to a high orbit about the parent, inside the moon's own, and carry on from there.
 internal static class Pilot {
     // How close a settled orbit's periapsis and apoapsis must be to the goal radius, and how far they may drift once
     // there before the pilot trims again. Burns smaller than MinBurn (km/s) aren't worth flying.
@@ -107,6 +107,13 @@ internal static class Pilot {
     private const double Circle = .005;
     // The slowest a ship leaves a planet's sphere, so a climb to a radius near the planet's own still gets out.
     private const double MinExcess = .2;
+    // Where a ship that is only passing through a planet's sphere waits after leaving one of its moons, as a share of the
+    // moon's distance: low enough that the rounded-out orbit never meets the moon again while the ship waits for its window,
+    // high enough to stay out of the planet's well and between the large moons' orbits.
+    private const double MoonClear = .8;
+    // When the escape speed left at the edge of a planet's sphere, squared, passes this share of a course's excess speed
+    // squared, the departure misses its excess by enough that the course's first correction is flown, broken or not.
+    private const double EdgePull = .25;
     // When course corrections are flown, as fractions of a leg's flight time, and how soon before arrival matching starts.
     private static readonly double[] Fractions = [.05, .5, .85];
     // The most whole revolutions a chase goes round before it meets its target.
@@ -166,7 +173,10 @@ internal static class Pilot {
             Window( context, aim, context.ArrivalRadius( aim ) );
             return;
         }
-        Escape( context, Parking( system, parent ) );
+        // Bound for somewhere beyond the parent's sphere: climb out of the moon onto an orbit about the parent a little
+        // inside the moon's own and leave the parent from there. Dropping to a low parking orbit first spends a capture deep
+        // in the parent's well, more than a scout's tanks hold at Jupiter, only to climb back out of it again.
+        Escape( context, double.NaN );
     }
 
     // When the ship should reach the aim of the leg it is about to plan, before it plans it: the same intercept or launch
@@ -994,7 +1004,12 @@ internal static class Pilot {
                 Strand( c, course.Valid ? PilotFailure.Propellant : PilotFailure.NoTransfer );
                 return;
             }
-            leg = new( LegState.Window, parent, aim, course.Departure, course.Arrival, course.Excess, course.Broken ? 1 : 0 );
+            // A broken course saves its plane change for the midpoint, so it skips the early correction that would pay it
+            // at once; but leaving a giant planet slowly, the planet's pull at the edge of its sphere (which the patched
+            // course does not count) leaves the ship well off the planned excess. That early correction costs little; left
+            // to the midpoint turn it grows to most of a scout's tanks, so such a course keeps it.
+            bool edgePull = system.SphereOfInfluence[body] > 0 && 2 * system.Mu[body] / system.SphereOfInfluence[body] > EdgePull * course.Excess.LengthSquared;
+            leg = new( LegState.Window, parent, aim, course.Departure, course.Arrival, course.Excess, course.Broken && !edgePull ? 1 : 0 );
             c.Leg = leg;
         }
         if ( c.Now < leg.Departure - 2 * parking - 3600 ) {
@@ -1010,7 +1025,9 @@ internal static class Pilot {
     }
 
     // A climb out of the ship's planet (or moon) onto an orbit about the parent that reaches radius from the parent's
-    // centre: leaving along or against the planet's own motion with the speed that orbit needs where the planet is.
+    // centre: leaving along or against the planet's own motion with the speed that orbit needs where the planet is. NaN
+    // keeps the ship high: it falls to an orbit a little inside the planet's own, rounds it out there clear of the
+    // planet's path, and the launch window leaves from it.
     private static void Escape( in Context c, double radius ) {
         var system = c.System;
         int body = c.Body, parent = system.Parent[body];
@@ -1028,6 +1045,7 @@ internal static class Pilot {
         }
         var (position, velocity) = system.Local( body, c.Now );
         double distance = position.Length;
+        if ( double.IsNaN( radius ) ) radius = Math.Max( distance * MoonClear, Parking( system, parent ) );
         double speed = Math.Sqrt( system.Mu[parent] * 2 * radius / (distance * (distance + radius)) );
         var excess = velocity.Normalized * speed - velocity;
         if ( excess.Length < MinExcess ) excess = (excess.LengthSquared > 1e-12 ? excess.Normalized : velocity.Normalized) * MinExcess;
