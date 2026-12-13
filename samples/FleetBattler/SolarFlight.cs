@@ -245,6 +245,7 @@ internal sealed partial class FleetSimulation {
                     Ground( ship );
                     continue;
                 }
+                if ( HeldOnVoyage( ship ) ) continue;
                 ref var solo = ref _ships.Orders[ship];
                 if ( solo.Rejoining ) solo = default;
                 if ( solo.Detached && solo.Pursuit != 0 ) solo = new Order { Enemy = solo.Pursuit, Target = _ships.Positions[ship], Detached = true };
@@ -263,7 +264,7 @@ internal sealed partial class FleetSimulation {
         FlightSystem.Step( SolSystem, flight, now, next - now, Scheduler );
         Pilot.Step( SolSystem, flight, pilots, next );
         for ( int ship = 0; ship < Count; ++ship )
-            if ( Alive( ship ) ) {
+            if ( Alive( ship ) && !HeldOnVoyage( ship ) ) {
                 WriteSolShip( ship );
                 Refuel( ship );
             }
@@ -286,7 +287,7 @@ internal sealed partial class FleetSimulation {
         var flight = _flight!;
         var pilots = _pilots!;
         for ( int ship = squad.First, slot = 0; ship < squad.First + squad.Count; ++ship, ++slot ) {
-            if ( !Alive( ship ) || ship >= _flight!.Count || unit.IsShip && ship != unit.Ship ) continue;
+            if ( !Alive( ship ) || ship >= _flight!.Count || unit.IsShip && ship != unit.Ship || HeldOnVoyage( ship ) ) continue;
             ref var solo = ref _ships.Orders[ship];
             if ( solo.Rejoining ) solo = default;
             if ( !unit.IsShip && solo.Detached ) continue;

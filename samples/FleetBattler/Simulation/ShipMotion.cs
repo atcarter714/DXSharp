@@ -27,10 +27,12 @@ internal sealed partial class FleetSimulation : IMotionField {
     private (int Cyan, int Amber) MoveSquads( ) {
         if ( TrueScale ) {
             MoveSolShips( );
+            SteerVoyages( );
             return TallySquads( );
         }
         PlanMotion( );
         _motion.Run( Scheduler );
+        SteerVoyages( );
         return TallySquads( );
     }
 

@@ -41,7 +41,8 @@ internal sealed class CommandSelection {
         Primary = -1;
         for ( int i = 0; i < fleet.Count; ++i ) {
             if ( !_ships[i] ) continue;
-            if ( !fleet.Alive( i ) || _generations[i] != fleet.ShipGeneration( i ) ) {
+            // A ship flying out to another star, or braking in from one, takes no orders until it settles.
+            if ( !fleet.Alive( i ) || _generations[i] != fleet.ShipGeneration( i ) || fleet.Voyaging( i ) ) {
                 _ships[i] = false;
                 continue;
             }

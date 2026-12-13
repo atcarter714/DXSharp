@@ -1,6 +1,6 @@
 namespace FleetBattler;
 
-internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed }
+internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking }
 internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
 
 internal sealed partial class FleetSimulation {
@@ -27,6 +27,10 @@ internal sealed partial class FleetSimulation {
     internal FleetArrival ArrivalForFleet( int squad ) => FleetArrivalFor( FleetId( squad ), default );
 
     internal FleetArrival ArrivalForShip( int ship ) {
+        // A ship climbing out to another star, or braking in from one, shows how long that leg has left.
+        if ( VoyageOf( ship ) is { } voyage )
+            return voyage.Leg == VoyageLeg.Outbound ? new( ArrivalStatus.Leaving, -1, Math.Max( 0, voyage.End - Tick ) )
+                : new( ArrivalStatus.Braking, voyage.Body, Math.Max( 0, voyage.End - Tick ) );
         var unit = new FleetSelection( SquadronOf( ship ), ship );
         var phase = RoutePhase( unit );
         int body = Plan( unit ).Body;
@@ -48,6 +52,7 @@ internal sealed partial class FleetSimulation {
         for ( int ship = 0; ship < limit; ++ship ) {
             if ( !Alive( ship ) || !(selected.IsEmpty ? fleetId != 0 && FleetId( SquadronOf( ship ) ) == fleetId : selected[ship]) ) continue;
             var arrival = ArrivalForShip( ship );
+            if ( arrival.Status is ArrivalStatus.Leaving or ArrivalStatus.Braking ) return arrival;
             if ( arrival.Status == ArrivalStatus.Parked ) {
                 parksApart |= parkedAt.HasValue && parkedAt.Value != arrival.Body;
                 parkedAt ??= arrival.Body;

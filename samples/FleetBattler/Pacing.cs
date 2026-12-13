@@ -9,7 +9,8 @@ internal sealed record PacingTable(
     int CrossingTicks, int CrossingOverheadTicks, float PreFusion, (ResearchTopic Topic, float Factor)[] Transit,
     float InSystemTransfer, int SurveyTicks, float StructureScale, int[] StructureTicks, float HullScale,
     float ResearchScale, int EconomyCycleTicks, int ProductionCycleTicks, int ProductionPercent, int ColonyLandingTicks, int ColonyGrowthTicks,
-    int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks, float MoonSpeedLimit ) {
+    int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks, float MoonSpeedLimit,
+    int InterstellarExitTicks, int InterstellarEntryTicks ) {
 
     internal static PacingTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -31,6 +32,8 @@ internal sealed record PacingTable(
         int crossing = Ticks( "proxima-crossing" ), overhead = Ticks( "crossing-overhead" );
         if ( raidMax < raidMin ) throw new InvalidDataException( "pacing.json raid-delay-max must not be below raid-delay-min." );
         if ( overhead >= crossing ) throw new InvalidDataException( "pacing.json crossing-overhead must be shorter than proxima-crossing." );
+        int exit = Ticks( "interstellar-exit" ), entry = Ticks( "interstellar-entry" );
+        if ( exit + entry > overhead ) throw new InvalidDataException( "pacing.json interstellar-exit and interstellar-entry must fit in crossing-overhead." );
         // These three factors were authored against base durations at 60 campaign ticks per day.
         const int catalogTicksPerDay = 60;
         float durationMultiplier = (float)Pacing.TicksPerDay / catalogTicksPerDay;
@@ -42,7 +45,8 @@ internal sealed record PacingTable(
             Scale( "hull-scale", 1000 ) * durationMultiplier, Scale( "research-scale", 1000 ) * durationMultiplier,
             economyCycle, productionCycle, productionPercent, Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
             Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ),
-            Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ) );
+            Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ),
+            exit, entry );
     }
 
     private static PlanetFacility Structure( string name ) =>
