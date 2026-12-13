@@ -4,9 +4,13 @@ namespace FleetBattler;
 
 // The campaign economy tunables from Content/economy.json: what campaign prices are scaled by, how lab output turns
 // into research work, how much stored science can join it, how much science the faction can hold and what share of
-// event and survey science it receives. Scenarios without frontier progression ignore the table.
+// event and survey science it receives, and what power costs: each structure's and warship's weekly energy upkeep, the
+// homeworld's own output, the share of their rating that solar arrays deliver, and how much a powered datacenter speeds
+// up shipyards and construction. Scenarios without frontier progression ignore the table.
 internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent, int RateDivisor, int RateMax, int ReserveMatchPercent,
-    int ScienceBase, int LabStore, int ObservatoryStore, int UpgradeStore, int GrantPercent ) {
+    int ScienceBase, int LabStore, int ObservatoryStore, int UpgradeStore, int GrantPercent,
+    int[] StructureUpkeep, int UpgradeUpkeep, int FleetUpkeep, int HomeworldEnergy, int SolarYieldPercent,
+    int ManufacturingPercent, int ManufacturingMax ) {
 
     internal static EconomyTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -22,7 +26,24 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
         return new( Int( "prices", "percent", 10, 1000 ), Int( "research-prices", "percent", 10, 1000 ),
             Int( "research-rate", "divisor", 1, 1000 ), Int( "research-rate", "max", 1, 100 ), Int( "reserve-match", "percent", 0, 1000 ),
             Int( "science-store", "base", 0, 100_000 ), Int( "science-store", "lab", 0, 10_000 ), Int( "science-store", "observatory", 0, 10_000 ),
-            Int( "science-store", "upgrade", 0, 10_000 ), Int( "science-grants", "percent", 0, 1000 ) );
+            Int( "science-store", "upgrade", 0, 10_000 ), Int( "science-grants", "percent", 0, 1000 ),
+            Upkeep( ), Int( "structure-upkeep", "upgrade", 0, 100 ), Int( "fleet-upkeep", "naval", 0, 100 ),
+            Int( "homeworld-energy", "value", 0, 1000 ), Int( "solar-yield", "percent", 10, 1000 ),
+            Int( "datacenter", "manufacturingPercent", 0, 100 ), Int( "datacenter", "manufacturingMax", 0, 90 ) );
+
+        // Weekly energy each online structure draws, by structure id. A structure the row leaves out draws nothing; farms
+        // draw what food.json gives them on top.
+        int[] Upkeep( ) {
+            var upkeep = new int[SiteStore.FacilityCount];
+            var row = Row( "structure-upkeep" );
+            foreach ( var property in row.EnumerateObject( ) ) {
+                if ( property.Name is "id" or "upgrade" or "note" ) continue;
+                if ( !Enum.TryParse<PlanetFacility>( property.Name, false, out var facility ) || !Enum.IsDefined( facility ) )
+                    throw new InvalidDataException( $"economy.json row 'structure-upkeep' names unknown structure '{property.Name}'." );
+                upkeep[(int)facility] = Int( "structure-upkeep", property.Name, 0, 100 );
+            }
+            return upkeep;
+        }
     }
 
     // Rounds up, so a price never drops to zero and never comes out lower than the catalogue's.

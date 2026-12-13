@@ -229,6 +229,21 @@
       "upgradeOre": 24,
       "upgradeEnergy": 16,
       "upgradeTicks": 420
+    },
+    {
+      "id": "Datacenter",
+      "name": "Compute datacenter",
+      "layer": "Surface",
+      "ore": 70,
+      "energy": 40,
+      "ticks": 360,
+      "output": 2,
+      "upgradeBonus": 2,
+      "buildRequires": "ParallelComputing",
+      "requires": "ParallelComputing",
+      "upgradeOre": 40,
+      "upgradeEnergy": 30,
+      "upgradeTicks": 480
     }
   ]
 }

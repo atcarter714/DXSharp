@@ -14,7 +14,7 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
     int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
-    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false );
+    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0 );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -117,7 +117,8 @@ internal sealed class ResearchCatalog {
                 Number( item, "researchThroughput", 0, 8, topic == ids.GetValueOrDefault( "ParallelComputing", ResearchTopic.Count ) ? 1 : 0 ),
                 partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null,
                 item.TryGetProperty( "era", out var era ) ? Named<ResearchEra>( era ) : ResearchEra.Count,
-                item.TryGetProperty( "crossing", out var crossing ) && crossing.ValueKind == JsonValueKind.True );
+                item.TryGetProperty( "crossing", out var crossing ) && crossing.ValueKind == JsonValueKind.True,
+                Number( item, "computeBonus", 0, 8, 0 ) );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

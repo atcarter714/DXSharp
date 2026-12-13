@@ -67,6 +67,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyFoodLoop );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
+        AtDayWarp( VerifyPower );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -1759,6 +1760,59 @@ internal static class FleetQualification {
         Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
             "each settlement credits the farms' output" );
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
+    }
+
+    // Power in a campaign: economy.json's homeworld grid and solar yield set the income, every online structure and the
+    // fleet draw an upkeep, and a datacenter burns the most of it for compute and faster builds, until the grid browns out.
+    private static void VerifyPower( ) {
+        var table = FleetSimulation.Economy;
+        var catalog = ResearchCatalog.Current;
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        Require( fleet.FrontierProgression && fleet.Established, "Lunar Larder runs on the campaign economy from an established Earth" );
+        int solar = fleet.StructureOutput( PlanetFacility.Solar ) + fleet.StructureOutput( PlanetFacility.Soletta );
+        Require( fleet.EnergyIncome == table.HomeworldEnergy + solar * table.SolarYieldPercent / 100 + (fleet.CharterEconomy == EconomicCharter.Power ? 1 : 0),
+            $"a campaign's income is Earth's grid plus economy.json's share of its arrays ({fleet.EnergyIncome})" );
+        Require( table.StructureUpkeep[(int)PlanetFacility.Datacenter] > table.StructureUpkeep[(int)PlanetFacility.Lab] &&
+            table.StructureUpkeep[(int)PlanetFacility.Solar] == 0 && table.FleetUpkeep > 0,
+            "datacenters draw the most power, arrays draw none and warships draw their weight" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        Require( fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null ) is { } locked && locked.StartsWith( "REQUIRES", StringComparison.Ordinal ),
+            "a datacenter waits for Parallel Computing" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep;
+        string? block = fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null );
+        Require( block is null && fleet.BuildFacility( home, PlanetFacility.Datacenter ), $"Earth builds a datacenter ({block})" );
+        AdvanceUntil( fleet, () => fleet.SiteRemaining( home, PlanetFacility.Datacenter ) == 0, "the datacenter comes online",
+            fleet.ConstructionDuration( PlanetFacility.Datacenter ) + Pacing.Ticks( 30 ) );
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        int compute = FleetSimulation.Facility( PlanetFacility.Datacenter ).Output;
+        Require( fleet.EnergyUpkeep == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
+            fleet.ComputeOutput == compute && fleet.DatacenterCompute( home ) == compute && fleet.ManufacturingPercent == table.ManufacturingPercent &&
+            fleet.ConstructionDuration( PlanetFacility.Mine ) == Math.Max( 1, rigTime * (100 - table.ManufacturingPercent) / 100 ),
+            $"a powered datacenter draws its upkeep, adds its compute and shortens construction ({upkeep} to {fleet.EnergyUpkeep}, rig {rigTime} to {fleet.ConstructionDuration( PlanetFacility.Mine )} ticks)" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.optical-interconnects" ) );
+        Require( fleet.ComputeOutput == compute + 1, "Optical Interconnects adds compute to every datacenter" );
+        fleet.PlayerFaction.Energy = 0;
+        Require( fleet.PowerShortage == fleet.EnergyIncome < fleet.EnergyUpkeep, "a brownout is an empty store and a weekly deficit" );
+
+        // Two more datacenters, at Mars and Europa, outrun Earth's grid: with nothing stored, all three stand idle.
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int mars = SolarCatalog.Find( "mars" ), europa = SolarCatalog.Find( "europa" );
+        var grid = new FleetSimulation( 3, 37, frontier: true );
+        grid.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
+            new( mars, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        int stacked = grid.ManufacturingPercent;
+        Require( grid.DatacentersOnline == 2 && stacked == Math.Min( table.ManufacturingMax, 2 * table.ManufacturingPercent ) &&
+            grid.EnergyUpkeep > grid.EnergyIncome, $"two datacenters stack their build cut and outdraw the grid ({grid.EnergyIncome} in, {grid.EnergyUpkeep} out)" );
+        int powered = grid.ConstructionDuration( PlanetFacility.Mine );
+        grid.PlayerFaction.Energy = 0;
+        Require( grid.PowerShortage && grid.ComputeOutput == 0 && grid.ManufacturingPercent == 0 &&
+            grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
+        Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
+            $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
     }
 
     // Receiver Colony starts on Proxima's Receiver World, which is a colony like any other: it eats from its own store, has

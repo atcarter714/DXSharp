@@ -198,6 +198,7 @@ internal sealed partial class FleetHud {
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.SiteOutput( body, facility ), "FOOD / WEEK"),
                     PlanetFacility.Greenhouse => (fleet.FarmOutput( body, facility ), $"FOOD / WEEK / {fleet.Sunlight( body )}% SUN"),
+                    PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : "COMPUTE / RESEARCH"),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );

@@ -23,6 +23,8 @@ internal sealed class CampaignFaction {
     internal int Range { get; private set; }
     internal int Scan { get; private set; }
     internal int ComputingThroughput { get; private set; }
+    // Compute research adds to every online datacenter (see Power).
+    internal int ComputeBonus { get; private set; }
     internal FactionId? ComputingPartner { get; private set; }
     internal EffectStyle? PulseEffect { get; private set; }
 
@@ -67,6 +69,7 @@ internal sealed class CampaignFaction {
         Range += project.Range;
         Scan = Math.Max( Scan, project.ScanRate );
         ComputingThroughput += project.ResearchThroughput;
+        ComputeBonus += project.ComputeBonus;
         ComputingPartner = project.ComputingPartner ?? ComputingPartner;
     }
 }

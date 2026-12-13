@@ -22,7 +22,7 @@ internal sealed partial class FleetSimulation {
     private static ReadOnlySpan<PlanetFacility> RaidTargets =>
         [PlanetFacility.Platform, PlanetFacility.Skimmer, PlanetFacility.Mine, PlanetFacility.Depot, PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Solar,
             PlanetFacility.Habitat, PlanetFacility.Soletta, PlanetFacility.Hydroponics,
-            PlanetFacility.Greenhouse, PlanetFacility.Bioreactor];
+            PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter];
 
     private void AdvancePiracy( ) {
         if ( !_battle ) return;
