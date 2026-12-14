@@ -132,16 +132,16 @@ internal sealed partial class FleetSimulation {
     internal int ExtractionIncome( int body, int tick ) {
         int sum = _sites.Online( PlanetFacility.Mine, body, tick ) ? Frontier ? DepositYield( body ) : 8 : 0;
         if ( _sites.Online( PlanetFacility.Mine, body, tick ) && Frontier )
-            sum = Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 +
-                SiteUpgradeBonus( body, PlanetFacility.Mine ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100;
+            sum = Crewed( body, PlanetFacility.Mine, Math.Max( 1, sum * Facility( PlanetFacility.Mine ).Output / 2 ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 +
+                SiteUpgradeBonus( body, PlanetFacility.Mine ) * SiteIntegrity( body, PlanetFacility.Mine ) / 100 );
         // A mass driver beside a working rig launches its ore to orbit instead of lifting it on rockets, so more of it arrives.
         if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) && _sites.Online( PlanetFacility.MassDriver, body, tick ) )
             sum += SiteOutput( body, PlanetFacility.MassDriver );
         // A colony rig with its crew aboard and fed works harder than an automated one.
         if ( sum > 0 && _sites.Online( PlanetFacility.Mine, body, tick ) ) sum += CrewBonus( body, PlanetFacility.Mine );
         if ( _sites.Online( PlanetFacility.Skimmer, body, tick ) )
-            sum += (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
-                SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100;
+            sum += Crewed( body, PlanetFacility.Skimmer, (Math.Max( 1, OrbitalExtractionYield( body ) * Facility( PlanetFacility.Skimmer ).Output / 2 ) +
+                SiteUpgradeBonus( body, PlanetFacility.Skimmer )) * SiteIntegrity( body, PlanetFacility.Skimmer ) / 100 );
         if ( sum > 0 && CharterEconomy == EconomicCharter.Extraction ) ++sum;
         if ( sum > 0 && Researched( ResearchTopic.HeavyIndustry ) ) sum += Tech( ResearchTopic.HeavyIndustry ).ExtractionBonus;
         if ( sum > 0 && Researched( ResearchTopic.ColdTraps ) ) sum += Tech( ResearchTopic.ColdTraps ).ExtractionBonus;

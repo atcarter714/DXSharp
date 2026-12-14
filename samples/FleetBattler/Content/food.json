@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Colony food on the campaign calendar. One food unit feeds one colonist for one week, so a store's food divided by its colonists is its weeks of cover. Colonies settle once per campaign week, on the production cycle in pacing.json. The homeworld feeds itself off the ledger; only its exportable surplus is tracked. Skirmish and sandbox scenarios keep colonies supplied and ignore this table. A content pack can override any row by id.",
+  "about": "Colony food and station crews on the campaign calendar. One food unit feeds one colonist for one week, so a store's food divided by its colonists is its weeks of cover. Colonies settle once per campaign week, on the production cycle in pacing.json. The homeworld feeds itself off the ledger; only its exportable surplus is tracked, and that store feeds the crews Earth sends up to man its stations. Skirmish and sandbox scenarios keep colonies supplied and ignore this table. A content pack can override any row by id.",
   "food": [
     { "id": "consumption", "value": 1, "note": "Food each colonist eats per week." },
     { "id": "ration-percent", "value": 75, "note": "Share of normal consumption a colony on rations eats. Rationing stops growth but buys time." },
@@ -28,6 +28,18 @@
     { "id": "crew-bonus", "value": 1, "note": "Extra weekly output of a staffed, fed colony rig, lab or observatory, or extra compute from a staffed datacenter." },
     { "id": "homeworld-opening-stock", "value": 48, "note": "Export food already in Earth's ports when a campaign opens: provisions for two colony ships." },
     { "id": "abundance-weeks", "value": 8, "note": "Weeks of food a colony must hold, after its meals, to count as well fed." },
-    { "id": "abundance-growth-percent", "value": 75, "note": "A well-fed colony waits this share of the usual time between new settlers." }
+    { "id": "abundance-growth-percent", "value": 75, "note": "A well-fed colony waits this share of the usual time between new settlers." },
+    { "id": "homeworld-crew-per-population", "value": 2, "note": "Spacefarer crews Earth can send up for each head of its population in the campaign. Earth's population grows like a colony's, so this is how the crew pool grows." },
+    { "id": "uncrewed-percent", "value": 40, "note": "Share of its output a working structure makes on automation alone, with no crew or with Earth's crews going hungry. A structure's crew is its crew row, or its staff row where it has no crew row." },
+    { "id": "crew.Solar", "value": 1, "note": "Crew that keeps an array's panels aligned and its radiators clear." },
+    { "id": "crew.Soletta", "value": 2, "note": "Crew aboard an orbital mirror." },
+    { "id": "crew.Skimmer", "value": 2, "note": "Crew aboard an orbital extraction rig." },
+    { "id": "crew.MassDriver", "value": 1, "note": "Crew at a mass driver's launch rail." },
+    { "id": "crew.Hydroponics", "value": 1, "note": "Growers aboard an orbital hydroponics module." },
+    { "id": "crew.Greenhouse", "value": 1, "note": "Growers in a surface greenhouse." },
+    { "id": "crew.Bioreactor", "value": 1, "note": "Technicians at a bioreactor farm." },
+    { "id": "crew.Depot", "value": 1, "note": "Handlers at a landing depot." },
+    { "id": "crew.Yard", "value": 3, "note": "Shipwrights at an orbital shipyard." },
+    { "id": "crew.Platform", "value": 1, "note": "Gunners aboard a defense platform." }
   ]
 }

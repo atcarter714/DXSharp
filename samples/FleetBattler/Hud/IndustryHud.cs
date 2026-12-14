@@ -45,9 +45,21 @@ internal sealed partial class FleetHud {
             fleet.PowerShortage ? SpaceDraw.Amber : EnergyTint, x + (income ? 98 : 55) );
         Resource( HudIcon.Science, fleet.Science, fleet.ProductionRate( fleet.ScienceIncome ), ScienceTint, x + (income ? 196 : 110) );
         if ( food && fleet.FoodActive ) {
-            var foodTint = fleet.HungryColonies > 0 ? HungryTint : fleet.WarnedColonies > 0 ? SpaceDraw.Amber : FoodTint;
+            var foodTint = fleet.HungryColonies > 0 || fleet.CrewsHungry ? HungryTint : fleet.WarnedColonies > 0 ? SpaceDraw.Amber : FoodTint;
             Resource( HudIcon.Food, fleet.FoodHeld, fleet.FoodNet, foodTint, x + (income ? 294 : 165) );
-            Resource( HudIcon.Population, fleet.Colonists, 0, PopulationTint, x + (income ? 392 : 220) );
+            if ( fleet.CrewsActive ) {
+                // Crews at work out of every hand the system has: amber while a structure runs uncrewed, red while
+                // Earth's crews go hungry.
+                float left = x + (income ? 392 : 220);
+                var crewTint = fleet.CrewsHungry ? HungryTint : fleet.UncrewedStructures > 0 ? SpaceDraw.Amber : PopulationTint;
+                Icon( HudIcon.Population, left, y, 10, crewTint );
+                Span<char> crews = stackalloc char[24];
+                int written;
+                if ( income && fleet.UncrewedStructures > 0 )
+                    crews.TryWrite( $"{fleet.CrewWorking}/{fleet.CrewAvailable}  {fleet.UncrewedStructures} IDLE", out written );
+                else crews.TryWrite( $"{fleet.CrewWorking}/{fleet.CrewAvailable}", out written );
+                _canvas.Text( crews[..written], left + 14, y + 1, 1, crewTint );
+            } else Resource( HudIcon.Population, fleet.Colonists, 0, PopulationTint, x + (income ? 392 : 220) );
         }
 
         void Resource( HudIcon icon, int balance, decimal rate, Vector4 tint, float left ) {

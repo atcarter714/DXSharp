@@ -51,8 +51,9 @@ internal sealed partial class FleetSimulation {
     internal int SiteIntegrity( int body, PlanetFacility facility ) => 100 - _sites.Damage[SiteStore.Slot( body, facility )];
     // A staffed, fed colony lab, observatory or datacenter earns its crew bonus on top (see ColonyFood); a rig's crew bonus
     // is in ExtractionIncome.
+    // A campaign structure short of crew makes food.json's uncrewed share (see Crews).
     internal int SiteOutput( int body, PlanetFacility facility ) =>
-        (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100 +
+        Crewed( body, facility, (Facility( facility ).Output + SiteUpgradeBonus( body, facility )) * SiteIntegrity( body, facility ) / 100 ) +
         (facility != PlanetFacility.Mine ? CrewBonus( body, facility ) : 0);
 
     private void DamageSite( int body, PlanetFacility facility, int damage ) {
