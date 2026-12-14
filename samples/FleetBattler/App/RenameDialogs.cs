@@ -30,15 +30,15 @@ internal sealed class RenameDialogs {
         editor.Show( window );
     }
 
-    internal void Rename( Form window, bool forceFleet, int outlinerSquad = -1 ) {
+    internal void Rename( Form window, bool forceFleet, int outlinerSquad = -1, int outlinerShip = -1 ) {
         if ( Editor is { } existing ) {
             existing.Activate( );
             return;
         }
-        int ship = _player.Selection.Primary;
+        int ship = outlinerShip >= 0 ? outlinerShip : _player.Selection.Primary;
         int squad = outlinerSquad >= 0 ? outlinerSquad : ship >= 0 ? _player.Fleet.SquadronOf( ship ) : -1;
-        int body = !forceFleet ? _player.Planet : -1;
-        bool fleetLabel = body < 0 && (forceFleet || _player.Selection.Count > 1);
+        int body = !forceFleet && outlinerShip < 0 ? _player.Planet : -1;
+        bool fleetLabel = body < 0 && outlinerShip < 0 && (forceFleet || _player.Selection.Count > 1);
         if ( body < 0 && (fleetLabel ? squad < 0 || !_player.Fleet.IsPlayerSquad( squad ) || _player.Fleet.ShipCount( squad ) == 0
             : ship < 0 || !_player.Fleet.Alive( ship ) || _player.Fleet.FactionOf( ship ) != FactionId.Sol) ) return;
 
@@ -47,7 +47,7 @@ internal sealed class RenameDialogs {
         int generation = body < 0 && !fleetLabel ? target.ShipGeneration( ship ) : -1;
         string kind = body >= 0 ? "body" : fleetLabel ? "fleet" : "ship";
         string current = body >= 0 ? target.BodyName( body )
-            : fleetLabel ? target.FleetName( squad ) ?? "" : target.ShipName( ship ) ?? "";
+            : fleetLabel ? target.FleetName( squad ) ?? target.DefaultFleetName( squad ) : target.ShipName( ship ) ?? "";
 
         var editor = CreateNameEditor( kind, current, name => {
             bool renamed = target == _player.Fleet && (body >= 0 ? target.RenameBody( body, name )

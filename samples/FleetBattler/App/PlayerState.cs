@@ -437,6 +437,15 @@ internal sealed class PlayerState {
 
     internal void OrganizeFleets( bool split ) {
         bool changed = split ? Fleet.SplitFleets( Selection.Ships ) : Fleet.MergeFleets( Selection.Ships );
+        if ( changed && !split ) {
+            for ( int squad = 0; squad < Fleet.SquadCount; ++squad ) {
+                if ( !Fleet.IsPlayerSquad( squad ) || Fleet.FleetStrength( squad ) <= 1 ||
+                     !Fleet.AnySelectedInSquad( squad, Selection.Ships ) ) continue;
+                Panels.OutlinerCollapsed = false;
+                if ( Panels.OutlinerFilter == FleetFilter.Civilian ) Panels.OutlinerFilter = FleetFilter.All;
+                Panels.ExpandedFleets.Add( Fleet.FleetId( squad ) );
+            }
+        }
         Notify( split ? changed ? "FLEET SPLIT INTO INDEPENDENT UNITS" : "SELECT SHIPS IN A MERGED FLEET"
             : changed ? "COMBAT GROUPS MERGED" : "SELECT TWO OR MORE COMBAT GROUPS" );
         if ( changed ) _cues.Cue( SoundCue.Order );

@@ -8,6 +8,7 @@ internal static class CampaignQualification {
 internal static void Run( ) {
     VerifyWeeklyProductionAndRivals();
     VerifyFundedResearch();
+    VerifyCommandFeedback();
     var assembly = new FleetSimulation( FleetSimulation.DefaultShips, 37, frontier: true, battle: false );
     assembly.StartScenario( ScenarioCatalog.Load( "assembly" ) );
     var damaged = new ExpeditionHull( HullRole.Corvette, default, 20, 0, 0, FleetStance.Passive, "SERVICE TEST" );
@@ -94,6 +95,59 @@ internal static void Run( ) {
     VerifyCloseCamera( frontier );
     Console.WriteLine( "PASS: Awaiting departure marks the destination without emitting a route." );
     Console.WriteLine( $"PASS: Two corvettes repaired, 128 systems charted, {favorable} favorable generated worlds, first contact spawned." );
+}
+
+private static void VerifyCommandFeedback() {
+    var fleet = new FleetSimulation( 3, 37, frontier: true, battle: false );
+    var scenario = ScenarioCatalog.Load( "frontier" );
+    fleet.StartScenario( scenario with { StartingSites = [PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Skimmer], Stores = new( 200, 100, 80 ) } );
+    const int earth = FleetSimulation.Homeworld;
+    int jupiter = SolarCatalog.Find( "jupiter" );
+    var constructor = new FleetSelection( 1, fleet.FirstShip( 1 ) );
+    if ( !fleet.Orbit( constructor, jupiter ) ) throw new InvalidOperationException( "Jupiter's constructor order never reached flight planning." );
+    for ( int i = 0; i < 12 && !fleet.RouteExceedsRange( constructor ); ++i ) fleet.Step();
+    if ( fleet.Propellant( constructor ) is not { Fraction: > .99f } fuel || !fleet.RouteExceedsRange( constructor ) ||
+         fleet.RouteFuelRequired( constructor ) <= fuel.DeltaV || fleet.ArrivalForShip( constructor.Ship ).Status != ArrivalStatus.OutOfRange )
+        throw new InvalidOperationException( $"A full constructor's infeasible Jupiter route must report the computed fuel shortfall ({fleet.RoutePhase( constructor )}, {fleet.RouteFuelRequired( constructor ):F2})." );
+    double required = fleet.RouteFuelRequired( constructor );
+    fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+    fleet.Step(); // The orbital port applies the new drive to the same hull.
+    if ( !fleet.Orbit( constructor, jupiter ) ) throw new InvalidOperationException( "Long Burn Drive Jupiter order was refused." );
+    for ( int i = 0; i < 12 && fleet.DepartureTicks( constructor ) == 0; ++i ) fleet.Step();
+    if ( fleet.RouteExceedsRange( constructor ) || fleet.DepartureTicks( constructor ) <= 0 || fleet.ScheduledArrivalTicks( constructor ) <= 0 )
+        throw new InvalidOperationException( $"Long Burn Drive should let the first constructor schedule Jupiter ({fleet.RoutePhase( constructor )})." );
+
+    var corvette = new ExpeditionHull( HullRole.Corvette, default, 72, 0, 0, FleetStance.Normal, "ARROW" );
+    int first = fleet.Count;
+    fleet.ReceiveTravelHulls( [corvette, corvette with { Name = "LANCE" }], default, survey: false );
+    int squad = fleet.SquadronOf( first );
+    var selection = new CommandSelection( fleet.Capacity );
+    selection.Click( fleet, first, false, SelectionMode.Replace );
+    selection.Click( fleet, first + 1, false, SelectionMode.Add );
+    if ( !fleet.MergeFleets( selection.Ships ) || fleet.FleetDisplayName( squad ) != fleet.DefaultFleetName( squad ) ||
+         !fleet.RenameFleet( squad, "MARS PATROL" ) || fleet.ShipName( first ) != "ARROW" || fleet.ShipName( first + 1 ) != "LANCE" ||
+         fleet.ArrivalForSelection( selection.Ships ) is not { Status: ArrivalStatus.Parked, Body: earth } )
+        throw new InvalidOperationException( "A merged fleet needs its own name and the ships' real parking location." );
+
+    if ( !fleet.QueueShip( earth, HullBlueprint.Corvette ) ) throw new InvalidOperationException( "Brownout qualification could not queue a corvette." );
+    fleet.PlayerFaction.Energy = 0;
+    int remaining = fleet.ShipRemaining( earth );
+    fleet.Step();
+    var standard = fleet.SitePlan( PlanetFacility.Solar ).Cost;
+    var emergency = fleet.ConstructionCost( PlanetFacility.Solar );
+    if ( !fleet.PowerShortage || fleet.WeeklyPowerBalance >= 0 || fleet.YardPauseReason( earth ) is null ||
+         fleet.ShipRemaining( earth ) != remaining || emergency.Energy != 0 || emergency.Ore <= standard.Ore )
+        throw new InvalidOperationException( "A brownout must pause naval assembly and offer an ore-only solar recovery price." );
+    int ore = fleet.Ore;
+    if ( !fleet.BuildFacility( earth, PlanetFacility.Solar, new( 2, fleet.FirstShip( 2 ) ) ) || fleet.Ore != ore - emergency.Ore )
+        throw new InvalidOperationException( "A constructor must be able to buy emergency solar with ore." );
+    fleet.PlayerFaction.Energy = 30;
+    if ( !fleet.CancelSite( earth, PlanetFacility.Solar ) || fleet.Ore != ore || fleet.Energy != 30 )
+        throw new InvalidOperationException( "Cancelling emergency solar after power recovers must refund its actual price." );
+    fleet.Step();
+    if ( fleet.YardPauseReason( earth ) is not null || fleet.ShipRemaining( earth ) >= remaining )
+        throw new InvalidOperationException( "Naval assembly must resume when the grid has power." );
+    Console.WriteLine( $"PASS: Jupiter constructor ({required:F2} needed vs {fuel.DeltaV:F2} km/s, scheduled with Long Burn Drive), separate fleet names and brownout recovery." );
 }
 
 private static void VerifyWeeklyProductionAndRivals() {

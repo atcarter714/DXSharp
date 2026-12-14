@@ -42,11 +42,11 @@ internal sealed partial class FleetHud {
         int blockadeEnergy = fleet.FrontierProgression ? 0 : fleet.BlockadeEnergyPerCycle;
         Resource( HudIcon.Ore, fleet.Ore, fleet.ProductionRate( fleet.OreIncome - blockadeOre ), OreTint, x );
         Resource( HudIcon.Energy, fleet.Energy, fleet.ProductionRate( fleet.EnergyIncome - fleet.EnergyUpkeep - blockadeEnergy ),
-            EnergyTint, x + (income ? 98 : 55) );
+            fleet.PowerShortage ? SpaceDraw.Amber : EnergyTint, x + (income ? 98 : 55) );
         Resource( HudIcon.Science, fleet.Science, fleet.ProductionRate( fleet.ScienceIncome ), ScienceTint, x + (income ? 196 : 110) );
         if ( food && fleet.FoodActive ) {
             var foodTint = fleet.HungryColonies > 0 ? HungryTint : fleet.WarnedColonies > 0 ? SpaceDraw.Amber : FoodTint;
-            Resource( HudIcon.Food, fleet.FoodHeld, fleet.ProductionRate( fleet.FoodNet ), foodTint, x + (income ? 294 : 165) );
+            Resource( HudIcon.Food, fleet.FoodHeld, fleet.FoodNet, foodTint, x + (income ? 294 : 165) );
             Resource( HudIcon.Population, fleet.Colonists, 0, PopulationTint, x + (income ? 392 : 220) );
         }
 
@@ -113,9 +113,11 @@ internal sealed partial class FleetHud {
             var order = orders[i];
             _canvas.FitText( fleet.Hull( order.Hull ).Name, x + 239, row + 4, 139, 1, White );
             int remaining = fleet.ShipRemaining( body );
-            if ( i == 0 ) label.TryWrite( $"BUILDING / {TimeLeft( remaining, speed )}", out length );
+            string? pause = i == 0 ? fleet.YardPauseReason( body ) : null;
+            if ( pause is not null ) length = CopyStatus( pause, label );
+            else if ( i == 0 ) label.TryWrite( $"BUILDING / {TimeLeft( remaining, speed )}", out length );
             else length = CopyStatus( "WAITING", label );
-            _canvas.Text( label[..length], x + 239, row + 15, 1, Label );
+            _canvas.FitText( label[..length], x + 239, row + 15, 139, .95f, pause is null ? Label : EnergyTint );
             if ( i == 0 ) Progress( new( x + 239, row + 25 ), 128, 1f - (float)remaining / order.Duration, EnergyTint );
             Button( x + 386, row + 4, 20, "X", true );
         }

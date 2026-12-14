@@ -79,6 +79,78 @@ internal sealed partial class FleetHud {
 
     private static float GraphPitch( float h ) => Math.Min( 26, (h - 62 - GraphTop) / ResearchGraphLayout.MaxRows );
 
+    private bool ResearchTree( ResearchDesk desk, FleetSimulation? fleet, float w, float h, float leftEdge, bool draw, Vector2? click,
+        GraphicsCommandList? commands, PipelineState? pipeline, GpuResource? upload, int width, int height, int crossingDone ) {
+        if ( EraTabs( desk, fleet, w, leftEdge, draw, click ) ) return false;
+        var (left, split, right, detail) = GraphSplit( w );
+        var catalog = ResearchCatalog.Current;
+        var tech = catalog[desk.Project];
+        float lane = (split - left) / 3, cardWidth = lane - 12, top = 145;
+        const float pitch = 38;
+        int rows = Math.Max( 1, (int)((h - 78 - top) / pitch) );
+        Span<ResearchTopic> successors = stackalloc ResearchTopic[catalog.Count];
+        int successorCount = 0;
+        for ( int i = 0; i < catalog.Count; ++i ) {
+            var candidate = (ResearchTopic)i;
+            if ( catalog[candidate].Requires.Contains( desk.Project ) ) successors[successorCount++] = candidate;
+        }
+        int pages = Math.Max( 1, (Math.Max( tech.Requires.Length, successorCount ) + rows - 1) / rows );
+        int page = Math.Clamp( desk.TreePage, 0, pages - 1 );
+        int start = page * rows;
+        float center = left + lane, after = center + lane;
+        bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
+
+        if ( draw ) {
+            string era = fleet?.EraLock( tech.Era ) ?? ResearchDesk.EraTitles[(int)tech.Era];
+            _canvas.FitText( era, left, 94, split - left, 1, Label );
+            _canvas.FitText( "REQUIRES", left, 126, cardWidth, .95f, Label );
+            _canvas.FitText( "PROJECT", center, 126, cardWidth, .95f, White );
+            _canvas.FitText( "NEXT TECH", after, 126, cardWidth, .95f, Label );
+            if ( tech.Requires.Length == 0 ) _canvas.FitText( "NONE", left, top + 10, cardWidth, .85f, Label );
+            if ( successorCount == 0 ) _canvas.FitText( "NONE", after, top + 10, cardWidth, .85f, Label );
+        }
+
+        if ( Cards( tech.Requires, left, incoming: true ) || Cards( successors[..successorCount], after, incoming: false ) ) return false;
+        Card( desk.Project, center, top, selected: true );
+        if ( fleet is not null && draw ) {
+            if ( !fleet.Researched( desk.Project ) && fleet.ResearchBlock( desk.Project ) is { } reason )
+                _canvas.WrapText( reason, center, top + pitch + 5, cardWidth, 39, .9f, EnergyTint );
+            if ( fleet.ActiveResearch == desk.Project )
+                Progress( new( center + 2, top + 29 ), cardWidth - 4, fleet.ResearchProgress, ScienceTint );
+        }
+        if ( pages > 1 ) {
+            if ( draw ) Button( left, h - 72, 100, $"LINKS {page + 1}/{pages}", true );
+            if ( Hit( left, h - 72, 100, 21 ) ) { desk.TreePage = (page + 1) % pages; return false; }
+        }
+        return ResearchDetail( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone );
+
+        bool Cards( ReadOnlySpan<ResearchTopic> topics, float x, bool incoming ) {
+            for ( int i = start; i < Math.Min( start + rows, topics.Length ); ++i ) {
+                float y = top + (i - start) * pitch;
+                if ( draw ) {
+                    float from = incoming ? x + cardWidth : center + cardWidth;
+                    float to = incoming ? center : x;
+                    float nodeY = y + 16, projectY = top + 16, bend = (from + to) / 2;
+                    _canvas.Rect( from, incoming ? nodeY : projectY, bend - from, 1, Wire );
+                    _canvas.Rect( bend, Math.Min( nodeY, projectY ), 1, Math.Abs( nodeY - projectY ) + 1, Wire );
+                    _canvas.Rect( bend, incoming ? projectY : nodeY, to - bend, 1, Wire );
+                }
+                Card( topics[i], x, y );
+                if ( Hit( x, y, cardWidth, pitch - 4 ) ) { desk.Select( topics[i] ); return true; }
+            }
+            return false;
+        }
+
+        void Card( ResearchTopic topic, float x, float y, bool selected = false ) {
+            if ( !draw ) return;
+            var (state, tint) = ResearchState( fleet, topic );
+            _canvas.Rect( x, y, cardWidth, pitch - 4, selected ? Active : Well );
+            _canvas.Rect( x, y, 2, pitch - 4, tint, 3 );
+            _canvas.WrapText( catalog[topic].Name, x + 5, y + 4, cardWidth - 9, 21, .85f, White );
+            _canvas.FitText( state ?? ResearchDesk.EraLabels[(int)catalog[topic].Era], x + 5, y + 24, cardWidth - 9, .7f, tint );
+        }
+    }
+
     private static (float X, float Y, float Width, float Height) NodeRect( GraphNode node, int column, float left, float split, float h ) {
         float columnWidth = (split - left) / GraphColumns, pitch = GraphPitch( h );
         float x = left + column * columnWidth + GraphGutter + Math.Min( node.Depth, 4 ) * GraphIndent;

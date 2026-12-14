@@ -513,10 +513,17 @@ internal sealed partial class FleetSimulation {
     internal PilotPhase SolPhase( int ship ) => _pilots is { } pilots && (uint)ship < (uint)pilots.Phase.Length ? pilots.Phase[ship] : PilotPhase.Idle;
     internal double SolDeltaV( int ship ) => _flight is { } flight && (uint)ship < (uint)flight.Count ? flight.DeltaVLeft( ship ) : 0;
 
+    internal bool RouteExceedsRange( FleetSelection unit ) => _pilots is { } pilots && RouteShip( unit ) is >= 0 and var ship &&
+        pilots.Phase[ship] == PilotPhase.Stranded && pilots.Failure[ship] == PilotFailure.Range;
+
+    internal double RouteFuelRequired( FleetSelection unit ) => _pilots is { } pilots && RouteShip( unit ) is >= 0 and var ship &&
+        pilots.Phase[ship] == PilotPhase.Stranded ? pilots.RequiredDeltaV[ship] : 0;
+
     internal string StrandedStatus( FleetSelection unit ) =>
         _pilots is { } pilots && RouteShip( unit ) is >= 0 and var ship ? pilots.Failure[ship] switch {
             PilotFailure.NoTransfer => "NO SAFE TRANSFER",
             PilotFailure.Propellant => "LOW PROPELLANT",
+            PilotFailure.Range => "ROUTE EXCEEDS RANGE",
             PilotFailure.TargetLost => "TARGET LOST",
             _ => "STRANDED"
         } : "STRANDED";

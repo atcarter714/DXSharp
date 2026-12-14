@@ -172,7 +172,7 @@ internal sealed partial class FleetHud {
         }
         float side = x + 10;
         Button( side, y + 37, a.TabWidth, "CIVIL", true, !military );
-        Button( side + a.TabWidth + 3, y + 37, a.TabWidth, "MILITARY", true, military );
+        Button( side + a.TabWidth + 3, y + 37, a.TabWidth, "NAVAL", true, military );
         Span<HullBlueprint> blueprints = stackalloc HullBlueprint[(int)HullBlueprint.Count];
         int hullCount = FleetSimulation.YardHulls( military, blueprints );
         for ( int i = 0; i < hullCount; ++i ) {

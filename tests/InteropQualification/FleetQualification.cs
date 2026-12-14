@@ -1842,12 +1842,14 @@ internal static class FleetQualification {
         int mars = SolarCatalog.Find( "mars" ), europa = SolarCatalog.Find( "europa" );
         var grid = new FleetSimulation( 3, 37, frontier: true );
         grid.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
-            new( mars, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+            new( mars, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter, PlanetFacility.Bioreactor] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
         int stacked = grid.ManufacturingPercent;
         Require( grid.DatacentersOnline == 2 && stacked == Math.Min( table.ManufacturingMax, 2 * table.ManufacturingPercent ) &&
             grid.EnergyUpkeep > grid.EnergyIncome, $"two datacenters stack their build cut and outdraw the grid ({grid.EnergyIncome} in, {grid.EnergyUpkeep} out)" );
         int powered = grid.ConstructionDuration( PlanetFacility.Mine ), research = grid.ResearchRate;
+        int farm = grid.FoodProduction( mars );
         grid.PlayerFaction.Energy = 0;
+        Require( farm > 0 && grid.FoodProduction( mars ) == farm / 2, "a brownout halves a powered farm's food output" );
         Require( grid.PowerShortage && grid.ComputeOutput == 0 && grid.ManufacturingPercent == 0 &&
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
         Require( research > 1 && grid.ResearchRate <= Math.Max( 1, research / 2 ),

@@ -3,23 +3,24 @@ using DXSharp.Graphics;
 
 namespace FleetBattler;
 
-// How the research desk lays out projects: a graph of every era's projects and their links, one era as a list, or
-// the older industry, propulsion, sensors... field tabs.
-internal enum ResearchView { Graph, Eras, Fields }
+// Dependencies of the selected project, a graph across eras, an era list, or the research fields.
+internal enum ResearchView { Tree, Graph, Eras, Fields }
 
 internal sealed class ResearchDesk {
     internal ResearchBranch Page;
     internal ResearchTopic Project = ResearchTopic.Industry;
-    // The desk opens on the graph: three eras side by side, centred on Era, with each project's links drawn in.
+    // The desk opens on the selected project's dependencies. The full graph remains one tab away.
     internal ResearchView View;
     internal ResearchEra Era;
     internal int EraPage = -1; // -1: the page that holds Project
+    internal int TreePage;
 
     internal void Select( ResearchTopic topic ) {
         Project = topic;
         Page = ResearchCatalog.Current.PageOf( topic );
         Era = ResearchCatalog.Current[topic].Era;
         EraPage = -1;
+        TreePage = 0;
     }
 
     internal const float EraRowHeight = 31;
@@ -46,14 +47,14 @@ internal sealed partial class FleetHud {
         bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
         if ( draw ) {
             _canvas.Rect( 0, 0, w, h, Panel, 1 );
-            _canvas.Text( fleet is null ? "TECHNOLOGY ARCHIVE" : "RESEARCH DIRECTORATE", left, 16, 2.2f, White );
+            _canvas.FitText( fleet is null ? "TECHNOLOGY ARCHIVE" : "RESEARCH", left, 16, w - 339, 1.8f, White );
             _canvas.FitText( fleet is null ? "CAMPAIGN REFERENCE / PROJECTS AND PREREQUISITES" :
-                $"ORE {fleet.Ore}   /   ENERGY {fleet.Energy}   /   SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ProductionRate( fleet.ScienceIncome ):0.##} PER CYCLE", left, 44, w - 120, 1, ScienceTint );
-            Button( w - 93, 12, 76, fleet is null ? "BACK TO TITLE" : "BACK TO FLIGHT", true );
+                $"ORE {fleet.Ore}   /   ENERGY {fleet.Energy}   /   SCIENCE {fleet.Science}   /   LAB OUTPUT {fleet.ProductionRate( fleet.ScienceIncome ):0.##}/WEEK", left, 44, w - 32, 1, ScienceTint );
+            Button( w - 93, 12, 76, "BACK", true );
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
         for ( int i = 0; i < ViewLabels.Length; ++i ) {
-            float x = w - 279 + i * 61;
+            float x = w - 340 + i * 61;
             if ( draw ) Button( x, 12, 58, ViewLabels[i], true, (int)desk.View == i );
             if ( Hit( x, 12, 58, 21 ) ) { desk.View = (ResearchView)i; desk.Select( desk.Project ); return false; }
         }
@@ -61,11 +62,12 @@ internal sealed partial class FleetHud {
         return desk.View switch {
             ResearchView.Fields => ResearchByField( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height ),
             ResearchView.Eras => ResearchByEra( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone ),
-            _ => ResearchGraph( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone )
+            ResearchView.Graph => ResearchGraph( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone ),
+            _ => ResearchTree( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone )
         };
     }
 
-    private static readonly string[] ViewLabels = ["GRAPH", "LIST", "FIELDS"];
+    private static readonly string[] ViewLabels = ["TREE", "GRAPH", "LIST", "FIELDS"];
 
     // The seven era tabs across the top of the graph and list views; a click moves the desk to that era.
     private bool EraTabs( ResearchDesk desk, FleetSimulation? fleet, float w, float left, bool draw, Vector2? click ) {
@@ -192,29 +194,30 @@ internal sealed partial class FleetHud {
         float artHeight = Math.Clamp( h * .17f, 42, 110 );
         float title = 100 + artHeight;
         float action = h - 45;
+        float linksEnd = action - (fleet?.ResearchSuppliedByLabs == true ? 40 : 10);
         if ( draw ) {
             Art( (Tile)tech.Artwork, right, 93, detail, artHeight, crop: true );
             _canvas.FitText( tech.Name, right, title, detail, 1.55f, White );
             _canvas.FitText( tech.Benefit, right, title + 18, detail, 1.05f, EnergyTint );
             _canvas.WrapText( tech.Description, right, title + 37, detail, Math.Min( 56, Math.Max( 12, action-title-98 ) ), 1, Label );
         }
-        float linkY = title + Math.Min( 97, Math.Max( 55, action-title-53 ) );
+        float linkY = title + Math.Min( 97, Math.Max( 55, linksEnd - title - 24 ) );
         foreach ( var prerequisite in tech.Requires ) {
-            if ( linkY + 21 >= action - 10 ) break;
+            if ( linkY + 21 >= linksEnd ) break;
             if ( draw ) Button( right, linkY, detail, $"{(fleet?.Researched( prerequisite ) == true ? "DONE" : "REQUIRES")} / {FleetSimulation.Tech( prerequisite ).Name}", true );
             if ( Hit( right, linkY, detail, 21 ) ) { desk.Select( prerequisite ); return false; }
             linkY += 23;
         }
         // Field data the project needs from a far corner of Sol: the survey, and whether it is done.
         foreach ( string id in tech.Surveys ) {
-            if ( linkY + 12 >= action - 10 ) break;
+            if ( linkY + 12 >= linksEnd ) break;
             bool surveyed = fleet?.PlayerFaction.Surveyed( id ) == true;
             if ( draw ) _canvas.FitText( surveyed ? $"FIELDWORK / {CampaignFaction.SurveyName( id )} SURVEYED" : $"FIELDWORK / SURVEY {CampaignFaction.SurveyName( id )}",
                 right, linkY + 2, detail, .9f, surveyed ? SpaceDraw.Cyan : EnergyTint );
             linkY += 14;
         }
         // What the project opens up, and how far the player still is from it.
-        if ( draw && linkY + 12 <= action - 10 ) {
+        if ( draw && linkY + 12 <= linksEnd ) {
             var unlocks = ResearchUnlocks.Of( desk.Project );
             _canvas.FitText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
                 right, linkY + 2, detail, .9f, Label );
@@ -227,7 +230,7 @@ internal sealed partial class FleetHud {
             pathLength = fleet.ResearchPath( desk.Project, path );
             next = fleet.NextResearchStep( desk.Project );
         }
-        if ( draw && linkY + 12 <= action - 10 && (pathLength > 1 || tech.Crossing) ) {
+        if ( draw && linkY + 12 <= linksEnd && (pathLength > 1 || tech.Crossing) ) {
             string path = pathLength > 1 ? $"PATH / {pathLength - 1} PROJECTS FIRST" : "PATH / NO PREREQUISITES LEFT";
             if ( tech.Crossing ) path += $" / CROSSING {crossingDone} OF {ResearchCatalog.Current.Crossing.Length}";
             _canvas.FitText( path, right, linkY + 2, detail, .9f, ScienceTint );
@@ -239,6 +242,12 @@ internal sealed partial class FleetHud {
             Cost( fleet is null ? tech.Cost : fleet.ResearchStartCost( tech ), left, action );
             if ( fleet is not null ) {
                 bool active = fleet.ActiveResearch == desk.Project;
+                if ( fleet.ResearchSuppliedByLabs && !fleet.Researched( desk.Project ) ) {
+                    decimal output = fleet.ProductionRate( fleet.ScienceIncome );
+                    int funded = active ? fleet.ResearchScienceFunded : 0, required = fleet.ResearchScience( tech );
+                    string funding = output > 0 ? $"{funded}/{required} SCI FUNDED / {output:0.##} LAB SCI/WEEK" : "NO LAB OUTPUT / BUILD A RESEARCH LAB";
+                    _canvas.WrapText( funding, right, action - 35, detail, 25, .9f, output > 0 ? ScienceTint : EnergyTint );
+                }
                 if ( active ) {
                     Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
                     if ( fleet.ResearchSuppliedByLabs )

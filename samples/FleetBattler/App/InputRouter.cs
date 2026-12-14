@@ -223,6 +223,10 @@ internal sealed class InputRouter {
                 _names.Rename( _window, true, hit.Index );
                 return;
             }
+            if ( e.Button == MouseButtons.Right && hit.Action == HudAction.SelectShip && _player.Fleet.Frontier ) {
+                _names.Rename( _window, false, outlinerShip: hit.Index );
+                return;
+            }
             if ( e.Button == MouseButtons.Left ) {
                 switch ( hit.Action ) {
                     case HudAction.Pause: _player.Paused = !_player.Paused; break;

@@ -8,6 +8,8 @@ internal sealed partial class FleetHud {
             ArrivalStatus.Scheduled => $"ETA {TimeLeft( arrival.Ticks, speed ):c}",
             ArrivalStatus.Estimated => $"EST ETA {TimeLeft( arrival.Ticks, speed ):c}",
             ArrivalStatus.Planning => "ETA PENDING",
+            ArrivalStatus.Settling => "ORBIT INSERTION",
+            ArrivalStatus.OutOfRange => "ROUTE OUT OF RANGE",
             ArrivalStatus.Stranded => "STRANDED",
             ArrivalStatus.Mixed => "MULTIPLE DESTINATIONS",
             ArrivalStatus.Leaving => $"LEAVING / EDGE IN {TimeLeft( arrival.Ticks, speed ):c}",
@@ -19,7 +21,7 @@ internal sealed partial class FleetHud {
 
     private void OutlinerStatus( FleetArrival arrival, FleetSimulation fleet, float speed, float x, float y, float width, string parked ) {
         _canvas.FitText( arrival.Status == ArrivalStatus.Parked ? parked : ArrivalCaption( arrival, fleet, speed ),
-            x, y, width, .85f, arrival.Status == ArrivalStatus.Stranded ? EnergyTint : Label );
+            x, y, width, .8f, arrival.Status is ArrivalStatus.Stranded or ArrivalStatus.OutOfRange ? EnergyTint : Label );
     }
 
     private static Vector4 SelectionDetailsArea( Layout layout ) =>
@@ -58,7 +60,19 @@ internal sealed partial class FleetHud {
         if ( !single ) {
             _canvas.FitText( ArrivalCaption( fleet.ArrivalForSelection( selected ), fleet, speed, destination: true ),
                 x + 10, y + 83, 275, 1, SpaceDraw.Cyan );
-            DrawComposition( fleet, selected, x + 10, y + 101, panel.W - 109 );
+            int row = 0, limit = Math.Max( 0, (int)((panel.W - 112) / 15) );
+            for ( int ship = 0; ship < Math.Min( selected.Length, fleet.Count ) && row < limit; ++ship ) {
+                if ( !selected[ship] || !fleet.Alive( ship ) ) continue;
+                string name = fleet.ShipName( ship ) ?? FleetSimulation.RoleName( fleet.Role( fleet.SquadronOf( ship ) ) );
+                var arrival = fleet.ArrivalForShip( ship );
+                _canvas.FitText( name, x + 10, y + 101 + row * 15, 91, .8f, White );
+                _canvas.FitText( ArrivalCaption( arrival, fleet, speed, destination: true ), x + 105, y + 101 + row++ * 15, 180, .8f, Label );
+            }
+            if ( row < count ) _canvas.FitText( $"{count - row} MORE IN OUTLINER", x + 10, y + 101 + row * 15, 275, .8f, Label );
+            else {
+                float compositionTop = 108 + row * 15;
+                DrawComposition( fleet, selected, x + 10, y + compositionTop, panel.W - compositionTop - 7 );
+            }
             return;
         }
 
@@ -71,6 +85,7 @@ internal sealed partial class FleetHud {
         }
         Icon( HudIcon.Retreat, x + 10, y + 81, 12, EnergyTint );
         _canvas.FitText( line[..length], x + 29, y + 84, 252, 1, Label );
+        if ( fuel is { } gauge ) Progress( new( x + 29, y + 96 ), 252, gauge.Fraction, gauge.Fraction < .2f ? EnergyTint : SpaceDraw.Cyan );
         int ticks = fleet.ScheduledArrivalTicks( unit );
         int departure = fleet.DepartureTicks( unit );
         if ( navigation == NavigationPhase.Stranded ) length = CopyStatus( fleet.StrandedStatus( unit ), line );
@@ -84,7 +99,14 @@ internal sealed partial class FleetHud {
         _canvas.FitText( line[..length], x + 29, y + 102, 256, 1, Label );
         int detailTop = 123;
         if ( fuel is { } local && panel.W >= 155 ) {
-            if ( fleet.RefuelsAt( local.Body ) )
+            double required = fleet.RouteFuelRequired( unit );
+            if ( required > 0 ) {
+                _canvas.FitText( $"PLAN NEEDS {required:F2} KM/S / HAVE {local.DeltaV:F2}", x + 11, y + detailTop, 275, 1, EnergyTint );
+                string recovery = local.Fraction < .99f ? "REFUEL OR PICK A CLOSER DESTINATION"
+                    : !fleet.DriveUpgrade ? $"RESEARCH {FleetSimulation.Tech( ResearchTopic.Drive ).Name} / REFIT AT PORT"
+                    : "TRY A FLYBY, DIFFERENT WINDOW OR DRIVE FIT";
+                _canvas.FitText( recovery, x + 11, y + detailTop + 13, 275, .9f, Label );
+            } else if ( fleet.RefuelsAt( local.Body ) )
                 _canvas.FitText( $"AUTO REFUEL IN ORBIT AT {fleet.BodyName( local.Body )}", x + 11, y + detailTop, 275, 1, EnergyTint );
             else {
                 _canvas.FitText( "AUTO REFUEL IN ORBIT AT EARTH, LUNA, OR COLONIES", x + 11, y + detailTop, 275, 1, EnergyTint );

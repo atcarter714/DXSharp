@@ -324,7 +324,7 @@ internal sealed partial class FleetSimulation {
         }
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _yardQueues.Size( body ) == 0 ) continue;
-            if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 || YardHungry( body ) ) {
+            if ( YardPauseReason( body ) is not null ) {
                 ++_yardQueues.ReadyTick[body];
                 continue;
             }

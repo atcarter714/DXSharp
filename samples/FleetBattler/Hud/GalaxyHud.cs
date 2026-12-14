@@ -121,7 +121,7 @@ internal sealed partial class FleetHud {
     }
 
     private static string FleetOutlinerName( FleetSimulation fleet, int squad ) =>
-        fleet.FleetName( squad ) ?? fleet.FirstShipName( squad ) ?? FleetSimulation.RoleName( fleet.Role( squad ) );
+        fleet.FleetDisplayName( squad );
 
     private const int RosterRows = 5;
     private static Vector4 GalaxyDetailsArea( Layout layout ) => new( 14, 63, 297, Math.Min( 246, layout.Height - 84 ) );
