@@ -18,7 +18,13 @@
       "exhaustKmS": 9,
       "scale": 1,
       "improvedOre": 6,
-      "improvedTicks": 60
+      "improvedTicks": 60,
+      "hardpoints": [
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Scout",
@@ -104,7 +110,18 @@
       "thrustKn": 3000,
       "exhaustKmS": 9,
       "scale": 1,
-      "requires": "Escorts"
+      "requires": "Escorts",
+      "power": 2,
+      "hardpoints": [
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Prospector",
@@ -139,7 +156,24 @@
       "thrustKn": 5000,
       "exhaustKmS": 9,
       "scale": 1.55,
-      "requires": "HeavyFrames"
+      "requires": "HeavyFrames",
+      "power": 5,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Cruiser",
@@ -157,7 +191,27 @@
       "thrustKn": 9000,
       "exhaustKmS": 9,
       "scale": 1.95,
-      "requires": "HeavyFrames"
+      "requires": "HeavyFrames",
+      "power": 8,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Battleship",
@@ -175,7 +229,33 @@
       "thrustKn": 16000,
       "exhaustKmS": 9,
       "scale": 2.45,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 13,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Carrier",
@@ -193,7 +273,30 @@
       "thrustKn": 17000,
       "exhaustKmS": 9,
       "scale": 2.65,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 10,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Titan",
@@ -211,7 +314,38 @@
       "thrustKn": 36000,
       "exhaustKmS": 9,
       "scale": 3.15,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 20,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "frames.capital-batteries"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.capital-batteries"
+        }
+      ]
     },
     {
       "id": "Tanker",

@@ -213,7 +213,11 @@ internal static class ResearchUnlocks {
     // as "HULL+SHIP", or null when it only improves numbers and opens later projects.
     internal static string? Tag( ResearchTopic topic ) {
         bool hull = false, ship = false, build = false;
-        foreach ( var role in Enum.GetValues<HullRole>( ) ) hull |= GameCatalog.Hull( role ).Requirement == topic;
+        foreach ( var role in Enum.GetValues<HullRole>( ) ) {
+            var plan = GameCatalog.Hull( role );
+            hull |= plan.Requirement == topic;
+            foreach ( var mount in plan.Hardpoints ) ship |= mount.Requirement == topic;
+        }
         for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
             foreach ( var module in GameCatalog.Options( slot ) ) ship |= module.Requirement == topic;
         for ( var slot = (FitSlot)0; slot < FitSlot.Count; ++slot )
@@ -245,6 +249,13 @@ internal static class ResearchUnlocks {
             names.Add( ResearchCatalog.Current[dependent].Name );
         foreach ( var role in Enum.GetValues<HullRole>( ) )
             if ( GameCatalog.Hull( role ).Requirement == topic ) names.Add( $"{GameCatalog.Hull( role ).Name.ToUpperInvariant( )} HULL" );
+        foreach ( var role in Enum.GetValues<HullRole>( ) ) {
+            int weapons = 0, defense = 0;
+            foreach ( var mount in GameCatalog.Hull( role ).Hardpoints )
+                if ( mount.Requirement == topic ) _ = mount.Kind == MountKind.Weapon ? ++weapons : ++defense;
+            if ( weapons > 0 ) names.Add( $"{GameCatalog.Hull( role ).Name.ToUpperInvariant( )} WEAPON HARDPOINT" );
+            if ( defense > 0 ) names.Add( $"{GameCatalog.Hull( role ).Name.ToUpperInvariant( )} DEFENSE SLOT" );
+        }
         for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
             foreach ( var module in GameCatalog.Options( slot ) )
                 if ( module.Requirement == topic ) names.Add( module.Name.ToUpperInvariant( ) );

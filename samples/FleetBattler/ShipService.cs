@@ -123,7 +123,7 @@ internal sealed partial class FleetSimulation {
                 Spend( cost );
                 ref var squad = ref _squads[SquadronOf( ship )];
                 bool warship = IsWarship( squad.Role );
-                if ( warship && design.Plates != squad.Design.Plates ) _ships.Armor[ship] = (byte)design.Armor;
+                if ( warship && (design.Plates != squad.Design.Plates || design.Mounts != squad.Design.Mounts) ) _ships.Armor[ship] = (byte)design.Armor;
                 bool refitted = design.Fit != squad.Design.Fit;
                 squad.Design = warship ? design : squad.Design with { Fit = design.Fit };
                 if ( warship ) _ships.Shield[ship] = (byte)Math.Min( _ships.Shield[ship], design.Shield );

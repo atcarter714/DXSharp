@@ -19,12 +19,46 @@ internal readonly record struct StatModifier<T>( T Flat, T Scale ) where T : INu
     internal T Apply( T basis ) => (basis + Flat) * Scale;
 }
 
+// What sits in one hardpoint: nothing, a weapon module, or an armor or shield module in a defense slot.
+internal enum MountModule : byte { Empty, Weapon, Armor, Shield }
+
+// Mounts holds the modules in the hull's hardpoints, one byte each, low byte first: the module kind in the top two bits
+// and its id in modules.json below. A design with no hardpoints filled flies exactly as before.
 internal readonly record struct ShipDesign( WeaponKind Weapon, ArmorModule Plates, ShieldModule Shielding = ShieldModule.Standard,
-    ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise, HullFit Fit = default ) {
+    ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise, HullFit Fit = default,
+    ulong Mounts = 0 ) {
+    internal const int MaxMounts = 8;
     // The older two-tier form: plating means heavy plating.
     internal ShipDesign( WeaponKind weapon, bool plating, ShieldModule Shielding = ShieldModule.Standard,
         ComputerModule Computer = ComputerModule.General, ReactorModule Reactor = ReactorModule.Standard, DriveModule Drive = DriveModule.Cruise,
-        HullFit Fit = default ) : this( weapon, plating ? ArmorModule.Heavy : ArmorModule.Standard, Shielding, Computer, Reactor, Drive, Fit ) { }
+        HullFit Fit = default ) : this( weapon, plating ? ArmorModule.Heavy : ArmorModule.Standard, Shielding, Computer, Reactor, Drive, Fit, 0 ) { }
+
+    internal static byte MountCode( MountModule kind, int id ) => kind == MountModule.Empty ? (byte)0 : (byte)((int)kind << 6 | id & 63);
+    internal static MountModule MountKindOf( byte code ) => (MountModule)(code >> 6);
+    internal static int MountId( byte code ) => code & 63;
+    internal byte Mount( int index ) => (byte)(Mounts >> index * 8);
+    internal ShipDesign WithMount( int index, byte code ) =>
+        this with { Mounts = Mounts & ~(0xFFUL << index * 8) | (ulong)code << index * 8 };
+    internal static ModuleDefinition? MountStats( byte code ) => MountKindOf( code ) switch {
+        MountModule.Weapon => GameCatalog.Module( ModuleSlot.Weapon, MountId( code ) ),
+        MountModule.Armor => GameCatalog.Module( ModuleSlot.Armor, MountId( code ) ),
+        MountModule.Shield => GameCatalog.Module( ModuleSlot.Shield, MountId( code ) ),
+        _ => null
+    };
+    // The sum of one stat over every filled hardpoint, optionally of one kind.
+    private int MountSum( Func<ModuleDefinition, int> stat, MountModule only = MountModule.Empty ) {
+        int sum = 0;
+        for ( int i = 0; i < MaxMounts && Mounts >> i * 8 != 0; ++i ) {
+            byte code = Mount( i );
+            if ( (only == MountModule.Empty || MountKindOf( code ) == only) && MountStats( code ) is { } stats ) sum += stat( stats );
+        }
+        return sum;
+    }
+    internal int FilledMounts( MountModule kind ) {
+        int count = 0;
+        for ( int i = 0; i < MaxMounts; ++i ) if ( MountKindOf( Mount( i ) ) == kind ) ++count;
+        return count;
+    }
 
     // True for any armor above standard plating. Setting it picks heavy plating, or standard when cleared.
     internal bool Plating {
@@ -39,11 +73,13 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, ArmorModule Plate
     private ModuleDefinition PowerStats => GameCatalog.Module( ModuleSlot.Power, (int)Reactor );
     private ModuleDefinition DriveStats => GameCatalog.Module( ModuleSlot.Drive, (int)Drive );
 
-    internal int Shield => ShieldStats.Health;
-    internal int Armor => ArmorStats.Health;
+    // Every shield and armor module adds its pool, kept to what a ship's byte counters hold.
+    internal int Shield => Math.Min( 250, ShieldStats.Health + (Mounts == 0 ? 0 : MountSum( m => m.Health, MountModule.Shield )) );
+    internal int Armor => Math.Min( 250, ArmorStats.Health + (Mounts == 0 ? 0 : MountSum( m => m.Health, MountModule.Armor )) );
     internal int Range => WeaponStats.Range + ComputerStats.Range;
     internal int Reload => Math.Max( 8, WeaponStats.Reload + ComputerStats.Reload );
-    internal int Damage => WeaponStats.Damage;
+    // The core weapon sets range, reload and family; every weapon in a hardpoint adds its damage to each volley.
+    internal int Damage => WeaponStats.Damage + (Mounts == 0 ? 0 : MountSum( m => m.Damage, MountModule.Weapon ));
     internal WeaponFamily Family => WeaponStats.Family;
     internal EffectStyle ShotEffect => WeaponStats.Effect ?? Family switch {
         WeaponFamily.Kinetic => EffectStyle.Rail, WeaponFamily.Missile => EffectStyle.Thermal, _ => EffectStyle.Pulse };
@@ -53,11 +89,15 @@ internal readonly record struct ShipDesign( WeaponKind Weapon, ArmorModule Plate
         _ => ExhaustStyle.Thermal
     });
     internal int PowerAvailable => PowerStats.Supply;
-    internal int PowerUsed => WeaponStats.Draw + ArmorStats.Draw + ShieldStats.Draw + ComputerStats.Draw + DriveStats.Draw;
+    internal int PowerUsed => WeaponStats.Draw + ArmorStats.Draw + ShieldStats.Draw + ComputerStats.Draw + DriveStats.Draw +
+        (Mounts == 0 ? 0 : MountSum( m => m.Draw ));
     internal bool Valid => PowerUsed <= PowerAvailable;
-    internal int ExtraOre => WeaponStats.Ore + ArmorStats.Ore + ShieldStats.Ore + ComputerStats.Ore + PowerStats.Ore + DriveStats.Ore + Fit.Ore;
-    internal int ExtraEnergy => WeaponStats.Energy + ArmorStats.Energy + ShieldStats.Energy + ComputerStats.Energy + PowerStats.Energy + DriveStats.Energy + Fit.Energy;
-    internal int ExtraTicks => WeaponStats.Ticks + ArmorStats.Ticks + ShieldStats.Ticks + ComputerStats.Ticks + PowerStats.Ticks + DriveStats.Ticks + Fit.Ticks;
+    internal int ExtraOre => WeaponStats.Ore + ArmorStats.Ore + ShieldStats.Ore + ComputerStats.Ore + PowerStats.Ore + DriveStats.Ore + Fit.Ore +
+        (Mounts == 0 ? 0 : MountSum( m => m.Ore ));
+    internal int ExtraEnergy => WeaponStats.Energy + ArmorStats.Energy + ShieldStats.Energy + ComputerStats.Energy + PowerStats.Energy + DriveStats.Energy + Fit.Energy +
+        (Mounts == 0 ? 0 : MountSum( m => m.Energy ));
+    internal int ExtraTicks => WeaponStats.Ticks + ArmorStats.Ticks + ShieldStats.Ticks + ComputerStats.Ticks + PowerStats.Ticks + DriveStats.Ticks + Fit.Ticks +
+        (Mounts == 0 ? 0 : MountSum( m => m.Ticks ));
 
     internal float Handling( ) => ArmorStats.Handling * DriveStats.Handling;
     internal float Reach => DriveStats.Reach;

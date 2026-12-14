@@ -53,7 +53,12 @@ internal static class CatalogJson {
 }
 
 internal sealed record HullDefinition( string Name, ResourceCost Cost, int Ticks, int Naval, int HitPoints,
-    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks );
+    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks, Hardpoint[] Hardpoints, int Power );
+
+// A warship's extra mount beyond its core weapon, armor and shield: a weapon hardpoint or a defense slot, open from the
+// start or once a project is researched (hulls.json "hardpoints").
+internal enum MountKind : byte { Weapon, Utility }
+internal readonly record struct Hardpoint( MountKind Kind, ResearchTopic? Requirement );
 
 internal enum EffectStyle { Pulse, Rail, Ion, Thermal }
 // How a weapon's damage lands: energy drains shields before armor, kinetic rounds go straight to armor, and a missile's
@@ -97,10 +102,21 @@ internal static class GameCatalog {
                 new( CatalogJson.Number( row, "cruise", 2, 80, 25 ), CatalogJson.Number( row, "acceleration", 5, 120, 55 ),
                     CatalogJson.Number( row, "turn", 0.2f, 2, 1 ), 1 ),
                 CatalogJson.Number( row, "scale", 0.45f, 5, 1 ), CatalogJson.Requirement( row ),
-                CatalogJson.Int( row, "improvedOre", 0, 100, 0 ), CatalogJson.Int( row, "improvedTicks", 0, 300, 0 ) );
+                CatalogJson.Int( row, "improvedOre", 0, 100, 0 ), CatalogJson.Int( row, "improvedTicks", 0, 300, 0 ),
+                ReadHardpoints( row ), CatalogJson.Int( row, "power", 0, 100, 0 ) );
         }
         if ( table.Any( entry => entry is null ) ) throw new InvalidDataException( "Every hull role requires an entry." );
         return table;
+    }
+
+    private static Hardpoint[] ReadHardpoints( JsonElement row ) {
+        if ( !row.TryGetProperty( "hardpoints", out var list ) ) return [];
+        var mounts = new List<Hardpoint>( );
+        foreach ( var mount in list.EnumerateArray( ) ) {
+            if ( mounts.Count == ShipDesign.MaxMounts ) throw new InvalidDataException( $"A hull has at most {ShipDesign.MaxMounts} hardpoints." );
+            mounts.Add( new( CatalogJson.EnumId<MountKind>( mount.GetProperty( "kind" ) ), CatalogJson.Requirement( mount ) ) );
+        }
+        return mounts.ToArray( );
     }
 
     private static ModuleDefinition[][] ReadModules( ) {

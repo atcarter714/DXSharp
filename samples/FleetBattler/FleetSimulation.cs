@@ -686,6 +686,8 @@ internal sealed partial class FleetSimulation {
             // Fittings only join the hash once a design carries any, so older runs keep their hashes.
             var fit = design.Fit;
             if ( !fit.IsStandard ) { Append( 0x46495400u ); Append( fit.Tanks | (uint)fit.Engine << 8 | (uint)fit.Hold << 16 | (uint)fit.Gear << 24 ); }
+            // Hardpoints likewise only join once one is filled.
+            if ( design.Mounts != 0 ) { Append( 0x4D4E5400u ); Append( (uint)design.Mounts ); Append( (uint)(design.Mounts >> 32) ); }
         }
 
         void AppendOrder( Order order ) {
