@@ -3,24 +3,24 @@ using DXSharp.Graphics;
 
 namespace FleetBattler;
 
-// Dependencies of the selected project, a graph across eras, an era list, or the research fields.
-internal enum ResearchView { Tree, Graph, Eras, Fields }
+// The tech tree across every era, an era list, or the research fields.
+internal enum ResearchView { Tree, Eras, Fields }
 
 internal sealed class ResearchDesk {
     internal ResearchBranch Page;
     internal ResearchTopic Project = ResearchTopic.Industry;
-    // The desk opens on the selected project's dependencies. The full graph remains one tab away.
+    // The desk opens on the tech tree.
     internal ResearchView View;
     internal ResearchEra Era;
     internal int EraPage = -1; // -1: the page that holds Project
-    internal int TreePage;
+    internal readonly TechTreeView Tree = new( );
 
     internal void Select( ResearchTopic topic ) {
         Project = topic;
         Page = ResearchCatalog.Current.PageOf( topic );
         Era = ResearchCatalog.Current[topic].Era;
         EraPage = -1;
-        TreePage = 0;
+        Tree.Follow = true;
     }
 
     internal const float EraRowHeight = 31;
@@ -54,20 +54,19 @@ internal sealed partial class FleetHud {
         }
         if ( Hit( w - 93, 12, 76, 21 ) ) return true;
         for ( int i = 0; i < ViewLabels.Length; ++i ) {
-            float x = w - 340 + i * 61;
-            if ( draw ) Button( x, 12, 58, ViewLabels[i], true, (int)desk.View == i );
-            if ( Hit( x, 12, 58, 21 ) ) { desk.View = (ResearchView)i; desk.Select( desk.Project ); return false; }
+            float x = w - 340 + i * 82;
+            if ( draw ) Button( x, 12, 79, ViewLabels[i], true, (int)desk.View == i );
+            if ( Hit( x, 12, 79, 21 ) ) { desk.View = (ResearchView)i; desk.Select( desk.Project ); return false; }
         }
         int crossingDone = fleet?.CrossingResearched ?? 0;
         return desk.View switch {
             ResearchView.Fields => ResearchByField( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height ),
             ResearchView.Eras => ResearchByEra( desk, fleet, w, h, left, split, right, detail, draw, click, commands, pipeline, upload, width, height, crossingDone ),
-            ResearchView.Graph => ResearchGraph( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone ),
-            _ => ResearchTree( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone )
+            _ => ResearchTechTree( desk, fleet, w, h, left, draw, click, commands, pipeline, upload, width, height, crossingDone )
         };
     }
 
-    private static readonly string[] ViewLabels = ["TREE", "GRAPH", "LIST", "FIELDS"];
+    private static readonly string[] ViewLabels = ["TECH TREE", "LIST", "FIELDS"];
 
     // The seven era tabs across the top of the graph and list views; a click moves the desk to that era.
     private bool EraTabs( ResearchDesk desk, FleetSimulation? fleet, float w, float left, bool draw, Vector2? click ) {
