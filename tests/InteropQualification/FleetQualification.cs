@@ -81,6 +81,7 @@ internal static class FleetQualification {
         VerifyEraGates( );
         VerifySurveyFieldwork( );
         VerifyTechTree( );
+        VerifySiteBadges( );
         VerifyWeaponResearch( );
         VerifyDesignTiers( );
         AtDayWarp( VerifyLongChase );
@@ -4542,6 +4543,19 @@ internal static class FleetQualification {
         int top = scrolled.Tree.Scroll;
         FleetHud.ScrollTree( scrolled, 800, 500, 1000 );
         Require( top == 0 && scrolled.Tree.Scroll > 0, $"the wheel scrolls the tech tree and stops at its ends ({scrolled.Tree.Scroll})" );
+    }
+
+    // Every finished orbital structure but the shipyard, which has its own label, carries a function badge on the map,
+    // and each producer names what it makes: an orbital extraction rig shows ore, a solar array energy, a farm food.
+    private static void VerifySiteBadges( ) {
+        bool all = true;
+        foreach ( var facility in FleetSimulation.Facilities )
+            all &= FleetHud.SiteBadgeShown( facility ) == (facility != PlanetFacility.Yard && FleetSimulation.Facility( facility ).Layer == SiteLayer.Orbit);
+        Require( all && FleetHud.SiteBadgeShown( PlanetFacility.Skimmer ) && !FleetHud.SiteBadgeShown( PlanetFacility.Yard ),
+            "finished orbital structures carry a badge, the shipyard keeps its label" );
+        Require( FleetHud.SiteProduct( PlanetFacility.Skimmer ) == HudSprite.Ore && FleetHud.SiteProduct( PlanetFacility.Solar ) == HudSprite.Energy &&
+            FleetHud.SiteProduct( PlanetFacility.Lab ) == HudSprite.Science && FleetHud.SiteProduct( PlanetFacility.Hydroponics ) == HudSprite.Food &&
+            FleetHud.SiteProduct( PlanetFacility.Depot ) is null, "a producer's badge shows what it makes" );
     }
 
     // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each

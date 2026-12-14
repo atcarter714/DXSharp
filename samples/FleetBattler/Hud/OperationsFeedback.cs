@@ -15,6 +15,41 @@ internal sealed partial class FleetHud {
         radius > 0 && period > 0 && worldPerPixel > 0 &&
         radius * Math.Tau / period * (3600 * speed) > 120 * worldPerPixel;
 
+    // What a finished orbital structure is for, drawn where it flies: its own function icon on a dark tile edged in its
+    // role's colour, and for a producer the resource it makes beside it. At true scale the station itself is a speck, so
+    // without this every structure reads as the same square. Structures whirling round a small moon line up beside it.
+    internal static bool SiteBadgeShown( PlanetFacility facility ) =>
+        facility != PlanetFacility.Yard && FleetSimulation.Facility( facility ).Layer == SiteLayer.Orbit;
+
+    internal static HudSprite? SiteProduct( PlanetFacility facility ) => HudSprites.Role( facility ) switch {
+        SiteRole.Ore => HudSprite.Ore, SiteRole.Energy => HudSprite.Energy, SiteRole.Science => HudSprite.Science,
+        SiteRole.Food => HudSprite.Food, SiteRole.People => HudSprite.Population, _ => null
+    };
+
+    private void SiteBadge( MapSite site, Layout layout, in FlightHudFrame frame, Span<int> pinned ) {
+        if ( !SiteBadgeShown( site.Facility ) ) return;
+        var fleet = frame.Fleet;
+        var point = site.Pixel / _canvas.Scale;
+        if ( fleet.TrueScale && site.OrbitRadius > 0 ) {
+            double radius = site.OrbitRadius;
+            double period = Math.Tau * Math.Sqrt( radius * radius * radius / fleet.Physical.Ephemeris.Mu[site.Body] );
+            if ( OrbitLabelStationary( radius, period, frame.WorldPerPixel * _canvas.Scale, frame.Speed ) ) {
+                var host = frame.Bodies[site.Body] / _canvas.Scale;
+                point = new( host.X + MathF.Max( host.Z + 14, 22 ) + 18 * pinned[site.Body]++, host.Y );
+            }
+        }
+        // Off the true-scale map the station mesh is visible, so the badge sits just above it.
+        if ( !fleet.TrueScale ) point.Y -= 16;
+        var product = SiteProduct( site.Facility );
+        float wide = product is null ? 16 : 26, x = point.X - 8, y = point.Y - 8;
+        if ( x < 20 || x + wide >= layout.Width - 20 || y < 60 || y + 16 >= layout.Bottom - 12 || layout.Blocks( point, fleet, frame.Planet ) ) return;
+        var tint = RoleTint( HudSprites.Role( site.Facility ) );
+        _canvas.Rect( x, y, wide, 16, Panel * new Vector4( 1, 1, 1, .86f ) );
+        _canvas.Rect( x, y + 15, wide, 1, tint );
+        _canvas.Sprite( HudSprites.For( site.Facility ), x + 1, y + 1, 14, tint );
+        if ( product is { } made ) _canvas.Sprite( made, x + 16, y + 4, 9, tint );
+    }
+
     private void OperationsFeedback( Layout layout, in FlightHudFrame frame ) {
         var fleet = frame.Fleet;
         var bodies = frame.Bodies;
@@ -24,8 +59,13 @@ internal sealed partial class FleetHud {
         int planet = frame.Planet;
         Span<int> pinnedSites = stackalloc int[bodies.Length];
         pinnedSites.Clear( );
+        Span<int> pinnedBadges = stackalloc int[bodies.Length];
+        pinnedBadges.Clear( );
         foreach ( var site in sites ) {
-            if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) continue;
+            if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) {
+                SiteBadge( site, layout, frame, pinnedBadges );
+                continue;
+            }
             var point = site.Pixel / _canvas.Scale;
             if ( fleet.TrueScale && site.OrbitRadius > 0 ) {
                 double radius = site.OrbitRadius;
