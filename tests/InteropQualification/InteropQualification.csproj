@@ -58,6 +58,7 @@
     <Compile Include="../../samples/FleetBattler/Industry.cs" Link="Industry.cs" />
     <Compile Include="../../samples/FleetBattler/Frontier.cs" Link="Frontier.cs" />
     <Compile Include="../../samples/FleetBattler/FleetSimulation.cs" Link="FleetSimulation.cs" />
+    <Compile Include="../../samples/FleetBattler/FleetAttitude.cs" Link="FleetAttitude.cs" />
     <Compile Include="../../samples/FleetBattler/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/Simulation/Orbits/*.cs" Link="Simulation/Orbits/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/Audio/*.cs" Exclude="../../samples/FleetBattler/Audio/FleetAudio.cs;../../samples/FleetBattler/Audio/MusicPlayer.cs;../../samples/FleetBattler/Audio/CuePlayer.cs" Link="Audio/%(Filename)%(Extension)" />
