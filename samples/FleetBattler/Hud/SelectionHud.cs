@@ -20,7 +20,7 @@ internal sealed partial class FleetHud {
     }
 
     private static Vector4 SelectionDetailsArea( Layout layout ) =>
-        new( layout.Width - 311, 242, 297, MathF.Min( 246, layout.Bottom - 247 ) );
+        new( layout.Width - 311, 242, 297, MathF.Min( 246, FeedStackTop( layout ) - 248 ) );
 
     private void SelectionDetails( Layout layout, FleetSimulation fleet, ReadOnlySpan<bool> selected, FleetSelection unit, float speed,
         Vector4? area = null ) {

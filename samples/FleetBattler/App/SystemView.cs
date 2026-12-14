@@ -76,7 +76,7 @@ internal sealed class SystemView {
             if ( fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
                  _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
                 _assets.Observation.Record( frame, _assets, _hud, fleet, scene.Selected, interpolation,
-                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels.ShipDetails ) );
+                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ) );
         }
     }
 

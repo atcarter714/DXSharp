@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -89,6 +89,7 @@ internal sealed partial class FleetHud {
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
         var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale, panels );
+        panels.FeedsShown = fleet.TrueScale && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
         var site = fleet.Contested ? "CONTESTED" : fleet.Capturing == 0 ? "CYAN CAPTURING"
@@ -366,8 +367,7 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( fleet.TrueScale && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship ) )
-            DrawLocalSensors( layout, fleet, frame.Selected.Ship, panels.ShipDetails );
+        if ( panels.FeedsShown ) DrawLocalSensors( layout, fleet, frame.Selected.Ship );
 
         if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, frame.Speed );
 
@@ -625,12 +625,7 @@ internal sealed partial class FleetHud {
         }
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
-            if ( fleet.TrueScale ) {
-                var scope = SensorArea( layout, panels.ShipDetails );
-                if ( scope.W >= 142 && Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
-                var camera = ObservationArea( layout, panels.ShipDetails );
-                if ( camera.W > 0 && Contains( p, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ) return new( HudAction.Panel );
-            }
+            if ( fleet.TrueScale && panels.FeedsShown && HitFeeds( layout, p ) is { Action: not HudAction.None } feed ) return feed;
             if ( panels.ShipDetails ) {
                 var panel = SelectionDetailsArea( layout );
                 if ( Contains( p, panel.X, panel.Y, panel.Z, panel.W ) ) return new( HudAction.Panel );
@@ -677,37 +672,66 @@ internal sealed partial class FleetHud {
         return new( HudAction.Panel );
     }
 
-    private static Vector4 ObservationArea( Layout layout, bool details ) {
-        var scope = SensorArea( layout, details );
-        float top = scope.Y + scope.W + 27;
-        return scope.W >= 142 && top + 91 < layout.Bottom - 6 ? new( layout.Right + 5, top, 161, 90.5625f ) : default;
+    // The camera's picture inside its panel, or zero when the panel is folded or has no room.
+    private static Vector4 ObservationArea( Layout layout ) {
+        var camera = FeedPanels( layout ).Camera;
+        return camera.W > FeedBar ? new( camera.X + 5, camera.Y + FeedBar, 161, CameraPicture ) : default;
     }
 
-    internal static Vector4 ObservationBox( int width, int height, bool details ) {
+    internal static Vector4 ObservationBox( int width, int height, HudPanels panels ) {
         float scale = HudCanvas.ScaleFor( width, height );
-        return ObservationArea( new Layout( width / scale, height / scale ), details ) * scale;
+        return ObservationArea( new Layout( width / scale, height / scale, panels ) ) * scale;
     }
 
-    private static Vector4 SensorArea( Layout layout, bool details ) {
-        float bottom = layout.Bottom - 6;
-        float top = details ? SelectionDetailsArea( layout ).Y + SelectionDetailsArea( layout ).W + 6 : 242;
-        return new( layout.Right, top, 171, Math.Min( 166, bottom - top ) );
+    private const float FeedWidth = 171, FeedBar = 21, CameraPicture = 90.5625f, ScopeFull = 166, ScopeLeast = 142, FeedTop = 242;
+
+    // The ship's live camera and local sensor scope stack in the bottom-right corner, camera lowest, out of the way of
+    // the panels above. Each folds to its title bar with the button at the bar's right end, and a panel with no room
+    // shows its bar alone. Rectangles are (x, y, width, height); the scope's height is 0 when not even its bar fits.
+    private static (Vector4 Camera, Vector4 Scope) FeedPanels( Layout layout ) {
+        float bottom = layout.Bottom - 6, x = layout.Right;
+        float cameraHeight = layout.Panels?.CameraCollapsed == true || bottom - (FeedBar + CameraPicture + 6) < FeedTop
+            ? FeedBar : FeedBar + CameraPicture + 6;
+        var camera = new Vector4( x, bottom - cameraHeight, FeedWidth, cameraHeight );
+        float room = camera.Y - 6 - FeedTop;
+        float scopeHeight = room < FeedBar ? 0 : layout.Panels?.ScopeCollapsed == true || room < ScopeLeast ? FeedBar : MathF.Min( ScopeFull, room );
+        return (camera, new( x, camera.Y - 6 - scopeHeight, FeedWidth, scopeHeight ));
+    }
+
+    internal static (Vector4 Camera, Vector4 Scope) FeedPanelsForTest( int width, int height, HudPanels panels ) {
+        float scale = HudCanvas.ScaleFor( width, height );
+        return FeedPanels( new Layout( width / scale, height / scale, panels ) );
+    }
+
+    // The top of the feed stack while it shows, or the HUD's bottom edge when it does not.
+    private static float FeedStackTop( Layout layout ) {
+        if ( layout.Panels?.FeedsShown != true ) return layout.Bottom;
+        var (camera, scope) = FeedPanels( layout );
+        return scope.W > 0 ? scope.Y : camera.Y;
+    }
+
+    private static HudHit HitFeeds( Layout layout, Vector2 p ) {
+        var (camera, scope) = FeedPanels( layout );
+        if ( Contains( p, camera.X + FeedWidth - 26, camera.Y, 26, FeedBar ) ) return new( HudAction.ToggleFeed, 0 );
+        if ( scope.W > 0 && Contains( p, scope.X + FeedWidth - 26, scope.Y, 26, FeedBar ) ) return new( HudAction.ToggleFeed, 1 );
+        if ( Contains( p, camera.X, camera.Y, camera.Z, camera.W ) || Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
+        return default;
     }
 
     // Local geometric contact scope. This is not an omniscient galaxy map or a camera feed.
-    private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship, bool details ) {
-        var panel = SensorArea( layout, details );
-        if ( panel.W < 142 ) return;
-        var camera = ObservationArea( layout, details );
-        if ( camera.W > 0 ) {
-            PanelAt( camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26, SpaceDraw.Cyan );
-            var (body, contact) = fleet.CameraSubject( ship );
-            string subject = contact >= 0 ? "HOSTILE CONTACT" : body > 0 ? fleet.BodyName( body ) : "EXTERNAL";
-            _canvas.FitText( $"LIVE CAMERA / {subject}", camera.X, camera.Y - 15, camera.Z, 1, White );
-        }
+    private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship ) {
+        var (camera, panel) = FeedPanels( layout );
+        PanelAt( camera.X, camera.Y, camera.Z, camera.W, SpaceDraw.Cyan );
+        var (body, contact) = fleet.CameraSubject( ship );
+        string subject = contact >= 0 ? "HOSTILE CONTACT" : body > 0 ? fleet.BodyName( body ) : "EXTERNAL";
+        _canvas.FitText( $"LIVE CAMERA / {subject}", camera.X + 9, camera.Y + 7, FeedWidth - 40, 1, White );
+        Button( camera.X + FeedWidth - 26, camera.Y, 26, layout.Panels?.CameraCollapsed == true ? "+" : "-", true );
+        if ( panel.W <= 0 ) return;
         float x = panel.X, y = panel.Y;
         PanelAt( x, y, panel.Z, panel.W, SpaceDraw.Cyan );
-        _canvas.Text( "LOCAL SENSOR SCOPE", x + 9, y + 8, 1.1f, White );
+        _canvas.FitText( "LOCAL SENSOR SCOPE", x + 9, y + 7, FeedWidth - 40, 1.1f, White );
+        Button( x + FeedWidth - 26, y, 26, layout.Panels?.ScopeCollapsed == true || panel.W < ScopeLeast ? "+" : "-", panel.W >= ScopeLeast || layout.Panels?.ScopeCollapsed == true );
+        if ( panel.W < ScopeLeast ) return;
         const float range = 50000;
         float cx = x + 85, cy = y + 77, radius = 49;
         _canvas.Rect( cx - radius, cy - radius, radius * 2, radius * 2, Well, 1 );
@@ -803,8 +827,7 @@ internal sealed partial class FleetHud {
             YardVisible && (!fleet.Frontier || planet < 0) && Overlaps( label, Right, Bottom - 71, 171, 63 ) ||
             fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.TrueScale ? 122 : 97 ) ||
             fleet.Frontier && selected && details && planet < 0 && PlanetVisible && OverlapsDetails( label ) ||
-            fleet.TrueScale && selected && planet < 0 && SensorArea( this, details ) is { W: >= 142 } scope && Overlaps( label, scope.X, scope.Y, scope.Z, scope.W ) ||
-            fleet.TrueScale && selected && planet < 0 && ObservationArea( this, details ) is { W: > 0 } camera && Overlaps( label, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ||
+            fleet.TrueScale && selected && planet < 0 && Panels?.FeedsShown == true && FeedStackTop( this ) is var feeds && Overlaps( label, Right, feeds, FeedWidth, Bottom - 6 - feeds ) ||
             Overlaps( label, 14, Bottom, Width - 28, 50 );
 
         private bool OverlapsDetails( Vector4 label ) {

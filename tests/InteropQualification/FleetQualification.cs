@@ -4273,6 +4273,26 @@ internal static class FleetQualification {
         disc = CelestialSystem.Project( fleet.VisualBody( mars, 1 ), view.Origin, fleet.BoardRadius, view.ViewProjection, width, height, view.HalfHeight );
         Require( !shown && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2 && disc.Z > height / 4f && disc.Z < height / 2f,
             $"a far body fills the camera on its own ({disc})" );
+
+        // The camera and the scope stack in the bottom-right corner and fold to their title bars from the button there.
+        var panels = new HudPanels { FeedsShown = true };
+        foreach ( var (w, h) in new[] { (1920, 1080), (3840, 2160) } ) {
+            float at = HudCanvas.ScaleFor( w, h );
+            panels.CameraCollapsed = panels.ScopeCollapsed = false;
+            var (cameraPanel, scopePanel) = FleetHud.FeedPanelsForTest( w, h, panels );
+            Require( cameraPanel.Y + cameraPanel.W <= h / at - 64 && scopePanel.Y + scopePanel.W <= cameraPanel.Y && cameraPanel.W > 100,
+                $"the camera sits at the bottom right with the scope above it at {w}x{h}" );
+            var fold = new Vector2( cameraPanel.X + cameraPanel.Z - 10, cameraPanel.Y + 10 ) * at;
+            Require( FleetHud.Hit( fold, w, h, fleet, -1, panels, hasSelection: true ) == new HudHit( HudAction.ToggleFeed, 0 ),
+                $"the camera's title bar button folds it at {w}x{h}" );
+            panels.CameraCollapsed = true;
+            var folded = FleetHud.FeedPanelsForTest( w, h, panels );
+            Require( folded.Camera.W == 21 && FleetHud.ObservationBox( w, h, panels ).Z == 0 && folded.Scope.W >= 142,
+                $"a folded camera keeps its bar only and gives the scope room at {w}x{h}" );
+            var scopeFold = new Vector2( folded.Scope.X + folded.Scope.Z - 10, folded.Scope.Y + 10 ) * at;
+            Require( FleetHud.Hit( scopeFold, w, h, fleet, -1, panels, hasSelection: true ) == new HudHit( HudAction.ToggleFeed, 1 ),
+                $"the scope's title bar button folds it at {w}x{h}" );
+        }
     }
 
     private static void VerifySystemCamera( ) {

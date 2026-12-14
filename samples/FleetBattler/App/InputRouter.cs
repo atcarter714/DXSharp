@@ -310,6 +310,10 @@ internal sealed class InputRouter {
                         break;
                     case HudAction.ScrollFleet: _player.Panels.FleetScroll = hit.Index; break;
                     case HudAction.ToggleOutliner: _player.Panels.OutlinerCollapsed = !_player.Panels.OutlinerCollapsed; break;
+                    case HudAction.ToggleFeed:
+                        if ( hit.Index == 0 ) _player.Panels.CameraCollapsed = !_player.Panels.CameraCollapsed;
+                        else _player.Panels.ScopeCollapsed = !_player.Panels.ScopeCollapsed;
+                        break;
                     case HudAction.FilterOutliner:
                         _player.Panels.OutlinerFilter = _player.Panels.OutlinerFilter switch {
                             FleetFilter.All => FleetFilter.Civilian, FleetFilter.Civilian => FleetFilter.Naval, _ => FleetFilter.All
