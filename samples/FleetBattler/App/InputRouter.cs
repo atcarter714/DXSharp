@@ -494,13 +494,21 @@ internal sealed class InputRouter {
     }
 
     private void OnMouseWheel( object? sender, MouseEventArgs e ) {
+        float hudScale = HudCanvas.ScaleFor( _view.Viewport.Width, _view.Viewport.Height );
+        if ( _flow.Screen == GameScreen.ResearchArchive ) {
+            FleetHud.ScrollTree( _archive, _view.Viewport.Width / hudScale, _view.Viewport.Height / hudScale, -Math.Sign( e.Delta ) );
+            return;
+        }
         if ( _flow.Screen != GameScreen.Flight ) return;
         if ( _player.Galaxy ) {
             if ( _player.CurrentBriefing() is null ) _player.GalaxyView = _player.GalaxyView.ZoomAt(
                 new( e.X / (float)_view.Viewport.Width, e.Y / (float)_view.Viewport.Height ), MathF.Pow( 1.24f, e.Delta / 120f ) );
             return;
         }
-        if ( _player.Panels.CommandTab == CommandTab.Research ) return;
+        if ( _player.Panels.CommandTab == CommandTab.Research ) {
+            FleetHud.ScrollTree( _player.ResearchDesk, _view.Viewport.Width / hudScale, _view.Viewport.Height / hudScale, -Math.Sign( e.Delta ) );
+            return;
+        }
         if ( !_player.Galaxy && _player.Briefings.Count == 0 && _player.Panels.Menu is null && FleetHud.ScrollOutliner( new( e.X, e.Y ), _view.Viewport.Width,
             _view.Viewport.Height, _player.Fleet, Math.Sign( e.Delta ), ref _player.Panels.FleetScroll, _player.Panels ) ) return;
         if ( _player.Galaxy || _player.Panels.Menu is not null || FleetHud.Hit( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ) ).Action != HudAction.None ) return;

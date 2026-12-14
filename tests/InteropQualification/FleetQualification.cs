@@ -80,7 +80,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyResearchTree );
         VerifyEraGates( );
         VerifySurveyFieldwork( );
-        VerifyResearchGraph( );
+        VerifyTechTree( );
         VerifyWeaponResearch( );
         VerifyDesignTiers( );
         AtDayWarp( VerifyLongChase );
@@ -4484,47 +4484,64 @@ internal static class FleetQualification {
         Console.WriteLine( $"PASS: survey fieldwork ({gated} projects need surveys; Climate Engineering waits for Venus)." );
     }
 
-    // The research graph places every project once, under its same-era prerequisite, inside the area it draws in.
-    private static void VerifyResearchGraph( ) {
+    // The tech tree places every project once, in its era's columns and its field's lane, strictly right of every
+    // prerequisite, with no two projects sharing a cell; a chain inside a field continues its parent's row; and the
+    // cards a window shows fit the desk without overlapping, whichever project the desk follows.
+    private static void VerifyTechTree( ) {
         var catalog = ResearchCatalog.Current;
-        int placed = 0;
-        bool tree = true;
-        for ( var era = ResearchEra.Orbit; era < ResearchEra.Count; ++era ) {
-            var nodes = ResearchGraphLayout.Era( era );
-            placed += nodes.Length;
-            for ( int i = 0; i < nodes.Length; ++i ) {
-                var node = nodes[i];
-                tree &= node.Row == i && catalog[node.Topic].Era == era;
-                if ( node.Parent >= 0 )
-                    tree &= node.Parent < i && node.Depth == nodes[node.Parent].Depth + 1 &&
-                        catalog[node.Topic].Requires.Contains( nodes[node.Parent].Topic );
-                else tree &= node.Depth == 0;
-                foreach ( var required in catalog[node.Topic].Requires ) // same-era prerequisites always sit above
-                    for ( int j = i + 1; j < nodes.Length; ++j ) tree &= nodes[j].Topic != required;
+        var cards = TechTreeLayout.Cards;
+        bool placed = cards.Length == catalog.Count, ordered = true, lanes = true, chains = true;
+        var cells = new HashSet<(int, int)>( );
+        int straight = 0;
+        for ( int t = 0; t < cards.Length; ++t ) {
+            var card = cards[t];
+            var tech = catalog[card.Topic];
+            placed &= (int)card.Topic == t && cells.Add( (card.Row, card.Slot) );
+            int era = TechTreeLayout.EraSlot( tech.Era );
+            ordered &= card.Slot >= era && card.Slot < era + TechTreeLayout.EraWidth( tech.Era );
+            foreach ( var required in tech.Requires ) ordered &= TechTreeLayout.Card( required ).Slot < card.Slot;
+            lanes &= card.Lane == (int)tech.Branch && card.Row >= TechTreeLayout.LaneTop( card.Lane ) && card.Row < TechTreeLayout.LaneTop( card.Lane + 1 );
+            if ( card.Parent >= 0 ) {
+                chains &= tech.Requires.Contains( (ResearchTopic)card.Parent ) && catalog[(ResearchTopic)card.Parent].Branch == tech.Branch;
+                if ( cards[card.Parent].Row == card.Row ) ++straight;
             }
         }
-        Require( placed == catalog.Count && tree, $"the research graph places all {catalog.Count} projects as same-era trees ({placed})" );
+        Require( placed && lanes, $"the tech tree places all {catalog.Count} projects once, each in its field's lane" );
+        Require( ordered, "every project sits in its era's columns, right of all its prerequisites" );
+        Require( chains && straight * 2 >= cards.Length / 3, $"chains inside a field run along one row ({straight} straight links)" );
+        // A straight link runs along cells the layout kept for it, so no card sits on one.
+        bool clear = true;
+        foreach ( var card in cards )
+            if ( card.Parent >= 0 && cards[card.Parent].Row == card.Row )
+                foreach ( var other in cards ) clear &= other.Row != card.Row || other.Slot <= cards[card.Parent].Slot || other.Slot >= card.Slot;
+        Require( clear, "no project sits on a straight link" );
 
         foreach ( var (w, h) in new[] { (660f, 500f), (800f, 500f), (1200f, 675f) } ) {
-            bool inside = true, apart = true;
-            float pane = w - 16 - Math.Clamp( w * .3f, 170, 260 ) - 12; // the detail pane starts here
-            for ( var window = ResearchEra.Orbit; window < ResearchEra.Count; ++window ) {
+            bool inside = true, apart = true, shown = true;
+            float pane = w - 16 - Math.Clamp( w * .27f, 170, 250 ) - 12;
+            var desk = new ResearchDesk( );
+            for ( int t = 0; t < catalog.Count; t += 3 ) {
+                desk.Select( (ResearchTopic)t );
+                FleetHud.TreeShow( desk, (ResearchTopic)t, w, h );
+                shown &= FleetHud.TreeCardRect( desk, (ResearchTopic)t, w, h ) is not null;
                 var rects = new List<(float X, float Y, float W, float H)>( );
-                for ( int t = 0; t < catalog.Count; ++t )
-                    if ( FleetHud.GraphNodeRect( window, (ResearchTopic)t, w, h ) is { } r ) {
-                        inside &= r.X >= 16 && r.Width > 40 && r.Y >= FleetHud.GraphTop && r.Y + r.Height <= h - 62 && r.X + r.Width <= pane;
+                for ( int u = 0; u < catalog.Count; ++u )
+                    if ( FleetHud.TreeCardRect( desk, (ResearchTopic)u, w, h ) is { } r ) {
+                        inside &= r.X >= 16 && r.Width > 70 && r.Y >= FleetHud.TreeTop && r.Y + r.Height <= h - 66 && r.X + r.Width <= pane;
                         rects.Add( r );
                     }
                 foreach ( var a in rects )
                     foreach ( var b in rects )
                         if ( a != b ) apart &= a.X + a.W <= b.X || b.X + b.W <= a.X || a.Y + a.H <= b.Y || b.Y + b.H <= a.Y;
-                inside &= rects.Count > 0;
             }
-            Require( inside && apart, $"graph projects fit the {w}x{h} desk without overlapping" );
+            Require( shown && inside && apart, $"the tech tree brings each project into view and fits the {w}x{h} desk without overlapping" );
         }
-        Require( FleetHud.GraphFirstEra( ResearchEra.Orbit ) == 0 && FleetHud.GraphFirstEra( ResearchEra.Inner ) == 1 &&
-            FleetHud.GraphFirstEra( ResearchEra.Interstellar ) == (int)ResearchEra.Count - FleetHud.GraphColumns,
-            "the graph centres on the chosen era where it can" );
+        // The wheel scrolls rows and stops at the ends.
+        var scrolled = new ResearchDesk( );
+        FleetHud.ScrollTree( scrolled, 800, 500, -5 );
+        int top = scrolled.Tree.Scroll;
+        FleetHud.ScrollTree( scrolled, 800, 500, 1000 );
+        Require( top == 0 && scrolled.Tree.Scroll > 0, $"the wheel scrolls the tech tree and stops at its ends ({scrolled.Tree.Scroll})" );
     }
 
     // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each
