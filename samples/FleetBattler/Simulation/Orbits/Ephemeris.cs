@@ -64,8 +64,34 @@ internal sealed class Ephemeris {
     // A body's position and velocity relative to its parent at time t.
     internal (Vector3d Position, Vector3d Velocity) Local( int body, double t ) {
         if ( body == 0 ) return default;
+        // A coast checks every sphere about its body at the start and end of each step, for every ship, at the same few
+        // instants each tick; those instants are primed once (see Prime) and read back here, bit for bit the same.
+        if ( t == _primedAt[0] ) return (_primedPositions[0][body], _primedVelocities[0][body]);
+        if ( t == _primedAt[1] ) return (_primedPositions[1][body], _primedVelocities[1][body]);
+        return Solve( body, t );
+    }
+
+    private (Vector3d Position, Vector3d Velocity) Solve( int body, double t ) {
         var (position, velocity) = Kepler.State( Orbits[body], OrbitMu( body ), t );
         return (Frames[body].Apply( position ), Frames[body].Apply( velocity ));
+    }
+
+    private readonly double[] _primedAt = [double.NaN, double.NaN];
+    private readonly Vector3d[][] _primedPositions = new Vector3d[2][], _primedVelocities = new Vector3d[2][];
+    private int _primedNext;
+
+    // Solves every body's local state at t once, so later reads at t cost nothing. Only the thread that runs the
+    // simulation primes, and never while a batch job is reading (see FlightSystem.Step); two instants are kept, the
+    // step's start and end, so the next step's start is already there.
+    internal void Prime( double t ) {
+        if ( t == _primedAt[0] || t == _primedAt[1] || !double.IsFinite( t ) ) return;
+        int slot = _primedNext;
+        _primedNext ^= 1;
+        _primedAt[slot] = double.NaN;
+        var positions = _primedPositions[slot] ??= new Vector3d[Count];
+        var velocities = _primedVelocities[slot] ??= new Vector3d[Count];
+        for ( int body = 1; body < Count; ++body ) (positions[body], velocities[body]) = Solve( body, t );
+        _primedAt[slot] = t;
     }
 
     // Every body's position and velocity relative to the system's star at time t (seconds since J2000).

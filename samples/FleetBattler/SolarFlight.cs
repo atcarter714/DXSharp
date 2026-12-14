@@ -43,6 +43,8 @@ internal sealed partial class FleetSimulation {
         var system = SolSystem;
         Span<Vector3d> positions = stackalloc Vector3d[system.Count];
         Span<Vector3d> velocities = stackalloc Vector3d[system.Count];
+        // The flight step reads this same instant again for every coasting ship (see Ephemeris.Prime).
+        system.Prime( t );
         system.Evaluate( t, positions, velocities );
         for ( int i = 0; i < bodies.Length; ++i )
             bodies[i] = new( new WorldPoint( positions[i].X, positions[i].Y, positions[i].Z ), (float)system.Radius[i] );

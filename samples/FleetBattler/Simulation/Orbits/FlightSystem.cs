@@ -22,10 +22,16 @@ internal static class FlightSystem {
     private const double SubstepsPerOrbit = 720, SubstepsPerCrossing = 50;
     // Burns shorter than this many km/s are done.
     private const double SpentDeltaV = 1e-12;
+    private const int ShipsPerBatch = 256;
 
     internal static void Step( Ephemeris system, FlightStore store, double time, double seconds, IWorkScheduler? scheduler = null ) {
+        system.Prime( time );
+        system.Prime( time + seconds );
         var job = new FlightJob( system, store, time, seconds );
-        (scheduler ?? InlineWorkScheduler.Instance).Run( job, store.Count, 32 );
+        // A coasting ship costs a fraction of a microsecond, and this runs hundreds of times a frame at high speed. Handing
+        // a few dozen ships to the thread pool every tick cost more than flying them, and allocated tasks each time, so
+        // only a fleet in the hundreds is split across threads.
+        (scheduler ?? InlineWorkScheduler.Instance).Run( job, store.Count, ShipsPerBatch );
     }
 
     private readonly record struct FlightJob( Ephemeris System, FlightStore Store, double Time, double Seconds ) : IBatchJob {

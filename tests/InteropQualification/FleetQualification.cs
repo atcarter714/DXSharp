@@ -619,6 +619,20 @@ internal static class FleetQualification {
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
         Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
+        // A world too busy to keep up at 256x is held to a steady pace and banks no backlog, so bringing the speed down
+        // takes hold on the next frame instead of racing on through a thousand banked ticks.
+        var busy = new FleetClock( );
+        int behind = 0;
+        for ( int frame = 0; frame < 30; ++frame ) {
+            before = fleet.Tick;
+            busy.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false, afterStep: () => Thread.SpinWait( 5000 ),
+                workBudget: TimeSpan.FromMilliseconds( .5 ) );
+            behind += fleet.Tick - before < 256 ? 1 : 0;
+        }
+        before = fleet.Tick;
+        busy.Advance( fleet, 1.0 / 60, FleetClock.DefaultSpeed, paused: false, workBudget: TimeSpan.FromMilliseconds( 6 ) );
+        Require( behind > 20 && fleet.Tick - before <= 2,
+            $"slowing down from a run behind the clock takes hold at once ({behind} of 30 frames behind, {fleet.Tick - before} ticks after)" );
     }
 
     private static void VerifyMarsConstruction( ) {
