@@ -1435,6 +1435,54 @@
         "weapons.guided-missiles",
         "Fusion"
       ]
+    },
+    {
+      "id": "frames.bulkheads",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Armored Bulkheads",
+      "benefit": "OPENS A DEFENSE SLOT ON EVERY WARSHIP",
+      "description": "Compartment walls built thick enough to carry a second armor belt or shield emitter. Every warship hull gains a defense slot for one more plate or shield module.",
+      "artwork": "Yard",
+      "energy": 18,
+      "science": 40,
+      "work": 1400,
+      "requires": [
+        "Weapons"
+      ]
+    },
+    {
+      "id": "weapons.hardpoints",
+      "branch": "Warfare",
+      "era": "Inner",
+      "name": "Modular Hardpoints",
+      "benefit": "OPENS A WEAPON HARDPOINT ON FRIGATES AND LARGER",
+      "description": "Standard turret rings with shared power and fire-control buses. Frigates and every larger warship gain one more weapon hardpoint, and its damage adds to each volley.",
+      "artwork": "Corvette",
+      "ore": 12,
+      "energy": 26,
+      "science": 54,
+      "work": 1800,
+      "requires": [
+        "Escorts"
+      ]
+    },
+    {
+      "id": "frames.capital-batteries",
+      "branch": "Warfare",
+      "era": "Jovian",
+      "name": "Capital Batteries",
+      "benefit": "TITANS GAIN A SPINAL WEAPON AND A DEFENSE SLOT",
+      "description": "A spine-length mount for a capital gun, with the bracing to carry an extra armor belt beside it. Only a titan's frame is long enough to take it.",
+      "artwork": "Yard",
+      "ore": 30,
+      "energy": 40,
+      "science": 80,
+      "work": 2600,
+      "requires": [
+        "CapitalFrames",
+        "weapons.hardpoints"
+      ]
     }
   ]
 }

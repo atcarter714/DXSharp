@@ -366,7 +366,7 @@ internal sealed partial class FleetSimulation {
         if ( (uint)hull >= (uint)HullBlueprint.Count ) return "UNKNOWN HULL";
         var role = BlueprintRole( hull );
         bool warship = WarshipBlueprints.Contains( hull );
-        if ( warship && !design.Valid ) return "REACTOR OVERLOAD / CHANGE MODULES";
+        if ( warship && !PowerFits( hull, design ) ) return "REACTOR OVERLOAD / CHANGE MODULES";
         if ( !design.Fit.FitsHull( role ) ) return "A FITTING DOES NOT SUIT THIS HULL";
         for ( int i = 0; warship && i < (int)ModuleSlot.Count; ++i ) {
             var slot = (ModuleSlot)i;
@@ -375,8 +375,28 @@ internal sealed partial class FleetSimulation {
         }
         for ( var slot = (FitSlot)0; slot < FitSlot.Count; ++slot )
             if ( design.Fit.Fitted( slot ).Requirement is { } requirement && !Researched( requirement ) ) return "A FITTING REQUIRES RESEARCH";
+        return design.Mounts == 0 ? null : MountBlock( GameCatalog.Hull( role ).Hardpoints, design, warship );
+    }
+
+    // Every filled hardpoint must exist on the hull, take its kind of module (a weapon in a weapon mount, armor or a
+    // shield in a defense slot), be opened by research, and hold a module that is itself researched.
+    private string? MountBlock( Hardpoint[] hardpoints, ShipDesign design, bool warship ) {
+        for ( int i = 0; i < ShipDesign.MaxMounts; ++i ) {
+            byte code = design.Mount( i );
+            if ( code == 0 ) continue;
+            if ( !warship || i >= hardpoints.Length || ShipDesign.MountStats( code ) is not { } stats ) return "NO SUCH HARDPOINT ON THIS HULL";
+            var kind = ShipDesign.MountKindOf( code );
+            if ( (hardpoints[i].Kind == MountKind.Weapon) != (kind == MountModule.Weapon) ) return "WRONG MODULE FOR A HARDPOINT";
+            if ( hardpoints[i].Requirement is { } opened && !Researched( opened ) ) return "A HARDPOINT REQUIRES RESEARCH";
+            if ( stats.Requirement is { } requirement && !Researched( requirement ) ) return "A FITTED MODULE REQUIRES RESEARCH";
+        }
         return null;
     }
+
+    // A hull's frame adds power on top of its reactor (hulls.json "power"), so a large warship can feed its hardpoints.
+    internal static int PowerAvailable( HullBlueprint hull, ShipDesign design ) =>
+        design.PowerAvailable + GameCatalog.Hull( BlueprintRole( hull ) ).Power;
+    internal static bool PowerFits( HullBlueprint hull, ShipDesign design ) => design.PowerUsed <= PowerAvailable( hull, design );
 
     internal bool SaveDesign( HullBlueprint hull, ShipDesign design ) {
         if ( DesignBlock( hull, design ) is not null ) return false;
@@ -518,7 +538,7 @@ internal sealed partial class FleetSimulation {
         if ( weight > 0 ) {
             if ( YardAt( body ) != 0 ) return "REQUIRES AN ORBITAL SHIPYARD";
             if ( GameCatalog.Hull( BlueprintRole( blueprint ) ).Requirement is { } tech && !Researched( tech ) ) return $"REQUIRES {Tech( tech ).Name}";
-            if ( !Blueprint( blueprint ).Valid ) return "BLUEPRINT EXCEEDS REACTOR POWER";
+            if ( !PowerFits( blueprint, Blueprint( blueprint ) ) ) return "BLUEPRINT EXCEEDS REACTOR POWER";
             if ( NavalUsed + _navalReserved + weight > NavalCapacity ) return "NAVAL CAPACITY FULL";
         }
         if ( blueprint == HullBlueprint.Colony ) {

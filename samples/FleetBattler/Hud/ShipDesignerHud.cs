@@ -7,10 +7,14 @@ internal enum DesignerControl { None, Close, Hull, Slot, Module, Save, Reset, Ne
 internal readonly record struct DesignerHit( DesignerControl Control, int Index = 0 );
 
 // The ship designer's state: which hull is open, the draft fit, and the slot row being filled. A row id below
-// ModuleSlot.Count is a combat module slot; ModuleSlot.Count plus a FitSlot is a hull fitting row.
+// ModuleSlot.Count is a combat module slot; ModuleSlot.Count plus a FitSlot is a hull fitting row; MountRow plus an
+// index is one of the hull's hardpoints, whose options are mount codes (0 leaves it empty).
 internal sealed class ShipDesigner {
-    internal const int MaxRows = (int)ModuleSlot.Count + 2;
+    // The rows of one column: a hull's core fittings and modules, or its hardpoints beside them.
+    internal const int ColumnRows = (int)ModuleSlot.Count + 2;
+    internal const int MaxRows = ColumnRows + ShipDesign.MaxMounts;
     internal const int FitRow = (int)ModuleSlot.Count;
+    internal const int MountRow = FitRow + (int)FitSlot.Count;
     internal HullBlueprint Hull { get; private set; } = HullBlueprint.Corvette;
     internal ShipDesign Draft { get; private set; }
     internal bool Military { get; private set; } = true;
@@ -24,7 +28,10 @@ internal sealed class ShipDesigner {
     internal bool Dragging { get; private set; }
 
     internal HullRole Role => FleetSimulation.BlueprintRole( Hull );
-    internal static bool IsFitRow( int row ) => row >= FitRow;
+    internal static bool IsFitRow( int row ) => row >= FitRow && row < MountRow;
+    internal static bool IsMountRow( int row ) => row >= MountRow;
+    internal static int MountOf( int row ) => row - MountRow;
+    internal static Hardpoint Hardpoint( HullRole role, int row ) => GameCatalog.Hull( role ).Hardpoints[MountOf( row )];
     internal static FitSlot FitOf( int row ) => (FitSlot)(row - FitRow);
 
     // The slot rows the open hull has, top to bottom: its fittings, then a warship's combat modules nearest the module
@@ -38,24 +45,57 @@ internal sealed class ShipDesigner {
             if ( military && slot is FitSlot.Hold or FitSlot.Gear ) continue;
             if ( Fittings.HasSlot( role, slot ) ) rows[count++] = FitRow + (int)slot;
         }
-        if ( military )
+        if ( military ) {
             for ( int i = 0; i < (int)ModuleSlot.Count; ++i ) rows[count++] = i;
+            int mounts = Math.Min( GameCatalog.Hull( role ).Hardpoints.Length, rows.Length - count );
+            for ( int i = 0; i < mounts; ++i ) rows[count++] = MountRow + i;
+        }
+        return count;
+    }
+
+    // How many of a hull's rows are hardpoints; the designer draws them as a second column.
+    internal static int MountRows( ReadOnlySpan<int> rows ) {
+        int count = 0;
+        foreach ( int row in rows ) if ( IsMountRow( row ) ) ++count;
         return count;
     }
 
     // The options a row offers the open hull, as module or fitting ids.
     internal static int Choices( HullRole role, int row, Span<int> ids ) {
         if ( IsFitRow( row ) ) return Fittings.Choices( role, FitOf( row ), ids );
+        if ( IsMountRow( row ) ) {
+            // EMPTY first, then every weapon for a weapon hardpoint, or every armor and shield module for a defense slot.
+            int written = 0;
+            ids[written++] = 0;
+            ReadOnlySpan<(ModuleSlot Slot, MountModule Kind)> kinds = Hardpoint( role, row ).Kind == MountKind.Weapon
+                ? [(ModuleSlot.Weapon, MountModule.Weapon)] : [(ModuleSlot.Armor, MountModule.Armor), (ModuleSlot.Shield, MountModule.Shield)];
+            foreach ( var (slot, kind) in kinds ) {
+                var options = GameCatalog.Options( slot );
+                for ( int i = 0; i < options.Length && written < ids.Length; ++i )
+                    if ( options[i].Supply == 0 && (kind == MountModule.Weapon || options[i].Health > 0) ) ids[written++] = ShipDesign.MountCode( kind, i );
+            }
+            return written;
+        }
         int count = Math.Min( ids.Length, GameCatalog.Options( (ModuleSlot)row ).Length );
         for ( int i = 0; i < count; ++i ) ids[i] = i;
         return count;
     }
 
     internal static string OptionName( int row, int id ) =>
-        IsFitRow( row ) ? Fittings.Option( FitOf( row ), id ).Name : GameCatalog.Module( (ModuleSlot)row, id ).Name;
+        IsMountRow( row ) ? ShipDesign.MountStats( (byte)id )?.Name ?? "Empty"
+        : IsFitRow( row ) ? Fittings.Option( FitOf( row ), id ).Name : GameCatalog.Module( (ModuleSlot)row, id ).Name;
     internal static ResearchTopic? OptionRequirement( int row, int id ) =>
-        IsFitRow( row ) ? Fittings.Option( FitOf( row ), id ).Requirement : GameCatalog.Module( (ModuleSlot)row, id ).Requirement;
-    internal int Installed( int row ) => IsFitRow( row ) ? Draft.Fit.Variant( FitOf( row ) ) : Draft.Variant( (ModuleSlot)row );
+        IsMountRow( row ) ? ShipDesign.MountStats( (byte)id )?.Requirement
+        : IsFitRow( row ) ? Fittings.Option( FitOf( row ), id ).Requirement : GameCatalog.Module( (ModuleSlot)row, id ).Requirement;
+    internal int Installed( int row ) =>
+        IsMountRow( row ) ? Draft.Mount( MountOf( row ) ) : IsFitRow( row ) ? Draft.Fit.Variant( FitOf( row ) ) : Draft.Variant( (ModuleSlot)row );
+    // The draft as it would be with the picked card placed, so the stats can show what it changes.
+    internal ShipDesign Preview => Option < 0 ? Draft : With( Draft, Slot, Option );
+    private static ShipDesign With( ShipDesign draft, int row, int option ) =>
+        IsMountRow( row ) ? draft.WithMount( MountOf( row ), (byte)option )
+        : IsFitRow( row ) ? draft with { Fit = draft.Fit.Install( FitOf( row ), option ) } : draft.Install( (ModuleSlot)row, option );
+    private static string RowMessage( int row ) =>
+        IsMountRow( row ) ? "SELECT OR DRAG A MODULE FOR THE HARDPOINT" : IsFitRow( row ) ? "SELECT OR DRAG A FITTING" : "SELECT OR DRAG A MODULE";
 
     internal void Open( FleetSimulation fleet, HullBlueprint hull ) {
         Hull = hull;
@@ -83,7 +123,11 @@ internal sealed class ShipDesigner {
             case DesignerControl.Hull: Open( fleet, (HullBlueprint)hit.Index ); break;
             case DesignerControl.Slot:
                 if ( Option >= 0 && Slot == hit.Index ) Drop( hit.Index );
-                else { Slot = hit.Index; Page = 0; Option = -1; Message = IsFitRow( Slot ) ? "SELECT OR DRAG A FITTING" : "SELECT OR DRAG A MODULE"; }
+                else if ( IsMountRow( hit.Index ) && Hardpoint( Role, hit.Index ).Requirement is { } opens && !fleet.Researched( opens ) ) {
+                    Message = $"HARDPOINT OPENS WITH {FleetSimulation.Tech( opens ).Name}";
+                    Option = -1;
+                }
+                else { Slot = hit.Index; Page = 0; Option = -1; Message = RowMessage( Slot ); }
                 break;
             case DesignerControl.Module:
                 if ( OptionRequirement( Slot, hit.Index ) is { } tech && !fleet.Researched( tech ) ) {
@@ -112,9 +156,9 @@ internal sealed class ShipDesigner {
 
     private void Drop( int target ) {
         if ( target != Slot ) { Message = IsFitRow( Slot ) ? "FITTING DOES NOT FIT THIS SLOT" : "MODULE DOES NOT FIT THIS SLOT"; return; }
-        Draft = IsFitRow( Slot ) ? Draft with { Fit = Draft.Fit.Install( FitOf( Slot ), Option ) } : Draft.Install( (ModuleSlot)Slot, Option );
+        Draft = With( Draft, Slot, Option );
         Option = -1;
-        Message = Draft.Valid || !Military ? "FITTED / SAVE TO APPLY" : "FITTED / REACTOR OVERLOAD";
+        Message = FleetSimulation.PowerFits( Hull, Draft ) || !Military ? "FITTED / SAVE TO APPLY" : "FITTED / REACTOR OVERLOAD";
     }
 }
 
@@ -122,9 +166,19 @@ internal sealed partial class FleetHud {
     private static readonly string[] FitLabels = ["TANKS", "ENGINE", "HOLD", "GEAR"];
 
     // The icon for a designer row and the option in it: a weapon shows its family, everything else its slot.
-    private static HudSprite RowSprite( int row, int option ) => ShipDesigner.IsFitRow( row )
-        ? HudSprites.For( ShipDesigner.FitOf( row ) )
-        : HudSprites.For( (ModuleSlot)row, row == (int)ModuleSlot.Weapon ? GameCatalog.Module( ModuleSlot.Weapon, option ).Family : default );
+    private static HudSprite RowSprite( HullRole role, int row, int option ) {
+        if ( ShipDesigner.IsFitRow( row ) ) return HudSprites.For( ShipDesigner.FitOf( row ) );
+        if ( ShipDesigner.IsMountRow( row ) ) {
+            var kind = ShipDesign.MountKindOf( (byte)option );
+            if ( kind == MountModule.Empty ) kind = ShipDesigner.Hardpoint( role, row ).Kind == MountKind.Weapon ? MountModule.Weapon : MountModule.Armor;
+            return kind switch {
+                MountModule.Weapon => HudSprites.For( ModuleSlot.Weapon, ShipDesign.MountStats( (byte)option )?.Family ?? default ),
+                MountModule.Shield => HudSprites.For( ModuleSlot.Shield, default ),
+                _ => HudSprites.For( ModuleSlot.Armor, default )
+            };
+        }
+        return HudSprites.For( (ModuleSlot)row, row == (int)ModuleSlot.Weapon ? GameCatalog.Module( ModuleSlot.Weapon, option ).Family : default );
+    }
     private const float DesignerMinHeight = 310;
 
     private readonly record struct DesignerLayout( float X, float Y, float Width, float Height ) {
@@ -136,7 +190,15 @@ internal sealed partial class FleetHud {
         internal float ModuleY => Y + Height - 89;
         // Slot rows stack up from the module cards; the preview keeps room for the most rows any hull has.
         internal float SlotY( int i, int rows ) => ModuleY - (rows - i) * 21 - 6;
-        internal float PreviewHeight => SlotY( 0, ShipDesigner.MaxRows ) - Y - 61;
+        internal float PreviewHeight => SlotY( 0, ShipDesigner.ColumnRows ) - Y - 61;
+        // A hull with hardpoints lists its core rows on the left and its hardpoints on the right.
+        internal (float X, float Y, float Width) Row( int index, ReadOnlySpan<int> rows ) {
+            int mounts = ShipDesigner.MountRows( rows ), core = rows.Length - mounts;
+            if ( mounts == 0 ) return (FitX, SlotY( index, rows.Length ), FitWidth);
+            float half = (FitWidth - 4) * 0.5f;
+            int tall = Math.Max( core, mounts );
+            return index < core ? (FitX, SlotY( index, tall ), half) : (FitX + half + 4, SlotY( index - core, tall ), half);
+        }
         internal float OptionWidth( int count ) => (Width - 24 - (count - 1) * 5) / count;
         internal float TabWidth => (HullWidth - 3) * 0.5f;
     }
@@ -193,15 +255,30 @@ internal sealed partial class FleetHud {
 
         Span<int> rows = stackalloc int[ShipDesigner.MaxRows];
         int rowCount = ShipDesigner.Rows( designer.Hull, designer.TrueScale, rows );
+        int weaponMount = 0, defenseMount = 0;
         for ( int i = 0; i < rowCount; ++i ) {
             int id = rows[i];
-            float row = a.SlotY( i, rowCount );
-            _canvas.Rect( a.FitX, row, a.FitWidth, 18, designer.Slot == id ? Active : Well );
-            float label = a.FitWidth >= 215 ? 78 : 58;
+            var (left, row, width) = a.Row( i, rows[..rowCount] );
+            _canvas.Rect( left, row, width, 18, designer.Slot == id ? Active : Well );
+            float label = width >= 215 ? 78 : 58;
+            if ( ShipDesigner.IsMountRow( id ) ) {
+                var mount = ShipDesigner.Hardpoint( designer.Role, id );
+                bool weapon = mount.Kind == MountKind.Weapon;
+                string slotName = weapon ? $"WEAPON {++weaponMount}" : $"DEFENSE {++defenseMount}";
+                _canvas.FitText( slotName, left + 5, row + 6, label - 6, 1, weapon ? SpaceDraw.Amber : ScienceTint );
+                if ( mount.Requirement is { } opens && !fleet.Researched( opens ) ) {
+                    _canvas.FitText( $"LOCKED / {FleetSimulation.Tech( opens ).Name}", left + label, row + 6, width - label - 5, 1, Disabled );
+                    continue;
+                }
+                int code = designer.Installed( id );
+                _canvas.FitText( code == 0 ? "EMPTY" : ShipDesigner.OptionName( id, code ), left + label, row + 6, width - label - 19, 1, code == 0 ? Label : White );
+                Icon( RowSprite( designer.Role, id, code ), left + width - 15, row + 3, 12, code == 0 ? Disabled : SpaceDraw.Cyan );
+                continue;
+            }
             string name = ShipDesigner.IsFitRow( id ) ? FitLabels[(int)ShipDesigner.FitOf( id )] : ModuleLabels[id];
-            _canvas.FitText( name, a.FitX + 5, row + 6, label - 6, 1, ShipDesigner.IsFitRow( id ) ? EnergyTint : Label );
-            _canvas.FitText( ShipDesigner.OptionName( id, designer.Installed( id ) ), a.FitX + label, row + 6, a.FitWidth - label - 19, 1, White );
-            Icon( RowSprite( id, designer.Installed( id ) ), a.FitX + a.FitWidth - 15, row + 3, 12,
+            _canvas.FitText( name, left + 5, row + 6, label - 6, 1, ShipDesigner.IsFitRow( id ) ? EnergyTint : Label );
+            _canvas.FitText( ShipDesigner.OptionName( id, designer.Installed( id ) ), left + label, row + 6, width - label - 19, 1, White );
+            Icon( RowSprite( designer.Role, id, designer.Installed( id ) ), left + width - 15, row + 3, 12,
                 ShipDesigner.IsFitRow( id ) ? EnergyTint : SpaceDraw.Cyan );
         }
         if ( rowCount == 0 )
@@ -213,16 +290,27 @@ internal sealed partial class FleetHud {
             line += 17;
         }
         if ( military ) {
-            float power = (float)draft.PowerUsed / Math.Max( 1, draft.PowerAvailable );
-            var tint = draft.Valid ? ScienceTint : SpaceDraw.Amber;
-            _canvas.FitText( $"POWER {draft.PowerUsed}/{draft.PowerAvailable}", stat, line, a.StatsWidth, 1.1f, tint );
+            // With a card picked, the stats show the design as it would be once the card is placed, and what changes.
+            var shown = designer.Preview;
+            int supply = FleetSimulation.PowerAvailable( designer.Hull, shown );
+            bool fits = FleetSimulation.PowerFits( designer.Hull, shown );
+            float power = (float)shown.PowerUsed / Math.Max( 1, supply );
+            var tint = fits ? ScienceTint : SpaceDraw.Amber;
+            _canvas.FitText( $"POWER {shown.PowerUsed}/{supply}{Change( shown.PowerUsed - draft.PowerUsed )}", stat, line, a.StatsWidth, 1.1f, tint );
             Progress( new( stat, line + 17 ), a.StatsWidth - 4, Math.Clamp( power, 0, 1 ), tint );
             line += 34;
-            var motion = FleetSimulation.Flight( hull.Role, draft, fleet.DriveUpgrade );
-            Stat( $"HULL {FleetSimulation.MaxHull( hull.Role )} / ARMOR {draft.Armor}", Label );
-            Stat( $"SHIELD {draft.Shield}", Label );
-            Stat( $"DMG {draft.Damage} / RNG {draft.Range}", White );
+            var motion = FleetSimulation.Flight( hull.Role, shown, fleet.DriveUpgrade );
+            Stat( $"HULL {FleetSimulation.MaxHull( hull.Role )} / ARMOR {shown.Armor}{Change( shown.Armor - draft.Armor )}", Label );
+            Stat( $"SHIELD {shown.Shield}{Change( shown.Shield - draft.Shield )}", Label );
+            Stat( $"DMG {shown.Damage}{Change( shown.Damage - draft.Damage )} / RNG {shown.Range}", White );
             Stat( $"CRUISE {motion.Cruise:F0}", White );
+            var mounts = GameCatalog.Hull( hull.Role ).Hardpoints;
+            if ( mounts.Length > 0 ) {
+                int weapons = 0;
+                foreach ( var mount in mounts ) if ( mount.Kind == MountKind.Weapon ) ++weapons;
+                Stat( $"MOUNTS {shown.FilledMounts( MountModule.Weapon )}/{weapons} WPN {shown.FilledMounts( MountModule.Armor ) + shown.FilledMounts( MountModule.Shield )}/{mounts.Length - weapons} DEF",
+                    ScienceTint );
+            }
         } else {
             Stat( $"HULL {FleetSimulation.MaxHull( hull.Role )}", Label );
         }
@@ -257,7 +345,7 @@ internal sealed partial class FleetHud {
             float left = x + 12 + i * (cardWidth + 5);
             _canvas.Rect( left, a.ModuleY, cardWidth, 43, designer.Option == id ? Active : Well );
             _canvas.FitText( ShipDesigner.OptionName( designer.Slot, id ), left + 4, a.ModuleY + 6, cardWidth - 22, 1, unlocked ? White : Disabled );
-            Icon( RowSprite( designer.Slot, id ), left + cardWidth - 16, a.ModuleY + 3, 13, unlocked ? SpaceDraw.Cyan : Disabled );
+            Icon( RowSprite( designer.Role, designer.Slot, id ), left + cardWidth - 16, a.ModuleY + 3, 13, unlocked ? SpaceDraw.Cyan : Disabled );
             if ( !unlocked ) {
                 _canvas.FitText( FleetSimulation.Tech( requirement!.Value ).Name, left + 4, a.ModuleY + 22, cardWidth - 8, 0.9f, Disabled );
                 continue;
@@ -267,6 +355,20 @@ internal sealed partial class FleetHud {
                 _canvas.FitText( option.Summary, left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, ScienceTint );
                 _canvas.FitText( option.Ore + option.Energy + option.Ticks == 0 ? "NO EXTRA COST" : $"+{option.Ore} ORE / +{option.Energy} ENERGY",
                     left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
+                continue;
+            }
+            if ( ShipDesigner.IsMountRow( designer.Slot ) ) {
+                if ( ShipDesign.MountStats( (byte)id ) is not { } mounted ) {
+                    _canvas.FitText( "LEAVES THE HARDPOINT EMPTY", left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, Label );
+                    continue;
+                }
+                string adds = ShipDesign.MountKindOf( (byte)id ) switch {
+                    MountModule.Weapon => $"+{mounted.Damage} DMG PER VOLLEY",
+                    MountModule.Shield => $"+{mounted.Health} SHIELD",
+                    _ => $"+{mounted.Health} ARMOR"
+                };
+                _canvas.FitText( adds, left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, ScienceTint );
+                _canvas.FitText( $"{mounted.Draw} POWER / +{mounted.Ore} ORE", left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
                 continue;
             }
             var module = GameCatalog.Module( (ModuleSlot)designer.Slot, id );
@@ -281,7 +383,8 @@ internal sealed partial class FleetHud {
             _canvas.FitText( $"{module.Draw} POWER DRAW", left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
         }
         if ( total > ShipDesigner.PageSize ) Button( x + a.Width - 99, a.ModuleY + 48, 86, fitting ? "MORE FITTINGS" : "MORE MODULES", true );
-        _canvas.FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 116, 1, !military || draft.Valid ? Label : SpaceDraw.Amber );
+        _canvas.FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 116, 1,
+            !military || FleetSimulation.PowerFits( designer.Hull, draft ) ? Label : SpaceDraw.Amber );
         if ( designer.Dragging && designer.Option >= 0 && pointer is { } pixel ) {
             var point = Vector2.Clamp( pixel / _canvas.Scale + new Vector2( 12, -14 ), new( 4, 54 ), new( layout.Width - 151, layout.Height - 28 ) );
             _canvas.Overlay = 3;
@@ -292,6 +395,7 @@ internal sealed partial class FleetHud {
     }
 
     private static readonly string[] FamilyLabels = ["ENERGY", "KINETIC", "MISSILE"];
+    private static string Change( int delta ) => delta == 0 ? "" : $" ({delta:+0;-0})";
 
     internal static DesignerHit HitDesigner( Vector2 pixel, int width, int height, ShipDesigner designer ) {
         float scale = HudCanvas.ScaleFor( width, height );
@@ -307,8 +411,10 @@ internal sealed partial class FleetHud {
             if ( Contains( p, a.X + 10, a.Y + 61 + i * 21, a.HullWidth, 19 ) ) return new( DesignerControl.Hull, (int)blueprints[i] );
         Span<int> rows = stackalloc int[ShipDesigner.MaxRows];
         int rowCount = ShipDesigner.Rows( designer.Hull, designer.TrueScale, rows );
-        for ( int i = 0; i < rowCount; ++i )
-            if ( Contains( p, a.FitX, a.SlotY( i, rowCount ), a.FitWidth, 18 ) ) return new( DesignerControl.Slot, rows[i] );
+        for ( int i = 0; i < rowCount; ++i ) {
+            var (left, top, rowWidth) = a.Row( i, rows[..rowCount] );
+            if ( Contains( p, left, top, rowWidth, 18 ) ) return new( DesignerControl.Slot, rows[i] );
+        }
         Span<int> ids = stackalloc int[64];
         int total = ShipDesigner.Choices( designer.Role, designer.Slot, ids );
         if ( total > ShipDesigner.PageSize && Contains( p, a.X + a.Width - 99, a.ModuleY + 48, 86, 21 ) ) return new( DesignerControl.NextPage );

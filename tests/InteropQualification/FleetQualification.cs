@@ -86,6 +86,7 @@ internal static class FleetQualification {
         VerifySiteBadges( );
         VerifyWeaponResearch( );
         VerifyDesignTiers( );
+        VerifyHardpoints( );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -2377,8 +2378,8 @@ internal static class FleetQualification {
         Span<int> rows = stackalloc int[ShipDesigner.MaxRows];
         int tanks = ShipDesigner.FitRow + (int)FitSlot.Tanks, hold = ShipDesigner.FitRow + (int)FitSlot.Hold;
         Require( ShipDesigner.Rows( HullBlueprint.Tanker, fleet.TrueScale, rows ) == 3 && rows[0] == tanks && rows[2] == hold &&
-            ShipDesigner.Rows( HullBlueprint.Destroyer, fleet.TrueScale, rows ) == ShipDesigner.MaxRows,
-            "a tanker's design lists tanks, engine and hold, and a warship adds its six combat slots" );
+            ShipDesigner.Rows( HullBlueprint.Destroyer, fleet.TrueScale, rows ) == ShipDesigner.ColumnRows + GameCatalog.Hull( HullRole.Destroyer ).Hardpoints.Length,
+            "a tanker's design lists tanks, engine and hold, and a warship adds its six combat slots and its hardpoints" );
         Require( Enumerable.Range( 0, 800 ).Any( py => FleetHud.HitDesigner( new( 640, py ), 1280, 800, designer ) == new DesignerHit( DesignerControl.Slot, hold ) ),
             "the drawn hold row is interactive" );
         designer.Click( fleet, new( DesignerControl.Slot, hold ) );
@@ -4765,6 +4766,85 @@ internal static class FleetQualification {
         Require( ResearchUnlocks.Modules( catalog.Resolve( "deep.fusion-torch" ) ) == "TORCH REACTOR, FUSION TORCH DRIVE" &&
             ResearchUnlocks.Modules( catalog.Resolve( "HeavyIndustry" ) ) == "COMPOSITE PLATING",
             "completed research names the ship modules it opens" );
+    }
+
+    // Warship hulls carry hardpoints beyond their core slots, Stellaris style: larger hulls more of them, some open from
+    // the start and some opened by research. A weapon hardpoint adds its weapon's damage to each volley, a defense slot
+    // adds armor or shield, and the hull's frame adds power so the bigger ship can feed them.
+    private static void VerifyHardpoints( ) {
+        var catalog = ResearchCatalog.Current;
+        var hardpoints = catalog.Resolve( "weapons.hardpoints" );
+        var bulkheads = catalog.Resolve( "frames.bulkheads" );
+        var capital = catalog.Resolve( "frames.capital-batteries" );
+        int Mounts( HullRole role ) => GameCatalog.Hull( role ).Hardpoints.Length;
+        Require( Mounts( HullRole.Corvette ) == 1 && Mounts( HullRole.Frigate ) == 2 && Mounts( HullRole.Destroyer ) == 4 &&
+            Mounts( HullRole.Cruiser ) == 5 && Mounts( HullRole.Battleship ) == 7 && Mounts( HullRole.Titan ) == ShipDesign.MaxMounts &&
+            Mounts( HullRole.Scout ) == 0 && Mounts( HullRole.Freighter ) == 0 &&
+            GameCatalog.Hull( HullRole.Titan ).Power > GameCatalog.Hull( HullRole.Destroyer ).Power,
+            "every warship hull has hardpoints, more on larger hulls, and civilian hulls have none" );
+        Require( catalog[bulkheads].Era == ResearchEra.Cislunar && catalog[hardpoints].Era == ResearchEra.Inner && catalog[capital].Era == ResearchEra.Jovian &&
+            ResearchUnlocks.Tag( hardpoints ) == "SHIP" && ResearchUnlocks.Of( hardpoints ).Contains( "DESTROYER WEAPON HARDPOINT" ) &&
+            ResearchUnlocks.Of( bulkheads ).Contains( "CORVETTE DEFENSE SLOT" ) && ResearchUnlocks.Of( capital ).Contains( "TITAN WEAPON HARDPOINT" ),
+            "the research graph names the hardpoints each project opens" );
+
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var basic = fleet.Blueprint( HullBlueprint.Destroyer );
+        int Weapon( WeaponKind kind ) => (basic with { Weapon = kind }).Variant( ModuleSlot.Weapon );
+        byte rail = ShipDesign.MountCode( MountModule.Weapon, Weapon( WeaponKind.Rail ) );
+        byte heavy = ShipDesign.MountCode( MountModule.Armor, (int)ArmorModule.Heavy );
+        var armed = basic.WithMount( 0, rail );
+        Require( basic.Mounts == 0 && armed.Mount( 0 ) == rail && armed.WithMount( 0, 0 ) == basic &&
+            armed.Damage == basic.Damage + GameCatalog.Module( ModuleSlot.Weapon, Weapon( WeaponKind.Rail ) ).Damage &&
+            armed.Range == basic.Range && fleet.DesignBlock( HullBlueprint.Destroyer, armed ) is null,
+            $"a rail battery in the destroyer's open hardpoint adds its damage to each volley ({basic.Damage} to {armed.Damage})" );
+        Require( fleet.DesignBlock( HullBlueprint.Destroyer, armed.WithMount( 1, rail ) ) == "A HARDPOINT REQUIRES RESEARCH" &&
+            fleet.DesignBlock( HullBlueprint.Destroyer, armed.WithMount( 2, rail ) ) == "WRONG MODULE FOR A HARDPOINT" &&
+            fleet.DesignBlock( HullBlueprint.Destroyer, armed.WithMount( 5, rail ) ) == "NO SUCH HARDPOINT ON THIS HULL" &&
+            fleet.DesignBlock( HullBlueprint.Scout, basic.WithMount( 0, rail ) ) == "NO SUCH HARDPOINT ON THIS HULL",
+            "a hardpoint must exist on the hull, take its kind of module and be researched" );
+        var plated = armed.WithMount( 2, heavy );
+        Require( plated.Armor == basic.Armor + GameCatalog.Module( ModuleSlot.Armor, (int)ArmorModule.Heavy ).Health &&
+            fleet.DesignBlock( HullBlueprint.Destroyer, plated ) is null && plated.ExtraOre >= armed.ExtraOre,
+            "heavy plating in a defense slot adds its armor" );
+        byte lance = ShipDesign.MountCode( MountModule.Weapon, Weapon( WeaponKind.Lance ) );
+        fleet.PlayerFaction.Unlock( hardpoints );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "weapons.particle-lances" ) );
+        var lances = basic.WithMount( 0, lance );
+        Require( fleet.DesignBlock( HullBlueprint.Destroyer, armed.WithMount( 1, rail ) ) is null &&
+            fleet.DesignBlock( HullBlueprint.Destroyer, lances with { Reactor = ReactorModule.Standard } ) == "REACTOR OVERLOAD / CHANGE MODULES" &&
+            fleet.DesignBlock( HullBlueprint.Destroyer, lances with { Reactor = ReactorModule.HighOutput } ) is null &&
+            !FleetSimulation.PowerFits( HullBlueprint.Corvette, lances with { Reactor = ReactorModule.HighOutput } ),
+            "Modular Hardpoints opens the second mount, and a particle lance in a hardpoint needs a bigger reactor than the frame gives" );
+
+        // In the designer, the destroyer lists its hardpoints beside its core slots; a hardpoint is filled by dragging a
+        // module card onto it, and the saved design carries it into the yard.
+        var designer = new ShipDesigner( );
+        designer.Open( fleet, HullBlueprint.Destroyer );
+        Span<int> rows = stackalloc int[ShipDesigner.MaxRows];
+        int count = ShipDesigner.Rows( HullBlueprint.Destroyer, fleet.TrueScale, rows );
+        int first = ShipDesigner.MountRow, last = ShipDesigner.MountRow + 3;
+        Require( ShipDesigner.MountRows( rows[..count] ) == 4 && rows[count - 4] == first && rows[count - 1] == last &&
+            Enumerable.Range( 0, 800 ).Any( py => Enumerable.Range( 0, 13 ).Any( px =>
+                FleetHud.HitDesigner( new( 300 + px * 70, py ), 1280, 800, designer ) == new DesignerHit( DesignerControl.Slot, last ) ) ),
+            "the designer lists the destroyer's four hardpoints, and they are interactive" );
+        Span<int> ids = stackalloc int[64];
+        int choices = ShipDesigner.Choices( HullRole.Destroyer, last, ids );
+        Require( ids[0] == 0 && ids[..choices].Contains( heavy ) && !ids[..choices].Contains( rail ) &&
+            ShipDesigner.Choices( HullRole.Destroyer, first, ids ) == 1 + GameCatalog.Options( ModuleSlot.Weapon ).Length,
+            "a defense slot offers EMPTY, armor and shields, and a weapon hardpoint offers every weapon" );
+        designer.Click( fleet, new( DesignerControl.Slot, last ) );
+        Require( designer.Slot != last && designer.Message == $"HARDPOINT OPENS WITH {FleetSimulation.Tech( bulkheads ).Name}",
+            "a locked defense slot names the research that opens it" );
+        designer.Click( fleet, new( DesignerControl.Slot, first ) );
+        designer.Click( fleet, new( DesignerControl.Module, rail ) );
+        Require( designer.Preview.Damage == armed.Damage && designer.Draft.Mounts == 0, "a picked card previews its damage before it is placed" );
+        designer.Release( new( DesignerControl.Slot, first ) );
+        designer.Click( fleet, new( DesignerControl.Save ) );
+        Require( designer.Message == "DESIGN SAVED / NEW BUILDS AND REFITS" && fleet.Blueprint( HullBlueprint.Destroyer ).Mount( 0 ) == rail,
+            "the saved destroyer design carries the rail battery in its hardpoint" );
+        Console.WriteLine( $"PASS: hardpoints (Frontier, seed 37: destroyer {basic.Damage} to {armed.Damage} damage with one rail hardpoint; " +
+            $"armor {basic.Armor} to {plated.Armor} with heavy plating in a defense slot)." );
     }
 
     private sealed class ProfileCombatRules( WeaponProfile profile ) : ICombatRules {
