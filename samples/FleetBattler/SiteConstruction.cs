@@ -10,7 +10,7 @@ internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, in
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
-internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working, OrbitalElements? LocalOrbit = null );
+internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working, OrbitalElements? LocalOrbit = null, ResourceCost? Paid = null );
 
 internal sealed partial class FleetSimulation {
     internal const int FacilityCount = SiteStore.FacilityCount;
@@ -27,6 +27,13 @@ internal sealed partial class FleetSimulation {
     internal FacilityPlan SitePlan( PlanetFacility facility ) {
         var plan = Facility( facility );
         return FrontierProgression ? plan with { Cost = Priced( plan.Cost ), UpgradeCost = Priced( plan.UpgradeCost ) } : plan;
+    }
+
+    // Emergency commissioning uses extra prefabricated hardware when the grid cannot supply the startup draw.
+    internal bool EmergencySolar( PlanetFacility facility ) => facility == PlanetFacility.Solar && PowerShortage;
+    internal ResourceCost ConstructionCost( PlanetFacility facility ) {
+        var cost = SitePlan( facility ).Cost;
+        return EmergencySolar( facility ) ? cost with { Ore = cost.Ore + 2 * cost.Energy, Energy = 0 } : cost;
     }
 
     private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _sites.Upgrades[SiteStore.Slot( body, facility )];
@@ -160,8 +167,7 @@ internal sealed partial class FleetSimulation {
             foreach ( var assignment in _sites.Construction )
                 if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
         }
-        var cost = plan.Cost;
-        return Shortfall( cost );
+        return Shortfall( ConstructionCost( facility ) );
     }
 
     private bool ValidConstructor( FleetSelection worker ) => (uint)worker.Squad < (uint)SquadCount &&
@@ -171,6 +177,7 @@ internal sealed partial class FleetSimulation {
     private bool StartConstruction( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( ConstructionBlock( body, facility, unit ) is not null ) return false;
         var plan = SitePlan( facility );
+        var cost = ConstructionCost( facility );
         if ( plan.Layer == SiteLayer.Orbit ) {
             var worker = unit!.Value;
             var localOrbit = TrueScale ? LocalConstructionOrbit( worker, body ) : null;
@@ -183,7 +190,8 @@ internal sealed partial class FleetSimulation {
             Construction( body, facility ) = new( worker, TrueScale ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
             SetOrder( worker, orbit );
         }
-        Spend( plan.Cost );
+        Construction( body, facility ).Paid = cost;
+        Spend( cost );
         // A constructor's assembly gear shortens an orbital build.
         int duration = ConstructionDuration( facility );
         if ( plan.Layer == SiteLayer.Orbit ) duration = Math.Max( 1, duration * 100 / WorkPercent( unit!.Value.Squad ) );

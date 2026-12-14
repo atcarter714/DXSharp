@@ -28,7 +28,7 @@ internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -
 
 // What a pilot is doing, for the player to read.
 internal enum PilotPhase : byte { Idle, Waiting, Departing, Cruising, Capturing, Trimming, Closing, Arrived, Stranded, Lost, Planning }
-internal enum PilotFailure : byte { None, NoTransfer, Propellant, TargetLost }
+internal enum PilotFailure : byte { None, NoTransfer, Propellant, TargetLost, Range }
 
 internal enum LegState : byte { None, Window, Departing, Cruise, Matching }
 
@@ -45,6 +45,7 @@ internal sealed class PilotStore {
     internal readonly bool[] Active;
     internal readonly PilotPhase[] Phase;
     internal readonly PilotFailure[] Failure;
+    internal readonly double[] RequiredDeltaV;
     internal readonly PilotLeg[] Leg;
     // The arrival the pilot expects at the end of the leg it has yet to plan, worked out once from the ship's present
     // orbit (0 until asked for, NaN when no leg can be foreseen). Cleared with new orders and once a leg is planned.
@@ -57,6 +58,7 @@ internal sealed class PilotStore {
         Active = new bool[capacity];
         Phase = new PilotPhase[capacity];
         Failure = new PilotFailure[capacity];
+        RequiredDeltaV = new double[capacity];
         Leg = new PilotLeg[capacity];
         Foreseen = new double[capacity];
     }
@@ -67,6 +69,7 @@ internal sealed class PilotStore {
         Active[ship] = true;
         Phase[ship] = goal.Ship >= 0 ? PilotPhase.Planning : PilotPhase.Idle;
         Failure[ship] = PilotFailure.None;
+        RequiredDeltaV[ship] = 0;
         Leg[ship] = default;
         Foreseen[ship] = 0;
         flight.Planned[ship] = false;
@@ -76,6 +79,7 @@ internal sealed class PilotStore {
         Active[ship] = false;
         Phase[ship] = PilotPhase.Idle;
         Failure[ship] = PilotFailure.None;
+        RequiredDeltaV[ship] = 0;
         Leg[ship] = default;
         Foreseen[ship] = 0;
     }
@@ -561,7 +565,7 @@ internal static class Pilot {
         }
         double earliest = c.Now + 120;
         double period = c.Orbit.Period( c.Mu );
-        bool insufficient = false;
+        double rejectedCost = double.PositiveInfinity;
         for ( int attempt = 0; attempt < 3; ++attempt ) {
             var course = Intercept( c, aim, radius, earliest );
             if ( course.Valid ) {
@@ -569,7 +573,7 @@ internal static class Pilot {
                 if ( course.Departure - half < c.Now + 30 ) course = Intercept( c, aim, radius, c.Now + 60 + half );
             }
             if ( course.Valid ) {
-                if ( course.Cost > available ) insufficient = true;
+                if ( course.Cost > available ) rejectedCost = Math.Min( rejectedCost, course.Cost );
                 else if ( Aimed( c, course, aim, radius ) is { } burn ) {
                     if ( burn.DeltaV.Length <= available ) {
                         Schedule( c, burn );
@@ -577,12 +581,13 @@ internal static class Pilot {
                         c.Phase = aim == PilotLeg.Target ? PilotPhase.Closing : PilotPhase.Departing;
                         return;
                     }
-                    insufficient = true;
+                    rejectedCost = Math.Min( rejectedCost, burn.DeltaV.Length );
                 }
             }
             earliest = Math.Max( earliest, course.Departure ) + (double.IsFinite( period ) ? period / 4 : 3600);
         }
-        Strand( c, insufficient ? PilotFailure.Propellant : PilotFailure.NoTransfer );
+        if ( double.IsFinite( rejectedCost ) ) Strand( c, PilotFailure.Range, rejectedCost );
+        else Strand( c, PilotFailure.NoTransfer );
     }
 
     // Whether the ship is in an orbit it can plan a departure from: bound, clear of the surface, well inside its sphere
@@ -623,7 +628,7 @@ internal static class Pilot {
             // lights as soon as it can rather than not at all.
             if ( node - half >= c.Now + 30 || pass == 1 ) {
                 if ( dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) {
-                    Strand( c, PilotFailure.Propellant );
+                    Strand( c, PilotFailure.Propellant, dv.Length );
                     return;
                 }
                 Schedule( c, new( Math.Max( node, c.Now + 30 + half ), dv ) );
@@ -1001,7 +1006,8 @@ internal static class Pilot {
             var course = Launch( c, aim, radius, c.Now + parking + 3600 );
             if ( !course.Valid || course.Cost > c.Flight.DeltaVLeft( c.Ship ) ) {
                 c.Leg = default;
-                Strand( c, course.Valid ? PilotFailure.Propellant : PilotFailure.NoTransfer );
+                if ( course.Valid ) Strand( c, PilotFailure.Range, course.Cost );
+                else Strand( c, PilotFailure.NoTransfer );
                 return;
             }
             // A broken course saves its plane change for the midpoint, so it skips the early correction that would pay it
@@ -1178,9 +1184,10 @@ internal static class Pilot {
         c.Flight.Schedule( c.Ship, burn );
     }
 
-    private static void Strand( in Context c, PilotFailure reason ) {
+    private static void Strand( in Context c, PilotFailure reason, double requiredDeltaV = 0 ) {
         c.Phase = PilotPhase.Stranded;
         c.Pilots.Failure[c.Ship] = reason;
+        c.Pilots.RequiredDeltaV[c.Ship] = requiredDeltaV;
     }
 
     // The part of an excess velocity within the ship's orbit plane: a burn out of the parking orbit can only leave along

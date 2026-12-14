@@ -229,6 +229,15 @@ internal static class ResearchUnlocks {
         return parts.Count == 0 ? null : string.Join( "+", parts );
     }
 
+    // The ship modules a project unlocks, joined for a one-line notice, or null when it unlocks none.
+    internal static string? Modules( ResearchTopic topic ) {
+        var names = new List<string>( );
+        for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
+            foreach ( var module in GameCatalog.Options( slot ) )
+                if ( module.Requirement == topic ) names.Add( module.Name.ToUpperInvariant( ) );
+        return names.Count == 0 ? null : string.Join( ", ", names );
+    }
+
     internal static List<string> Of( ResearchTopic topic ) {
         var names = new List<string>( );
         Span<ResearchTopic> dependents = stackalloc ResearchTopic[ResearchCatalog.Current.Count];

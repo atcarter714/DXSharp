@@ -231,8 +231,8 @@ internal sealed partial class FleetSimulation {
         projects[body] = 0;
         ref var site = ref Construction( body, facility );
         if ( site.Worker is { } worker ) ReleaseConstructor( body, facility, worker );
+        Refund( site.Paid ?? SitePlan( facility ).Cost );
         site = default;
-        Refund( SitePlan( facility ).Cost );
         return true;
     }
 

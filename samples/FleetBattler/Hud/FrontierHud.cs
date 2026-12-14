@@ -48,25 +48,19 @@ internal sealed partial class FleetHud {
                 if ( fleet.PiracyCycles > 0 )
                     _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
                 else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
-                // Datacenters are the biggest draw; say what they buy, or that the grid cannot run them. Research and work in
-                // progress draw too, so say how much of the upkeep they are.
-                if ( fleet.PowerShortage )
-                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / BROWNOUT, DATACENTERS IDLE, RESEARCH HALF SPEED",
-                        x + 11, y + 119, OfficeWidth - 20, 1, SpaceDraw.Amber );
-                else if ( fleet.ResearchDraw + fleet.ConstructionDraw > 0 && fleet.DatacentersOnline == 0 )
-                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / {fleet.ProductionRate( fleet.ResearchDraw ):0.##} RESEARCH, " +
-                        $"{fleet.ProductionRate( fleet.ConstructionDraw ):0.##} BUILDS", x + 11, y + 119, OfficeWidth - 20, 1, EnergyTint );
-                else if ( fleet.DatacentersOnline > 0 )
-                    _canvas.FitText( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP / +{fleet.ComputeOutput} COMPUTE -{fleet.ManufacturingPercent}% BUILD",
-                        x + 11, y + 119, OfficeWidth - 20, 1, EnergyTint );
-                else _canvas.Text( $"ENERGY / {fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} UPKEEP PER CYCLE", x + 11, y + 119, 1, EnergyTint );
-                _canvas.Text( fleet.ResearchSuppliedByLabs ? "SCIENCE / LABS FUND PROJECTS FIRST; RESERVES MATCH" : "SCIENCE / RESEARCH PROJECTS",
-                    x + 11, y + 135, 1, ScienceTint );
+                // Show the weekly grid balance before describing its operating limits.
+                _canvas.FitText( $"POWER/WK  +{fleet.ProductionRate( fleet.EnergyIncome ):0.##} GENERATED  -{fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} USED  {fleet.WeeklyPowerBalance:+0.##;-0.##;0} NET",
+                    x + 11, y + 119, OfficeWidth - 20, .95f, fleet.PowerShortage ? SpaceDraw.Amber : EnergyTint );
+                string detail = fleet.PowerShortage ? "BROWNOUT / NAVAL BUILDS PAUSED / RESEARCH SLOWED"
+                    : $"UPKEEP INCLUDES {fleet.ProductionRate( fleet.ConstructionDraw ):0.##} BUILDS + {fleet.ProductionRate( fleet.ResearchDraw ):0.##} RESEARCH";
+                _canvas.FitText( detail, x + 11, y + 135, OfficeWidth - 20, .9f, fleet.PowerShortage ? EnergyTint : Label );
                 if ( fleet.Established || fleet.ExpeditionArrived ) {
                     var cap = fleet.ResourceCapacity;
                     label.TryWrite( $"CAP / {cap.Ore} ORE / {cap.Energy} ENERGY / {cap.Science} SCI", out int capLength );
                     _canvas.Text( label[..capLength], x + 11, y + 152, 1, White );
-                    if ( fleet.MerchantAgreement == MerchantDecision.Trade )
+                    if ( fleet.PowerShortage )
+                        _canvas.FitText( "BUILD EMERGENCY SOLAR WITH ORE OR CANCEL POWER DRAWS", x + 11, y + 170, OfficeWidth - 22, .9f, EnergyTint );
+                    else if ( fleet.MerchantAgreement == MerchantDecision.Trade )
                         _canvas.FitText( $"TRADE / 5 ENERGY FOR 12 ORE EVERY {TimeLeft( Pacing.Table.EconomyCycleTicks * 5, speed )}",
                             x + 11, y + 170, OfficeWidth - 22, 1, EnergyTint );
                     if ( fleet.Established ) IconButton( x + 10, y + 193, 328, HudIcon.Yard, "OPEN EARTH CIVILIAN DOCK", true );

@@ -6,7 +6,7 @@ namespace FleetBattler;
 // growth, any shortage warning and the food route feeding it, with the two orders that fix a shortfall: rations and a
 // freighter run from Earth. Earth's page shows its export store and the routes leaving it.
 internal sealed partial class FleetHud {
-    private const float SupplyLine = 14, SupplyButtons = 202;
+    private const float SupplyLine = 14, SupplyButtons = SiteTop + 5;
 
     internal static bool ShowsColonyPage( FleetSimulation fleet, int body ) => fleet.FoodActive && fleet.FoodAccount( body );
 
@@ -17,15 +17,16 @@ internal sealed partial class FleetHud {
 
     private void ColonySupply( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, float speed ) {
         float x = layout.InspectorX, y = InspectorTop, width = layout.InspectorWidth;
-        float top = y + SiteTop + 5;
+        bool exports = fleet.HomeworldExports( body );
+        float top = y + SupplyButtons + (exports ? 0 : 39);
         Span<char> text = stackalloc char[72];
         int length;
         var week = fleet.FoodWeek( body );
         int stock = fleet.FoodStock( body ), capacity = fleet.FoodCapacity( body );
-        if ( fleet.HomeworldExports( body ) ) {
+        if ( exports ) {
             text.TryWrite( $"EXPORT STORE {stock}/{capacity} FOOD", out length );
             Line( text[..length], 0, White );
-            Line( "LAST WEEK", 1, Label );
+            Line( "RESERVED FOR EXPORT / COLONIES HAVE LOCAL STORES", 1, Label );
             text.TryWrite( $"+{week.Produced} SURPLUS  -{week.Exported} SHIPPED  +{week.Returned} BACK", out length );
             Line( text[..length], 2, SpaceDraw.Cyan );
             if ( week.Overflow > 0 ) {
@@ -80,6 +81,11 @@ internal sealed partial class FleetHud {
             Line( text[..length], 7, SpaceDraw.Cyan );
         } else Line( "NO FOOD ROUTE", 7, Label );
 
+        text.TryWrite( $"NEXT WEEK / +{fleet.FoodProduction( body )} GROWN -{fleet.FoodDemand( body )} NEEDED", out length );
+        Line( text[..length], 8, fleet.FoodProduction( body ) < fleet.FoodDemand( body ) ? EnergyTint : Label );
+        text.TryWrite( $"{fleet.SurfaceWorkLimit( body )} STAFFED SURFACE SLOTS / YARD AT {FleetSimulation.YardPopulation} POP", out length );
+        Line( text[..length], 9, Label );
+
         float buttons = y + SupplyButtons;
         if ( buttons + 21 > y + layout.InspectorHeight - 20 ) return;
         Button( x + 9, buttons, 96, fleet.Rationing( body ) ? "END RATIONS" : "RATION", true, fleet.Rationing( body ) );
@@ -93,6 +99,7 @@ internal sealed partial class FleetHud {
 
         void Line( ReadOnlySpan<char> line, int row, Vector4 tint, ReadOnlySpan<char> prefix = default ) {
             float lineY = top + row * SupplyLine;
+            if ( lineY + 10 > y + layout.InspectorHeight - 5 ) return;
             if ( prefix.IsEmpty ) { _canvas.FitText( line, x + 10, lineY, width - 20, 1, tint ); return; }
             _canvas.Text( prefix, x + 10, lineY, 1, Label );
             float shift = _canvas.TextWidth( prefix.Length, 1 );

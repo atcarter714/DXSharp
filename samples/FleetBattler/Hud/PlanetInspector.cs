@@ -57,15 +57,20 @@ internal sealed partial class FleetHud {
         else Art( phase == NavigationPhase.GravityAssist ? Tile.Flyby : Tile.Burn, 20, top + 5, 20, 16 );
         _canvas.Text( "FLIGHT PLAN", 45, top + 8, 1.25f, White );
         var plan = fleet.Plan( unit );
-        _canvas.Text( plan.Body >= 0 ? fleet.BodyName( plan.Body ) :
-            phase == NavigationPhase.Intercept ? "HOSTILE TARGET" : "STELLAR ORBIT", 23, top + 25, 1.05f, Label );
+        _canvas.FitText( plan.Body >= 0 ? fleet.BodyName( plan.Body ) :
+            phase == NavigationPhase.Intercept ? "HOSTILE TARGET" : "STELLAR ORBIT", 23, top + 25, 138, 1.05f, Label );
         string status = fleet.Service( unit ) switch {
             ServiceOrder.Repair => phase == NavigationPhase.Parked ? "AT YARD / REPAIR" : "TRANSFER / REPAIR",
             ServiceOrder.Refit => phase == NavigationPhase.Parked ? "AT YARD / REFIT" : "TRANSFER / REFIT",
             ServiceOrder.Retreat => "RETREATING",
             _ => phase == NavigationPhase.Stranded ? fleet.StrandedStatus( unit ) : PhaseName( phase )
         };
-        _canvas.Text( status, 23, top + 41, 1, SpaceDraw.Cyan );
+        _canvas.FitText( status, 23, top + 41, 138, .9f, SpaceDraw.Cyan );
+        if ( fleet.RouteFuelRequired( unit ) is > 0 and var required && fleet.Propellant( unit ) is { } fuel ) {
+            _canvas.FitText( $"{required:F1} NEEDED / {fuel.DeltaV:F1} KM/S", 23, top + 56, 138, .8f, EnergyTint );
+            Progress( new( 23, top + 69 ), 138, fuel.Fraction, EnergyTint );
+            return;
+        }
         int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit );
         if ( (remaining == 0 && departure == 0) || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
@@ -75,6 +80,26 @@ internal sealed partial class FleetHud {
         if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
         else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
         _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
+    }
+
+    private void GroupFlightCard( Layout layout, FleetSimulation fleet, ReadOnlySpan<bool> selected, int count, float speed ) {
+        float top = layout.FlightCardTop( fleet );
+        if ( top + 80 >= layout.Bottom ) return;
+        var arrival = fleet.ArrivalForSelection( selected );
+        PanelAt( 14, top, 157, 74, SpaceDraw.Cyan );
+        _canvas.Text( "GROUP FLIGHT PLAN", 23, top + 8, 1.15f, White );
+        _canvas.FitText( arrival.Body >= 0 ? $"{fleet.BodyName( arrival.Body )} / {count} SHIPS" : $"{count} SHIPS SELECTED",
+            23, top + 25, 138, .9f, Label );
+        _canvas.FitText( arrival.Status is ArrivalStatus.Scheduled or ArrivalStatus.Estimated
+            ? $"LAST ETA {TimeLeft( arrival.Ticks, speed ):c}" : ArrivalCaption( arrival, fleet, speed ), 23, top + 41, 138, .9f, SpaceDraw.Cyan );
+        int next = int.MaxValue;
+        for ( int ship = 0; ship < Math.Min( fleet.Count, selected.Length ); ++ship ) {
+            if ( !selected[ship] || !fleet.Alive( ship ) ) continue;
+            int departure = fleet.DepartureTicks( new( fleet.SquadronOf( ship ), ship ) );
+            if ( departure > 0 ) next = Math.Min( next, departure );
+        }
+        _canvas.FitText( next == int.MaxValue ? "DETAILS FOR SHIP PLANS" : $"NEXT LAUNCH {TimeLeft( next, speed ):c}",
+            23, top + 56, 138, .85f, Label );
     }
 
     private void InspectPlanet( Layout layout, FleetSimulation fleet, int body, FleetSelection? unit, ReadOnlySpan<bool> selectedShips, float speed, bool catalog,
@@ -100,7 +125,7 @@ internal sealed partial class FleetHud {
         if ( colony.Ship is not null ) {
             text.TryWrite( $"{(fleet.Settling( body ) ? "SETTLING" : "COLONY SHIP EN ROUTE")} / {TimeLeft( colony.WorkRemaining, speed )}", out length );
             Progress( new( x + 10, y + 56 ), width - 20, 1 - (float)colony.WorkRemaining / fleet.ColonyLandingTicks, SpaceDraw.Cyan );
-        } else if ( colony.Population > 0 && fleet.FoodActive && body != FleetSimulation.Homeworld ) {
+        } else if ( colony.Population > 0 && fleet.FoodActive && !fleet.HomeworldExports( body ) ) {
             int cover = fleet.FoodCoverTenths( body );
             warn = fleet.FoodWarning( body );
             if ( fleet.FoodShortageWeeks( body ) > 0 ) text.TryWrite( $"POP {colony.Population}/{colony.Housing} / FOOD SHORTAGE", out length );
@@ -110,6 +135,8 @@ internal sealed partial class FleetHud {
         else if ( status.Surveyed ) {
             if ( fleet.Colonizable( body ) && fleet.ColonyBlock( body, colonyUnit ) is { } need && (colonyUnit is not null || fleet.DepotAt( body ) == 0) )
                 length = CopyStatus( need, text );
+            else if ( colonyUnit is not null && fleet.FoodActive && fleet.ColonyBlock( body, colonyUnit ) is null )
+                text.TryWrite( $"LANDING / {FleetSimulation.ColonyLandingPopulation} FOUNDERS / {FleetSimulation.FoundingProvisions} FOOD", out length );
             else text.TryWrite( $"SURVEYED / {fleet.DepositYield( body )} ORE POTENTIAL", out length );
         }
         else if ( status.SurveyUnit is { } scout ) {
@@ -119,7 +146,7 @@ internal sealed partial class FleetHud {
         } else length = CopyStatus( fleet.RequiresDrive( body ) && !fleet.DriveUpgrade ? "OUT OF RANGE / RESEARCH DRIVE" : "UNSURVEYED / ASSIGN SCOUT", text );
         if ( fleet.IsPirateControlled( body ) )
             _canvas.FitText( "BLOCKADE / LOST ORE AND POWER / SITE DAMAGE", x + 10, y + 45, width - 20, 1, SpaceDraw.Amber );
-        else _canvas.Text( text[..length], x + 10, y + 45, 1, warn ? SpaceDraw.Amber : status.Surveyed ? SpaceDraw.Cyan : Label );
+        else _canvas.FitText( text[..length], x + 10, y + 45, width - 20, 1, warn ? SpaceDraw.Amber : status.Surveyed ? SpaceDraw.Cyan : Label );
         if ( status.SurveyUnit is not null || !status.Surveyed && unit is { } selected && fleet.CanSurvey( selected, body ) )
             Button( x + width - 66, y + 24, 57, status.SurveyUnit is null ? "SCAN" : "CANCEL", true );
         if ( status.Surveyed && fleet.Colonizable( body ) && colony.Population == 0 )
@@ -171,7 +198,8 @@ internal sealed partial class FleetHud {
             float tile = pitch - 4, icon = MathF.Min( 26, tile - 2 );
             _canvas.Rect( x + 9, top + 1, 32, tile, Well, 3 );
             SiteIcon( facility, x + 25 - icon / 2, top + 1 + (tile - icon) / 2, icon, available || remaining >= 0 );
-            _canvas.Text( plan.Name, x + 45, top + 3, 1, White );
+            _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? "EMERGENCY SOLAR ARRAY" : plan.Name,
+                x + 45, top + 3, width - 77, 1, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );
                 bool enRoute = fleet.SiteEnRoute( body, facility );
@@ -195,13 +223,13 @@ internal sealed partial class FleetHud {
                     PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
                     PlanetFacility.Platform => (fleet.SiteOutput( body, facility ), "GUARD RATING"),
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
-                    PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.SiteOutput( body, facility ), "FOOD / WEEK"),
+                    PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.FarmOutput( body, facility ), fleet.PowerShortage ? "FOOD/WK / BROWNOUT" : "FOOD / WEEK"),
                     PlanetFacility.Greenhouse => (fleet.FarmOutput( body, facility ), $"FOOD / WEEK / {fleet.Sunlight( body )}% SUN"),
                     PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : "COMPUTE / RESEARCH"),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
-                if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : "REPAIRING")}", out length );
+                if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : fleet.Energy == 0 ? "REPAIR NEEDS POWER" : "REPAIRING")}", out length );
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
                 else {
                     decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
@@ -211,14 +239,15 @@ internal sealed partial class FleetHud {
                     _canvas.Text( "UP", x + width - 26, top + 7, 1, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
             } else if ( block is not null && block.StartsWith( "NEED " ) ) {
                 // Short of the price: keep the price on the row and say what is missing beside it.
-                float costWidth = 37 * ((plan.Cost.Ore > 0 ? 1 : 0) + (plan.Cost.Energy > 0 ? 1 : 0) + (plan.Cost.Science > 0 ? 1 : 0));
-                Cost( plan.Cost, x + 45, top + 12 );
+                var cost = fleet.ConstructionCost( facility );
+                float costWidth = 37 * ((cost.Ore > 0 ? 1 : 0) + (cost.Energy > 0 ? 1 : 0) + (cost.Science > 0 ? 1 : 0));
+                Cost( cost, x + 45, top + 12 );
                 _canvas.FitText( block, x + 47 + costWidth, top + 13, width - 57 - costWidth, 1, SpaceDraw.Amber );
                 continue;
             } else if ( block is not null ) length = CopyStatus( block, text );
             else {
                 _canvas.Text( plan.Layer == SiteLayer.Surface ? "SURFACE" : "ORBIT", x + 45, top + 13, 1, Label );
-                Cost( plan.Cost, x + 102, top + 12 );
+                Cost( fleet.ConstructionCost( facility ), x + 102, top + 12 );
                 Icon( HudIcon.Build, x + width - 24, top + 7, 11, EnergyTint );
                 continue;
             }

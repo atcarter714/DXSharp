@@ -1,6 +1,6 @@
 namespace FleetBattler;
 
-internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking }
+internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking, Settling, OutOfRange }
 internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
 
 internal sealed partial class FleetSimulation {
@@ -34,10 +34,11 @@ internal sealed partial class FleetSimulation {
         var unit = new FleetSelection( SquadronOf( ship ), ship );
         var phase = RoutePhase( unit );
         int body = Plan( unit ).Body;
-        if ( phase == NavigationPhase.Parked ) return new( ArrivalStatus.Parked, body );
-        if ( phase == NavigationPhase.Stranded ) return new( ArrivalStatus.Stranded, body );
+        if ( phase == NavigationPhase.Parked ) return new( ArrivalStatus.Parked, TrueScale ? SolBody( ship ) : body );
+        if ( phase == NavigationPhase.Stranded ) return new( RouteExceedsRange( unit ) ? ArrivalStatus.OutOfRange : ArrivalStatus.Stranded, body );
         int scheduled = ScheduledArrivalTicks( unit );
         if ( scheduled > 0 ) return new( ArrivalStatus.Scheduled, body, scheduled );
+        if ( phase is NavigationPhase.Brake or NavigationPhase.Settling ) return new( ArrivalStatus.Settling, body );
         int forecast = RouteTicks( unit );
         return body >= 0 && forecast > 1 && phase is not (NavigationPhase.Brake or NavigationPhase.Settling)
             ? new( ArrivalStatus.Estimated, body, forecast ) : new( ArrivalStatus.Planning, body );
@@ -47,7 +48,7 @@ internal sealed partial class FleetSimulation {
         int body = -1, latest = 0;
         int? parkedAt = null;
         bool parksApart = false;
-        bool active = false, estimated = false, waiting = false, stranded = false;
+        bool active = false, estimated = false, waiting = false, stranded = false, settling = false, outOfRange = false;
         int limit = selected.IsEmpty ? Count : Math.Min( Count, selected.Length );
         for ( int ship = 0; ship < limit; ++ship ) {
             if ( !Alive( ship ) || !(selected.IsEmpty ? fleetId != 0 && FleetId( SquadronOf( ship ) ) == fleetId : selected[ship]) ) continue;
@@ -65,11 +66,15 @@ internal sealed partial class FleetSimulation {
             estimated |= arrival.Status == ArrivalStatus.Estimated;
             waiting |= arrival.Status == ArrivalStatus.Planning;
             stranded |= arrival.Status == ArrivalStatus.Stranded;
+            settling |= arrival.Status == ArrivalStatus.Settling;
+            outOfRange |= arrival.Status == ArrivalStatus.OutOfRange;
         }
-        if ( !active ) return default;
+        if ( !active ) return parksApart ? new( ArrivalStatus.Mixed ) : new( ArrivalStatus.Parked, parkedAt ?? -1 );
         if ( parksApart || parkedAt.HasValue && parkedAt.Value != body ) return new( ArrivalStatus.Mixed );
         if ( stranded ) return new( ArrivalStatus.Stranded, body );
+        if ( outOfRange ) return new( ArrivalStatus.OutOfRange, body );
         if ( waiting ) return new( ArrivalStatus.Planning, body );
+        if ( settling && latest == 0 ) return new( ArrivalStatus.Settling, body );
         return new( estimated ? ArrivalStatus.Estimated : ArrivalStatus.Scheduled, body, latest );
     }
 

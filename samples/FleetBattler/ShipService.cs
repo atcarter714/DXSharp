@@ -91,6 +91,20 @@ internal sealed partial class FleetSimulation {
         return true;
     }
 
+    // True when a selected ship still flies an older loadout than its class's saved blueprint, so a refit would
+    // bring it up to date. The fleet orders panel lights the FIT button then.
+    internal bool RefitWanted( ReadOnlySpan<bool> selection ) {
+        if ( !Frontier ) return false;
+        for ( int ship = 0; ship < Math.Min( selection.Length, Count ); ++ship ) {
+            if ( !selection[ship] || !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) continue;
+            var role = Role( SquadronOf( ship ) );
+            var blueprint = Blueprint( FindBlueprint( role ) );
+            var current = Loadout( ship );
+            if ( IsWarship( role ) ? blueprint.Valid && blueprint != current : blueprint.Fit != current.Fit ) return true;
+        }
+        return false;
+    }
+
     private void AdvanceShipService( ) {
         if ( !Frontier ) return;
         for ( int ship = 0; ship < Count; ++ship ) {
@@ -109,7 +123,7 @@ internal sealed partial class FleetSimulation {
                 Spend( cost );
                 ref var squad = ref _squads[SquadronOf( ship )];
                 bool warship = IsWarship( squad.Role );
-                if ( warship && design.Plating != squad.Design.Plating ) _ships.Armor[ship] = (byte)design.Armor;
+                if ( warship && design.Plates != squad.Design.Plates ) _ships.Armor[ship] = (byte)design.Armor;
                 bool refitted = design.Fit != squad.Design.Fit;
                 squad.Design = warship ? design : squad.Design with { Fit = design.Fit };
                 if ( warship ) _ships.Shield[ship] = (byte)Math.Min( _ships.Shield[ship], design.Shield );

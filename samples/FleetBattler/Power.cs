@@ -44,6 +44,15 @@ internal sealed partial class FleetSimulation {
 
     // An empty store and a weekly deficit: the grid browns out, the datacenters stop and research runs at half speed.
     internal bool PowerShortage => FrontierProgression && Energy == 0 && EnergyIncome < EnergyUpkeep;
+    internal decimal WeeklyPowerBalance => ProductionRate( EnergyIncome - EnergyUpkeep );
+
+    internal string? YardPauseReason( int body ) {
+        var orders = YardQueue( body );
+        if ( orders.IsEmpty ) return null;
+        if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) return "YARD DAMAGED";
+        if ( YardHungry( body ) ) return "CREW NEEDS FOOD";
+        return PowerShortage && IsWarship( Hull( orders[0].Hull ).Role ) ? "NAVAL BUILD / NO POWER" : null;
+    }
     private int Browned( int rate ) => PowerShortage ? Math.Max( 1, rate / 2 ) : rate;
 
     // Percent of Earth's sunlight that reaches a body's arrays in a true-scale system, up to economy.json's maxSunlight: the

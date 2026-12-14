@@ -81,6 +81,7 @@ internal static class FleetQualification {
         VerifySurveyFieldwork( );
         VerifyResearchGraph( );
         VerifyWeaponResearch( );
+        VerifyDesignTiers( );
         AtDayWarp( VerifyLongChase );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
@@ -953,6 +954,9 @@ internal static class FleetQualification {
         AdvanceUntil( fleet, () => fleet.CompletedServices == 2, "refit completes" );
         Require( fleet.Loadout( damaged ) == approved && fleet.Loadout( damaged ) != fleet.Design,
             "a refit retains the requested modules while the draft changes" );
+        var refitPick = new bool[fleet.Count];
+        refitPick[damaged] = true;
+        Require( fleet.RefitWanted( refitPick ), "the FIT button lights for a ship whose loadout is older than its blueprint" );
         Require( fleet.OrderService( damaged, ServiceOrder.Retreat ) &&
             fleet.SelectionStance( chosen.Ships ) == FleetStance.Passive, "retreat switches the selected combat ship to passive" );
         fleet.CycleModule( ModuleSlot.Drive );
@@ -1838,12 +1842,14 @@ internal static class FleetQualification {
         int mars = SolarCatalog.Find( "mars" ), europa = SolarCatalog.Find( "europa" );
         var grid = new FleetSimulation( 3, 37, frontier: true );
         grid.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
-            new( mars, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+            new( mars, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter, PlanetFacility.Bioreactor] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
         int stacked = grid.ManufacturingPercent;
         Require( grid.DatacentersOnline == 2 && stacked == Math.Min( table.ManufacturingMax, 2 * table.ManufacturingPercent ) &&
             grid.EnergyUpkeep > grid.EnergyIncome, $"two datacenters stack their build cut and outdraw the grid ({grid.EnergyIncome} in, {grid.EnergyUpkeep} out)" );
         int powered = grid.ConstructionDuration( PlanetFacility.Mine ), research = grid.ResearchRate;
+        int farm = grid.FoodProduction( mars );
         grid.PlayerFaction.Energy = 0;
+        Require( farm > 0 && grid.FoodProduction( mars ) == farm / 2, "a brownout halves a powered farm's food output" );
         Require( grid.PowerShortage && grid.ComputeOutput == 0 && grid.ManufacturingPercent == 0 &&
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
         Require( research > 1 && grid.ResearchRate <= Math.Max( 1, research / 2 ),
@@ -4532,6 +4538,73 @@ internal static class FleetQualification {
             Require( weapons.ShotsFired >= 1 && ships.Shield[1] == shield && ships.Armor[1] == armor && ships.Hull[1] == 100,
                 $"{family} damage lands on shield and armor as its family says ({ships.Shield[1]}/{ships.Armor[1]}/{ships.Hull[1]})" );
         }
+    }
+
+    // Armor, shields, reactors, fire control and drives each grow tier by tier with research across the eras, so a
+    // design keeps improving through the campaign and the fleet is told when a refit would bring a ship up to date.
+    private static void VerifyDesignTiers( ) {
+        var catalog = ResearchCatalog.Current;
+        var tiers = new (ModuleSlot Slot, int Id, ResearchEra Era)[] {
+            (ModuleSlot.Armor, (int)ArmorModule.Composite, ResearchEra.Cislunar), (ModuleSlot.Armor, (int)ArmorModule.SlagCast, ResearchEra.Belt),
+            (ModuleSlot.Armor, (int)ArmorModule.Whipple, ResearchEra.Jovian), (ModuleSlot.Armor, (int)ArmorModule.Nanolattice, ResearchEra.Interstellar),
+            (ModuleSlot.Shield, (int)ShieldModule.Capacitor, ResearchEra.Belt), (ModuleSlot.Shield, (int)ShieldModule.Magnetic, ResearchEra.Interstellar),
+            (ModuleSlot.Computer, (int)ComputerModule.Autonomous, ResearchEra.Belt), (ModuleSlot.Computer, (int)ComputerModule.Neuromorphic, ResearchEra.Jovian),
+            (ModuleSlot.Computer, (int)ComputerModule.ShipMind, ResearchEra.Interstellar),
+            (ModuleSlot.Power, (int)ReactorModule.NuclearElectric, ResearchEra.Belt), (ModuleSlot.Power, (int)ReactorModule.Helium3, ResearchEra.Jovian),
+            (ModuleSlot.Power, (int)ReactorModule.Torch, ResearchEra.Outer),
+            (ModuleSlot.Drive, (int)DriveModule.Magnetoplasma, ResearchEra.Jovian), (ModuleSlot.Drive, (int)DriveModule.FusionTorch, ResearchEra.Outer)
+        };
+        bool gated = true;
+        foreach ( var (slot, id, era) in tiers ) {
+            var module = GameCatalog.Module( slot, id );
+            gated &= module.Requirement is { } topic && catalog[topic].Era == era &&
+                ResearchUnlocks.Of( topic ).Contains( module.Name.ToUpperInvariant( ) );
+        }
+        Require( gated && GameCatalog.Options( ModuleSlot.Armor ).Length == 6 && GameCatalog.Options( ModuleSlot.Shield ).Length == 5 &&
+            GameCatalog.Options( ModuleSlot.Computer ).Length == 7 && GameCatalog.Options( ModuleSlot.Power ).Length == 7 &&
+            GameCatalog.Options( ModuleSlot.Drive ).Length == 7, "each slot gains tiers that open era by era, each behind its own research" );
+
+        int Stat( ModuleSlot slot, int id ) => slot switch {
+            ModuleSlot.Shield => GameCatalog.Module( slot, id ).Health, ModuleSlot.Power => GameCatalog.Module( slot, id ).Supply,
+            ModuleSlot.Computer => GameCatalog.Module( slot, id ).Range - GameCatalog.Module( slot, id ).Reload,
+            _ => (int)(GameCatalog.Module( slot, id ).Reach * 100) };
+        bool climbs = true;
+        foreach ( var ladder in new[] {
+            (ModuleSlot.Shield, new[] { 0, (int)ShieldModule.Reinforced, (int)ShieldModule.Capacitor, (int)ShieldModule.Magnetic }),
+            (ModuleSlot.Power, new[] { (int)ReactorModule.SwarmReceiver, (int)ReactorModule.NuclearElectric, (int)ReactorModule.Helium3, (int)ReactorModule.Torch }),
+            (ModuleSlot.Computer, new[] { (int)ComputerModule.Autonomous, (int)ComputerModule.Neuromorphic, (int)ComputerModule.ShipMind }),
+            (ModuleSlot.Drive, new[] { (int)DriveModule.RadiatorTug, (int)DriveModule.Magnetoplasma, (int)DriveModule.FusionTorch }) } )
+            for ( int i = 1; i < ladder.Item2.Length; ++i ) climbs &= Stat( ladder.Item1, ladder.Item2[i] ) > Stat( ladder.Item1, ladder.Item2[i - 1] );
+        int strongest = GameCatalog.Options( ModuleSlot.Armor ).ToArray( ).Max( module => module.Health );
+        Require( climbs && GameCatalog.Module( ModuleSlot.Armor, (int)ArmorModule.Nanolattice ).Health == strongest,
+            "every later tier beats the one before it" );
+
+        var basic = new ShipDesign( WeaponKind.Pulse, false );
+        bool roundTrip = true;
+        for ( var slot = (ModuleSlot)0; slot < ModuleSlot.Count; ++slot )
+            for ( int id = 0; id < GameCatalog.Options( slot ).Length; ++id ) roundTrip &= basic.Install( slot, id ).Variant( slot ) == id;
+        var nano = basic with { Plates = ArmorModule.Nanolattice };
+        Require( roundTrip && new ShipDesign( WeaponKind.Pulse, true ).Plates == ArmorModule.Heavy &&
+            (basic with { Plating = true }).Plates == ArmorModule.Heavy && (nano with { Plating = true }).Plates == ArmorModule.Nanolattice &&
+            (nano with { Plating = false }).Plates == ArmorModule.Standard && nano.Armor == strongest,
+            "every module installs and reads back, and the old plating switch still means heavy plating" );
+
+        var late = basic with { Weapon = WeaponKind.Lance, Plates = ArmorModule.Nanolattice, Shielding = ShieldModule.Magnetic,
+            Computer = ComputerModule.ShipMind, Drive = DriveModule.FusionTorch };
+        Require( !(late with { Reactor = ReactorModule.Helium3 }).Valid && (late with { Reactor = ReactorModule.Torch }).Valid,
+            "a fully upgraded late warship needs the torch reactor" );
+
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var composite = fleet.Design with { Plates = ArmorModule.Composite };
+        string? blocked = fleet.DesignBlock( HullBlueprint.Corvette, composite );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "HeavyIndustry" ) );
+        Require( blocked == "A FITTED MODULE REQUIRES RESEARCH" && fleet.SaveDesign( HullBlueprint.Corvette, composite ) &&
+            fleet.Blueprint( HullBlueprint.Corvette ).Plates == ArmorModule.Composite,
+            "Heavy Industry lets the corvette design carry composite plating" );
+        Require( ResearchUnlocks.Modules( catalog.Resolve( "deep.fusion-torch" ) ) == "TORCH REACTOR, FUSION TORCH DRIVE" &&
+            ResearchUnlocks.Modules( catalog.Resolve( "HeavyIndustry" ) ) == "COMPOSITE PLATING",
+            "completed research names the ship modules it opens" );
     }
 
     private sealed class ProfileCombatRules( WeaponProfile profile ) : ICombatRules {

@@ -150,6 +150,9 @@ internal sealed class PlayerState {
                         Panels.CommandTab = CommandTab.Research;
                     }, null) );
                     _cues.Cue( SoundCue.Launch );
+                    // A module unlock is only useful once a blueprint uses it and the fleet refits, so say so.
+                    if ( ResearchUnlocks.Modules( entry.Technology ) is { } modules )
+                        Notify( $"UNLOCKED {modules} / SAVE A FIT, THEN REFIT" );
                     break;
                 case CampaignEventKind.EconomicCharter:
                     Briefings.Enqueue( (new( "THE FRONTIER CHARTER", $"{system.PlayerFaction.Name} / FIRST SURVEY",
@@ -434,6 +437,15 @@ internal sealed class PlayerState {
 
     internal void OrganizeFleets( bool split ) {
         bool changed = split ? Fleet.SplitFleets( Selection.Ships ) : Fleet.MergeFleets( Selection.Ships );
+        if ( changed && !split ) {
+            for ( int squad = 0; squad < Fleet.SquadCount; ++squad ) {
+                if ( !Fleet.IsPlayerSquad( squad ) || Fleet.FleetStrength( squad ) <= 1 ||
+                     !Fleet.AnySelectedInSquad( squad, Selection.Ships ) ) continue;
+                Panels.OutlinerCollapsed = false;
+                if ( Panels.OutlinerFilter == FleetFilter.Civilian ) Panels.OutlinerFilter = FleetFilter.All;
+                Panels.ExpandedFleets.Add( Fleet.FleetId( squad ) );
+            }
+        }
         Notify( split ? changed ? "FLEET SPLIT INTO INDEPENDENT UNITS" : "SELECT SHIPS IN A MERGED FLEET"
             : changed ? "COMBAT GROUPS MERGED" : "SELECT TWO OR MORE COMBAT GROUPS" );
         if ( changed ) _cues.Cue( SoundCue.Order );

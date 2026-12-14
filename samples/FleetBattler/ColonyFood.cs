@@ -59,9 +59,12 @@ internal sealed partial class FleetSimulation {
         return au * au <= luminosity ? 100 : (int)MathF.Round( 100 * luminosity / (au * au) );
     }
 
-    // A farm's weekly food: greenhouses grow in proportion to their sunlight; grow lights and bioreactors do not care.
-    internal int FarmOutput( int body, PlanetFacility facility ) =>
-        facility == PlanetFacility.Greenhouse ? SiteOutput( body, facility ) * Sunlight( body ) / 100 : SiteOutput( body, facility );
+    // Greenhouses use sunlight. Powered farms run on reduced output during a brownout.
+    internal int FarmOutput( int body, PlanetFacility facility ) {
+        int output = SiteOutput( body, facility );
+        if ( facility == PlanetFacility.Greenhouse ) return output * Sunlight( body ) / 100;
+        return PowerShortage && Food.Energy[(int)facility] > 0 ? output / 2 : output;
+    }
 
     // Weekly energy the online farms draw.
     private int FarmEnergy( ) {

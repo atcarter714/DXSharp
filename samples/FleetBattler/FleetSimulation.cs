@@ -641,6 +641,9 @@ internal sealed partial class FleetSimulation {
                     var site = Construction( body, facility );
                     Append( (uint)(site.Worker?.Squad ?? -1) ); Append( (uint)(site.Worker?.Ship ?? -1) );
                     AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u );
+                    if ( SiteRemaining( body, facility ) > 0 && site.Paid is { } cost ) {
+                        Append( (uint)cost.Ore ); Append( (uint)cost.Energy ); Append( (uint)cost.Science );
+                    }
                 }
             }
         }
@@ -678,7 +681,7 @@ internal sealed partial class FleetSimulation {
         return hash;
 
         void AppendDesign( ShipDesign design ) {
-            Append( (uint)design.Weapon ); Append( design.Plating ? 1u : 0u ); Append( (uint)design.Shielding );
+            Append( (uint)design.Weapon ); Append( (uint)design.Plates ); Append( (uint)design.Shielding );
             Append( (uint)design.Computer ); Append( (uint)design.Reactor ); Append( (uint)design.Drive );
             // Fittings only join the hash once a design carries any, so older runs keep their hashes.
             var fit = design.Fit;
