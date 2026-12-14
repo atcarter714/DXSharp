@@ -1715,6 +1715,17 @@ internal static class FleetQualification {
             ++row;
         }
         Require( strip >= 1, "the picked fleet's quick orders sit under its row" );
+        // Every quick-order word, and the longest panel button words, show whole from a laptop to a 4K screen.
+        foreach ( var (w, h) in new[] { (1280, 800), (1920, 1080), (2560, 1440), (3840, 2160) } ) {
+            float at = HudCanvas.ScaleFor( w, h );
+            foreach ( string word in new[] { "HOME", "FUEL", "FIX", "AUTO", "AGGR", "PASV", "NORM" } )
+                Require( HudCanvas.Fits( word.Length, FleetHud.StripWidth - 4, .8f, at ), $"the quick order {word} shows whole at {w}x{h}" );
+            Require( HudCanvas.Fits( "MORE FITTINGS".Length, 112 - 12, 1.04f, at ), $"the designer's MORE FITTINGS button shows whole at {w}x{h}" );
+            float detail = Math.Clamp( w / at * .27f, 170, 250 ) - 12;
+            string reason = HudCanvas.ShortReason( "OPENS WITH 2 MORE CISLUNAR PROJECTS, 1 MORE SURVEY", detail, 1.04f, at );
+            Require( HudCanvas.Fits( reason.Length, detail, 1.04f, at ) && reason.Contains( "2 CISLUNAR" ) && reason.Contains( "1 SURV" ),
+                $"a long research block reason is worded shorter to fit the detail button at {w}x{h} ({reason})" );
+        }
         float y = 106 + strip * 24 + 10;
         var home = FleetHud.Hit( new Vector2( 40, y ) * scale, width, height, fleet, -1, panels );
         var duty = FleetHud.Hit( new Vector2( 140, y ) * scale, width, height, fleet, -1, panels );

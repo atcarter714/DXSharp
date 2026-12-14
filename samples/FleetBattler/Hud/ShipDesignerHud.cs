@@ -382,8 +382,8 @@ internal sealed partial class FleetHud {
             _canvas.FitText( performance, left + 4, a.ModuleY + 19, cardWidth - 8, 0.9f, ScienceTint );
             _canvas.FitText( $"{module.Draw} POWER DRAW", left + 4, a.ModuleY + 31, cardWidth - 8, 0.9f, EnergyTint );
         }
-        if ( total > ShipDesigner.PageSize ) Button( x + a.Width - 99, a.ModuleY + 48, 86, fitting ? "MORE FITTINGS" : "MORE MODULES", true );
-        _canvas.FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 116, 1,
+        if ( total > ShipDesigner.PageSize ) Button( x + a.Width - 125, a.ModuleY + 48, 112, fitting ? "MORE FITTINGS" : "MORE MODULES", true );
+        _canvas.FitText( designer.Message, x + 12, a.ModuleY + 56, a.Width - 142, 1,
             !military || FleetSimulation.PowerFits( designer.Hull, draft ) ? Label : SpaceDraw.Amber );
         if ( designer.Dragging && designer.Option >= 0 && pointer is { } pixel ) {
             var point = Vector2.Clamp( pixel / _canvas.Scale + new Vector2( 12, -14 ), new( 4, 54 ), new( layout.Width - 151, layout.Height - 28 ) );
@@ -417,7 +417,7 @@ internal sealed partial class FleetHud {
         }
         Span<int> ids = stackalloc int[64];
         int total = ShipDesigner.Choices( designer.Role, designer.Slot, ids );
-        if ( total > ShipDesigner.PageSize && Contains( p, a.X + a.Width - 99, a.ModuleY + 48, 86, 21 ) ) return new( DesignerControl.NextPage );
+        if ( total > ShipDesigner.PageSize && Contains( p, a.X + a.Width - 125, a.ModuleY + 48, 112, 21 ) ) return new( DesignerControl.NextPage );
         int offset = designer.Page * ShipDesigner.PageSize;
         int count = Math.Clamp( total - offset, 0, ShipDesigner.PageSize );
         float cardWidth = a.OptionWidth( Math.Max( 1, count ) );
