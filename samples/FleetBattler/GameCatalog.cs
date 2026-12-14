@@ -53,7 +53,8 @@ internal static class CatalogJson {
 }
 
 internal sealed record HullDefinition( string Name, ResourceCost Cost, int Ticks, int Naval, int HitPoints,
-    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks, Hardpoint[] Hardpoints, int Power );
+    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks, Hardpoint[] Hardpoints, int Power,
+    string Purpose );
 
 // A warship's extra mount beyond its core weapon, armor and shield: a weapon hardpoint or a defense slot, open from the
 // start or once a project is researched (hulls.json "hardpoints").
@@ -103,7 +104,7 @@ internal static class GameCatalog {
                     CatalogJson.Number( row, "turn", 0.2f, 2, 1 ), 1 ),
                 CatalogJson.Number( row, "scale", 0.45f, 5, 1 ), CatalogJson.Requirement( row ),
                 CatalogJson.Int( row, "improvedOre", 0, 100, 0 ), CatalogJson.Int( row, "improvedTicks", 0, 300, 0 ),
-                ReadHardpoints( row ), CatalogJson.Int( row, "power", 0, 100, 0 ) );
+                ReadHardpoints( row ), CatalogJson.Int( row, "power", 0, 100, 0 ), CatalogJson.Text( row, "purpose", 40 ) );
         }
         if ( table.Any( entry => entry is null ) ) throw new InvalidDataException( "Every hull role requires an entry." );
         return table;

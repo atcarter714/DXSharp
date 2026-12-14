@@ -33,14 +33,19 @@ internal sealed partial class FleetHud {
         Art( HullArt( role ), x + 9, y + 9, 56, 39 );
         Span<char> line = stackalloc char[66];
         string heading = single ? fleet.ShipName( unit.Ship ) ?? FleetSimulation.RoleName( role ) : "FLEET READINESS";
-        _canvas.FitText( heading, x + 74, y + 10, 210, 1.4f, White );
+        _canvas.FitText( heading, x + 74, y + 8, 210, 1.4f, White );
         var (count, hull, maximum) = MeasureSelection( fleet, selected );
         var navigation = single ? fleet.RoutePhase( unit ) : NavigationPhase.Parked;
         if ( single ) {
+            // The ship's class and what it is for, under its name, so a named hull never reads as a mystery.
+            var definition = GameCatalog.Hull( role );
+            _canvas.FitText( $"{definition.Name} CLASS / {(FleetSimulation.IsWarship( role ) ? "WARSHIP" : "CIVILIAN")}", x + 74, y + 22, 212, .95f,
+                FleetSimulation.IsWarship( role ) ? EnergyTint : ScienceTint );
+            _canvas.FitText( definition.Purpose, x + 74, y + 32, 212, .8f, Label );
             var order = fleet.Plan( unit );
             var phase = PhaseName( navigation );
             string position = order.Body >= 0 ? fleet.BodyName( order.Body ) : order.Target >= 0 ? "HOSTILE CONTACT" : "OPEN SPACE";
-            _canvas.FitText( $"{position} / {phase}", x + 74, y + 31, 212, 1, SpaceDraw.Cyan );
+            _canvas.FitText( $"{position} / {phase}", x + 74, y + 43, 212, 1, SpaceDraw.Cyan );
         } else {
             line.TryWrite( $"{count} HULLS / {fleet.SelectionStance( selected )}", out int n );
             _canvas.FitText( line[..n], x + 74, y + 32, 212, 1, SpaceDraw.Cyan );

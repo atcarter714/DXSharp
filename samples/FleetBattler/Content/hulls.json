@@ -3,6 +3,7 @@
   "hulls": [
     {
       "id": "Corvette",
+      "purpose": "Light escort and picket",
       "name": "Corvette",
       "ore": 20,
       "energy": 8,
@@ -28,6 +29,7 @@
     },
     {
       "id": "Scout",
+      "purpose": "Surveys bodies and scouts ahead",
       "name": "Survey scout",
       "ore": 24,
       "energy": 6,
@@ -45,6 +47,7 @@
     },
     {
       "id": "Miner",
+      "purpose": "Builds stations, sites and yards",
       "name": "Constructor",
       "ore": 20,
       "energy": 5,
@@ -62,6 +65,7 @@
     },
     {
       "id": "Freighter",
+      "purpose": "Hauls ore and food between colonies",
       "name": "Freighter",
       "ore": 42,
       "energy": 10,
@@ -79,6 +83,7 @@
     },
     {
       "id": "Colony",
+      "purpose": "Carries settlers to found a colony",
       "name": "Colony ship",
       "ore": 96,
       "energy": 35,
@@ -96,6 +101,7 @@
     },
     {
       "id": "Frigate",
+      "purpose": "Escorts convoys and holds lanes",
       "name": "Escort frigate",
       "ore": 48,
       "energy": 17,
@@ -125,6 +131,7 @@
     },
     {
       "id": "Prospector",
+      "purpose": "Mines asteroids for ore",
       "name": "Belt miner",
       "ore": 33,
       "energy": 8,
@@ -142,6 +149,7 @@
     },
     {
       "id": "Destroyer",
+      "purpose": "Fast strike warship",
       "name": "Destroyer",
       "ore": 78,
       "energy": 24,
@@ -177,6 +185,7 @@
     },
     {
       "id": "Cruiser",
+      "purpose": "Line warship with long-range guns",
       "name": "Cruiser",
       "ore": 132,
       "energy": 38,
@@ -215,6 +224,7 @@
     },
     {
       "id": "Battleship",
+      "purpose": "Heavy line warship",
       "name": "Battleship",
       "ore": 205,
       "energy": 62,
@@ -259,6 +269,7 @@
     },
     {
       "id": "Carrier",
+      "purpose": "Launches strike craft",
       "name": "Carrier",
       "ore": 235,
       "energy": 71,
@@ -300,6 +311,7 @@
     },
     {
       "id": "Titan",
+      "purpose": "Fleet flagship",
       "name": "Titan",
       "ore": 320,
       "energy": 98,
@@ -349,6 +361,7 @@
     },
     {
       "id": "Tanker",
+      "purpose": "Carries propellant to refuel ships",
       "name": "Propellant tanker",
       "ore": 58,
       "energy": 18,
