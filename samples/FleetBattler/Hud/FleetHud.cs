@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -115,6 +115,10 @@ internal sealed partial class FleetHud {
             if ( skip-- > 0 ) continue;
             if ( row >= layout.MaxRows( fleet ) ) break;
             int squad = entry.Squad;
+            if ( entry.Ship == -2 ) {
+                QuickOrderStrip( fleet, squad, 106 + row++ * 24 );
+                continue;
+            }
             if ( entry.Ship >= 0 ) {
                 int ship = entry.Ship;
                 float childTop = 106 + row++ * 24;
@@ -122,9 +126,9 @@ internal sealed partial class FleetHud {
                 _canvas.Rect( 32, childTop, 123, 21, chosen ? Active : Well );
                 if ( chosen ) _canvas.Rect( 32, childTop, 2, 21, SpaceDraw.Cyan );
                 Art( HullArt( fleet.Role( squad ) ), 36, childTop, 24, 21 );
-                _canvas.FitText( fleet.ShipName( ship ) ?? FleetSimulation.RoleName( fleet.Role( squad ) ), 64, childTop + 3, 88, .95f, chosen ? White : Label );
-                OutlinerStatus( fleet.ArrivalForShip( ship ), fleet, frame.Speed, 64, childTop + 13, 88,
-                    FleetSimulation.RoleName( fleet.Role( squad ) ) );
+                _canvas.FitText( fleet.ShipName( ship ) ?? FleetSimulation.RoleName( fleet.Role( squad ) ), 64, childTop + 3, 78, .95f, chosen ? White : Label );
+                DutyLine( fleet, new( squad, ship ), fleet.ArrivalForShip( ship ), frame.Speed, 64, childTop + 13, 78 );
+                ReadinessGauges( fleet.Readiness( squad, ship ), 145, childTop + 2 );
                 continue;
             }
             int alive = fleet.Frontier ? fleet.FleetStrength( squad ) : fleet.ShipCount( squad );
@@ -146,9 +150,9 @@ internal sealed partial class FleetHud {
                 _canvas.Rect( 23, rowTop, 132, 21, active ? Active : Well );
                 Art( HullArt( fleet.Role( squad ) ), 23, rowTop, 30, 21 );
                 if ( active ) _canvas.Rect( 23, rowTop, 2, 21, SpaceDraw.Cyan );
-                _canvas.FitText( text[..length], 58, rowTop + 3, 77, .95f, active ? White : Label );
-                OutlinerStatus( fleet.ArrivalForFleet( squad ), fleet, frame.Speed, 58, rowTop + 13, 77,
-                    alive == 1 ? "1 HULL" : $"{alive} HULLS" );
+                _canvas.FitText( text[..length], 58, rowTop + 3, 66, .95f, active ? White : Label );
+                DutyLine( fleet, new( squad ), fleet.ArrivalForFleet( squad ), frame.Speed, 58, rowTop + 13, 66 );
+                ReadinessGauges( fleet.Readiness( squad ), 127, rowTop + 2 );
                 if ( alive > 1 ) Button( 137, rowTop, 18, panels.ExpandedFleets.Contains( fleet.FleetId( squad ) ) ? "-" : "+", true );
             } else Button( 23, rowTop, 139, text[..length], alive != 0, active );
         }
@@ -634,6 +638,8 @@ internal sealed partial class FleetHud {
                 wanted += Math.Clamp( panels.FleetScroll, 0, limit );
                 foreach ( var entry in OutlinerRows( fleet, panels ) ) {
                     if ( wanted-- != 0 ) continue;
+                    if ( entry.Ship == -2 ) return p.X < 32 ? new( HudAction.Panel )
+                        : new( HudAction.QuickOrder, entry.Squad * (int)QuickOrder.Count + (int)QuickOrderAt( p.X ) );
                     if ( entry.Ship >= 0 ) return new( HudAction.SelectShip, entry.Ship );
                     if ( fleet.Frontier && p.X >= 137 && fleet.FleetStrength( entry.Squad ) > 1 ) return new( HudAction.ExpandFleet, entry.Squad );
                     return new( HudAction.Squad, entry.Squad );
@@ -717,6 +723,8 @@ internal sealed partial class FleetHud {
             if ( fleet.Frontier && (panels?.OutlinerFilter == FleetFilter.Civilian && naval ||
                                     panels?.OutlinerFilter == FleetFilter.Naval && !naval) ) continue;
             yield return (squad, -1);
+            // The quick-order strip sits under the fleet last picked in the outliner.
+            if ( fleet.Frontier && panels is not null && panels.OrderFleet == fleet.FleetId( squad ) ) yield return (squad, -2);
             if ( !fleet.Frontier || fleet.FleetStrength( squad ) <= 1 || panels is null ||
                  !panels.ExpandedFleets.Contains( fleet.FleetId( squad ) ) ) continue;
             int id = fleet.FleetId( squad );

@@ -68,6 +68,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyPiracy );
         AtDayWarp( VerifyFoodLoop );
         VerifyCrews( );
+        VerifyOutlinerOrders( );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
@@ -1645,6 +1646,50 @@ internal static class FleetQualification {
         var skirmish = new FleetSimulation( 3, 37, frontier: true );
         Require( !skirmish.CrewsActive && skirmish.Crewed( FleetSimulation.Homeworld, PlanetFacility.Solar ) && skirmish.CrewAvailable == 0,
             "a game without the campaign calendar keeps every structure crewed" );
+    }
+
+    // The outliner reads each fleet's order and readiness: hull share, and the propellant of the ship that limits its
+    // range. Picking a fleet opens a quick-order strip under its row whose buttons hit as that fleet's orders.
+    private static void VerifyOutlinerOrders( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        int squad = fleet.FirstPlayerSquad( );
+        Require( squad >= 0, "the scenario starts with a player fleet" );
+        var readiness = fleet.Readiness( squad );
+        Require( readiness.Hull > 0 && readiness.Hull <= 1 && (!fleet.TrueScale || readiness.Fuelled && fleet.Alive( readiness.LimitingShip )),
+            $"a fleet reports its hull ({readiness.Hull:P0}) and its limiting ship's propellant ({readiness.Propellant:P0})" );
+        float lowest = 1;
+        for ( int ship = 0; ship < fleet.Count; ++ship ) {
+            if ( !fleet.Alive( ship ) || fleet.FleetId( fleet.SquadronOf( ship ) ) != fleet.FleetId( squad ) ) continue;
+            var single = fleet.Readiness( squad, ship );
+            if ( single.Fuelled ) lowest = MathF.Min( lowest, single.Propellant );
+        }
+        Require( !readiness.Fuelled || readiness.Propellant == lowest, "the fleet's propellant gauge is its emptiest ship's" );
+        var before = fleet.Duty( new( squad ) );
+        Require( before is FleetDuty.Orbiting or FleetDuty.Holding or FleetDuty.Auto, $"a fleet at rest reads as parked ({before})" );
+        int mars = SolarCatalog.Find( "mars" ), moon = SolarCatalog.Find( "moon" );
+        int body = fleet.Orbit( new( squad ), mars ) ? mars : fleet.Orbit( new( squad ), moon ) ? moon : -1;
+        Require( body >= 0 && fleet.Duty( new( squad ) ) == FleetDuty.Transfer && fleet.Plan( new( squad ) ).Body == body,
+            "an orbit order elsewhere reads as a transfer to that body" );
+
+        var panels = new HudPanels { OrderFleet = fleet.FleetId( squad ) };
+        const int width = 1600, height = 900;
+        float scale = HudCanvas.ScaleFor( width, height );
+        int row = 0, strip = -1;
+        foreach ( var entry in FleetHud.OutlinerRowsForTest( fleet, panels ) ) {
+            if ( entry.Squad == squad && entry.Ship == -2 ) { strip = row; break; }
+            ++row;
+        }
+        Require( strip >= 1, "the picked fleet's quick orders sit under its row" );
+        float y = 106 + strip * 24 + 10;
+        var home = FleetHud.Hit( new Vector2( 40, y ) * scale, width, height, fleet, -1, panels );
+        var duty = FleetHud.Hit( new Vector2( 140, y ) * scale, width, height, fleet, -1, panels );
+        Require( home == new HudHit( HudAction.QuickOrder, squad * (int)QuickOrder.Count + (int)QuickOrder.Home ) &&
+            duty == new HudHit( HudAction.QuickOrder, squad * (int)QuickOrder.Count + (int)QuickOrder.Duty ),
+            $"the strip's buttons send that fleet's orders ({home}, {duty})" );
+        Require( FleetHud.OutlinerRowsForTest( fleet, new HudPanels( ) ).All( entry => entry.Ship != -2 ),
+            "no strip shows before a fleet is picked" );
     }
 
     // The Sol food loop on the Lunar Larder playtest: Luna's settlers eat down their stores, go short, lose a settler

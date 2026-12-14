@@ -345,8 +345,12 @@ internal sealed class InputRouter {
                         _player.Planet = _player.Panels.YardInspector = -1;
                         if ( e.Clicks >= 2 ) _camera.TrackUnit( _player.Fleet, new( _player.Fleet.SquadronOf( hit.Index ), hit.Index ), _view.Interpolation );
                         break;
+                    case HudAction.QuickOrder:
+                        _player.IssueQuickOrder( hit.Index / (int)QuickOrder.Count, (QuickOrder)(hit.Index % (int)QuickOrder.Count) );
+                        break;
                     case HudAction.Squad when _player.Fleet.ShipCount( hit.Index ) > 0:
                         _player.Selection.Squadron( _player.Fleet, hit.Index, ModifierSelection( ) );
+                        if ( _player.Fleet.Frontier ) _player.Panels.OrderFleet = _player.Fleet.FleetId( hit.Index );
                         _player.Planet = _player.Panels.YardInspector = -1;
                         if ( e.Clicks >= 2 ) _camera.TrackUnit( _player.Fleet, new( hit.Index ), _view.Interpolation );
                         break;
