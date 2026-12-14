@@ -52,7 +52,8 @@ internal sealed partial class FleetSimulation {
         if ( SolSystem.Count != _bodyStore.Count )
             throw new InvalidDataException( $"{Physical.File}.json and the ephemeris disagree on how many bodies the system has." );
         _flight = new FlightStore( capacity );
-        _pilots = new PilotStore( capacity );
+        // The board turns a hull OrbitalTurnStep radians a tick, so a half turn takes pi / OrbitalTurnStep ticks.
+        _pilots = new PilotStore( capacity ) { TurnSeconds = Math.PI / OrbitalTurnStep * 60 * Pacing.CalendarMinutesPerTick };
         _assigned = new PilotGoal[capacity];
     }
 

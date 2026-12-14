@@ -52,6 +52,10 @@ internal sealed class PilotStore {
     internal readonly double[] Foreseen;
     internal int InterceptSearches { get; set; }
     internal int SearchCursor { get; set; }
+    // How many seconds of flight a hull needs to swing its nose right round. A course correction is planned at least
+    // this far ahead, so the ship has turned to face the burn before it lights instead of firing with its nose the other
+    // way. Zero leaves the default lead.
+    internal double TurnSeconds { get; set; }
 
     internal PilotStore( int capacity ) {
         Goal = new PilotGoal[capacity];
@@ -615,7 +619,7 @@ internal static class Pilot {
         double at = leg.Departure + (leg.Arrival - leg.Departure) * Fractions[leg.Corrections];
         if ( c.Now < at ) return;
         c.Leg = leg with { Corrections = leg.Corrections + 1 };
-        double mu = c.Mu, node = c.Now + 600;
+        double mu = c.Mu, node = c.Now + Math.Max( 600, c.Pilots.TurnSeconds );
         if ( leg.Arrival - node < 3600 ) return;
         for ( int pass = 0; pass < 2; ++pass ) {
             var (r, v) = Kepler.Propagate( c.Position, c.Velocity, mu, node - c.Now );

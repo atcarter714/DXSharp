@@ -49,6 +49,7 @@ internal static class FleetQualification {
         VerifyClock( );
         VerifyMarsConstruction( );
         VerifyScoutToMars( );
+        VerifyBurnsFaceThrust( );
         VerifyLunarRoute( );
         VerifySmallBodyArrivals( );
         OrbitQualification.Run( );
@@ -643,6 +644,37 @@ internal static class FleetQualification {
             "a constructor can assemble the site from its parking orbit without spending propellant" );
         Require( fleet.HasFieldwork( ResearchFieldwork.OffworldExtraction ), "an operating Mars rig qualifies industrial fieldwork" );
         Console.WriteLine( "PASS: parked Mars constructor commissions orbital extraction." );
+    }
+
+    // A ship turns to face a burn before it lights it. Departure and capture burns were already planned well ahead; the
+    // mid-course corrections were planned ten minutes out, so a scout fired them with its nose pointing the other way.
+    // Every burn of a Mars transfer now lights with the hull lined up on it.
+    private static void VerifyBurnsFaceThrust( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        FleetSelection scout = new( 0 );
+        int mars = SolarCatalog.Find( "mars" );
+        Require( fleet.BeginSurvey( scout, mars ), "the scout takes the Mars survey" );
+        var flight = fleet.SolFlight!;
+        int burns = 0, cruising = 0, misaligned = 0, limit = fleet.Tick + Pacing.Ticks( 900 );
+        float worst = 1;
+        while ( fleet.Tick < limit && !fleet.Planet( mars ).Surveyed && fleet.RoutePhase( scout ) != NavigationPhase.Stranded ) {
+            fleet.Step( );
+            if ( flight.Mode[0] != FleetBattler.Orbits.FlightMode.Burn ) continue;
+            var velocity = flight.Velocity[0];
+            var aim = flight.BurnSteer[0] switch {
+                FleetBattler.Orbits.Steering.Prograde => velocity, FleetBattler.Orbits.Steering.Retrograde => -velocity, _ => flight.BurnAxis[0] };
+            var flat = new Vector2( (float)aim.X, (float)aim.Y );
+            if ( flat.LengthSquared( ) < 1e-12f ) continue;
+            float facing = Vector2.Dot( Vector2.Normalize( fleet.SimulatedHeadingForTest( 0 ) ), Vector2.Normalize( flat ) );
+            ++burns;
+            if ( fleet.SolPhase( 0 ) == PilotPhase.Cruising ) ++cruising;
+            if ( facing < .9f ) ++misaligned;
+            worst = MathF.Min( worst, facing );
+        }
+        Require( fleet.Planet( mars ).Surveyed && cruising > 0 && misaligned == 0,
+            $"every burn of the Mars transfer, corrections included, lights with the hull facing it ({misaligned} of {burns} off line, worst cosine {worst:F2})" );
+        Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2})." );
     }
 
     private static void VerifyScoutToMars( ) {
