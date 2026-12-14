@@ -20,6 +20,26 @@ internal sealed partial class FleetSimulation {
         return draw;
     }
 
+    // Weekly ore the campaign consumes in spare parts: economy.json's share per point of naval weight in service and per
+    // finished structure away from the homeworld, which Earth's own industry keeps up.
+    internal int OreUpkeep {
+        get {
+            if ( !FrontierProgression ) return 0;
+            var table = Economy;
+            int draw = NavalUsed * table.OreFleetUpkeep;
+            if ( table.OreSiteUpkeep == 0 ) return draw;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+                if ( body == Homeworld ) continue;
+                foreach ( var facility in Facilities )
+                    if ( SiteRemaining( body, facility ) == 0 ) draw += table.OreSiteUpkeep;
+            }
+            return draw;
+        }
+    }
+    // Stores are empty and the week's extraction can't cover the parts the fleet and outposts use.
+    internal bool OreShortage => FrontierProgression && Ore == 0 && OreIncome < OreUpkeep;
+    internal decimal WeeklyOreBalance => ProductionRate( OreIncome - OreUpkeep );
+
     // Weekly energy the running research project draws in a campaign: economy.json's share of its starting energy.
     internal int ResearchDraw => FrontierProgression && ActiveResearch is { } topic
         ? EconomyTable.Percent( Tech( topic ).Cost.Energy, Economy.ResearchDrawPercent ) : 0;

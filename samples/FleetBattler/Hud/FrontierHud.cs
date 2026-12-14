@@ -47,6 +47,9 @@ internal sealed partial class FleetHud {
                 Wallet( fleet, x + 11, y + 81, income: true );
                 if ( fleet.PiracyCycles > 0 )
                     _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
+                else if ( fleet.FrontierProgression )
+                    _canvas.FitText( $"ORE/WK  +{fleet.ProductionRate( fleet.OreIncome ):0.##} MINED  -{fleet.ProductionRate( fleet.OreUpkeep ):0.##} PARTS  {fleet.WeeklyOreBalance:+0.##;-0.##;0} NET",
+                        x + 11, y + 103, OfficeWidth - 20, .95f, fleet.OreShortage ? SpaceDraw.Amber : OreTint );
                 else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
                 // Show the weekly grid balance before describing its operating limits.
                 _canvas.FitText( $"POWER/WK  +{fleet.ProductionRate( fleet.EnergyIncome ):0.##} GENERATED  -{fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} USED  {fleet.WeeklyPowerBalance:+0.##;-0.##;0} NET",

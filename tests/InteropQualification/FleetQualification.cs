@@ -73,6 +73,7 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
+        AtDayWarp( VerifyOreUpkeep );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
@@ -1945,6 +1946,42 @@ internal static class FleetQualification {
         Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
             "each settlement credits the farms' output" );
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
+    }
+
+    // Spare parts in a campaign: every warship and every finished structure away from Earth consumes economy.json's
+    // weekly ore, settled with production, so one extraction rig keeps a small outpost going instead of filling the stores,
+    // and an empty store with a weekly deficit reads as a shortage.
+    private static void VerifyOreUpkeep( ) {
+        var table = FleetSimulation.Economy;
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        Require( table.OreFleetUpkeep > 0 && table.OreSiteUpkeep > 0, "economy.json charges ore for warships and off-world sites" );
+        int offworld = 0, earth = 0;
+        for ( int body = 1; body < fleet.Bodies.Length; ++body )
+            foreach ( var facility in Enum.GetValues<PlanetFacility>( ) )
+                if ( (int)facility < SiteStore.FacilityCount && fleet.SiteRemaining( body, facility ) == 0 ) {
+                    if ( body == home ) ++earth; else ++offworld;
+                }
+        Require( offworld > 0 && earth > 0 && fleet.OreUpkeep == fleet.NavalUsed * table.OreFleetUpkeep + offworld * table.OreSiteUpkeep,
+            $"the Moon's sites and the fleet draw parts and Earth's own structures don't ({fleet.OreUpkeep} ore: {offworld} off-world sites, naval {fleet.NavalUsed})" );
+        Require( fleet.WeeklyOreBalance == fleet.ProductionRate( fleet.OreIncome - fleet.OreUpkeep ), "the weekly ore balance nets parts from extraction" );
+        // A year of settlements moves the store by the weekly balance, whatever the sign.
+        fleet.PlayerFaction.Ore = 200;
+        int week = Pacing.Table.ProductionCycleTicks, start = fleet.Ore, net = fleet.OreIncome - fleet.OreUpkeep;
+        for ( int tick = 0; tick < week * 8; ++tick ) fleet.Step( );
+        int expected = Math.Clamp( start + net * 8 * Pacing.Table.ProductionPercent / 100, 0, fleet.ResourceCapacity.Ore );
+        Require( Math.Abs( fleet.Ore - expected ) <= 2 || fleet.OreIncome - fleet.OreUpkeep != net,
+            $"eight weeks of settlements move the store by the net balance ({start} to {fleet.Ore}, expected about {expected})" );
+        // Parts with no extraction at all: an empty store stays at zero and reads as a shortage.
+        fleet.PlayerFaction.Ore = 0;
+        for ( int tick = 0; tick < week * 2; ++tick ) fleet.Step( );
+        Require( fleet.Ore >= 0 && fleet.OreShortage == (fleet.Ore == 0 && fleet.OreIncome < fleet.OreUpkeep),
+            $"an empty store never goes negative and a deficit reads as a shortage ({fleet.Ore} ore, {fleet.OreIncome} in, {fleet.OreUpkeep} out)" );
+        var sandbox = new FleetSimulation( 12, 37 );
+        Require( sandbox.OreUpkeep == 0 && !sandbox.OreShortage, "a skirmish charges no parts" );
+        Console.WriteLine( $"PASS: ore upkeep ({offworld} off-world sites and naval {fleet.NavalUsed} draw {fleet.OreUpkeep} ore against {fleet.OreIncome} mined each week)." );
     }
 
     // Power in a campaign: economy.json's homeworld grid and solar yield set the income, every online structure and the
