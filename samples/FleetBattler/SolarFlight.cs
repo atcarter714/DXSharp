@@ -562,6 +562,25 @@ internal sealed partial class FleetSimulation {
         return orbit.Bound && orbit.Apoapse <= localLimit ? body : -1;
     }
 
+    // What a ship's external camera looks at, nearest concern first: a hostile it engages within sensor range, then the
+    // body it orbits or works at, then the body whose space it is in. Contact is a ship index and Body a body index, each
+    // -1 when unused; both are -1 in open space far from anything.
+    internal (int Body, int Contact) CameraSubject( int ship ) {
+        if ( !TrueScale || !Alive( ship ) ) return (-1, -1);
+        var plan = Plan( new FleetSelection( _ships.SquadOf[ship], ship ) );
+        if ( plan.Target >= 0 && Alive( plan.Target ) && SideOf( plan.Target ) != SideOf( ship ) &&
+             WorldPoint.Distance( _ships.Positions[plan.Target], _ships.Positions[ship] ) <= CameraContactRange )
+            return (-1, plan.Target);
+        int follow = SolFollowBody( new FleetSelection( _ships.SquadOf[ship], ship ) );
+        if ( follow > 0 ) return (follow, -1);
+        int local = SolBody( ship );
+        if ( plan.Body > 0 && plan.Body == local ) return (plan.Body, -1);
+        return (local > 0 ? local : -1, -1);
+    }
+
+    // How far, in km, a hostile can be and still be what the camera watches: the local sensor scope's reach.
+    internal const float CameraContactRange = 50_000;
+
     // ----- Routes as the HUD draws them -----
 
     // How many points a drawn route in Sol takes. A route here is a sampled conic, smooth at this count at any zoom.

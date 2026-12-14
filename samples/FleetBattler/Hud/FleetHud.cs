@@ -26,6 +26,29 @@ internal sealed partial class FleetHud {
         ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
         float worldPerPixel, float depthPerPixel ) {
         _canvas.Begin( width, height );
+        AddWorldBodies( fleet, bodies, star, width, height, interpolation, axes, worldPerPixel, depthPerPixel );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
+    }
+
+    // The same bodies in a ship's external camera, through its own upload buffer, with brackets on the ship when the
+    // frame is too wide for its hull to show (ship is its pixel, or null when the frame leaves it out).
+    internal void RecordObservationBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
+        ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
+        float worldPerPixel, float depthPerPixel, Vector2? ship ) {
+        _canvas.Begin( width, height );
+        AddWorldBodies( fleet, bodies, star, width, height, interpolation, axes, worldPerPixel, depthPerPixel );
+        if ( ship is { } pixel && worldPerPixel > .4f ) {
+            float x = pixel.X / _canvas.Scale, y = pixel.Y / _canvas.Scale, s = 5;
+            foreach ( var (dx, dy) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) } ) {
+                _canvas.Rect( x + dx * s - (dx > 0 ? 3 : 0), y + dy * s - (dy > 0 ? 1 : 0), 3, 1, SpaceDraw.Cyan, 3 );
+                _canvas.Rect( x + dx * s - (dx > 0 ? 1 : 0), y + dy * s - (dy > 0 ? 3 : 0), 1, 3, SpaceDraw.Cyan, 3 );
+            }
+        }
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons );
+    }
+
+    private void AddWorldBodies( FleetSimulation fleet, ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes, float worldPerPixel, float depthPerPixel ) {
         _canvas.DepthPerPixel = depthPerPixel;
         _canvas.View = axes;
         for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i ) {
@@ -54,7 +77,6 @@ internal sealed partial class FleetHud {
                 new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
                 GlyphKind.Body );
         }
-        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
     }
 
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
@@ -679,7 +701,9 @@ internal sealed partial class FleetHud {
         var camera = ObservationArea( layout, details );
         if ( camera.W > 0 ) {
             PanelAt( camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26, SpaceDraw.Cyan );
-            _canvas.Text( "LIVE / EXTERNAL CAMERA", camera.X, camera.Y - 15, 1, White );
+            var (body, contact) = fleet.CameraSubject( ship );
+            string subject = contact >= 0 ? "HOSTILE CONTACT" : body > 0 ? fleet.BodyName( body ) : "EXTERNAL";
+            _canvas.FitText( $"LIVE CAMERA / {subject}", camera.X, camera.Y - 15, camera.Z, 1, White );
         }
         float x = panel.X, y = panel.Y;
         PanelAt( x, y, panel.Z, panel.W, SpaceDraw.Cyan );

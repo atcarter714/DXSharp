@@ -50,7 +50,7 @@ internal sealed class ShipObservation : IDisposable {
         _composite = device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ), compiler.Compile( Shader, "PS", "ps_6_0" ) );
     }
 
-    internal void Record( DesktopFrame frame, SceneAssets assets, FleetSimulation fleet, FleetSelection unit,
+    internal void Record( DesktopFrame frame, SceneAssets assets, FleetHud hud, FleetSimulation fleet, FleetSelection unit,
         float interpolation, Vector4 box ) {
         if ( !unit.IsShip || !fleet.Alive( unit.Ship ) || box.Z <= 0 || box.W <= 0 ) return;
         var commands = frame.Commands;
@@ -59,7 +59,9 @@ internal sealed class ShipObservation : IDisposable {
             _system = fleet;
         }
         var camera = _camera;
-        camera.TrackUnit( fleet, unit, interpolation, inspect: true );
+        // Aim at what the ship attends to: the body it orbits or works at, or a hostile it engages.
+        var (body, contact) = fleet.CameraSubject( unit.Ship );
+        bool shipShown = camera.Observe( fleet, unit, body, contact, interpolation );
         var view = camera.Frame( fleet, (float)Width / Height, interpolation );
         commands.Transition( _image, ResourceState.CopyDestination, ResourceState.RenderTarget );
         commands.SetRenderTarget( _target, _depth, clearDepth: true );
@@ -68,6 +70,19 @@ internal sealed class ShipObservation : IDisposable {
         SpaceDraw.Record( commands, assets.Space, assets.Moon, assets.UseMoonMap, fleet, unit,
             view.ViewProjection, view.InverseViewProjection, (int)Width, (int)Height, view.HalfHeight,
             showSelection: false, interpolation: interpolation, origin: view.Origin );
+        // The planets and moons the backdrop leaves to the world-body pass, so the body the camera aims at is in the frame.
+        if ( fleet.TrueScale ) {
+            Span<Vector4> bodies = stackalloc Vector4[fleet.Bodies.Length];
+            for ( int i = 0; i < bodies.Length; ++i )
+                bodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), view.Origin, fleet.BoardRadius, view.ViewProjection,
+                    (int)Width, (int)Height, view.HalfHeight, minPixels: CelestialSystem.MinBodyPixels( fleet, i ) );
+            float worldPerPixel = 2 * view.HalfHeight / Height;
+            Vector2? ship = shipShown ? CommandSelection.Project( fleet.VisualPosition( unit.Ship, interpolation ), view.Origin, view.ViewProjection,
+                new Vector2( Width, Height ) ) : null;
+            hud.RecordObservationBodies( commands, assets.Hud, assets.ObservationHudUploads[frame.FrameSlotIndex], fleet, bodies,
+                fleet.VisualBody( 0, interpolation ).Center, (int)Width, (int)Height, interpolation, ViewAxes.Of( view.View ),
+                worldPerPixel, worldPerPixel / view.Far, ship );
+        }
         // Independent per-frame uploads keep both cameras' instances alive through submission.
         var upload = assets.ObservationUploads[frame.FrameSlotIndex];
         if ( _instances.Length < fleet.Capacity ) _instances = new ShipInstance[fleet.Capacity];

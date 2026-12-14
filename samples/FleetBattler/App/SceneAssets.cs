@@ -10,4 +10,5 @@ internal sealed record SceneAssets(
     SampledTexture2D Moon, bool UseMoonMap, SampledTexture2D Atlas, SampledTexture2D Icons, SampledTexture2D MenuArt,
     ComputeTraffic Traffic, ComputeTactics Tactics, ComputeOrbitTracks OrbitTracks, SceneBloom Bloom, SpaceParticles Particles,
     HullMeshes Hulls, StaticMeshSet Freighters, StaticMeshSet Relay, StaticMeshSet Habitats, StaticMeshSet? Receiver,
-    GpuResource[] ShipUploads, GpuResource[] HudUploads, GpuResource[] EffectUploads, ShipObservation Observation, GpuResource[] ObservationUploads );
+    GpuResource[] ShipUploads, GpuResource[] HudUploads, GpuResource[] EffectUploads, ShipObservation Observation, GpuResource[] ObservationUploads,
+    GpuResource[] ObservationHudUploads );

@@ -101,6 +101,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyTacticalPicture );
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
+        VerifyShipCamera( );
         VerifyPlayerState( );
         VerifySimulationStores( );
         VerifyWorldPoints( );
@@ -4241,6 +4242,37 @@ internal static class FleetQualification {
         var integrated = Integrate( InlineWorkScheduler.Instance );
         Require( integrated.AsSpan( ).SequenceEqual( Integrate( threaded ) ) && integrated[0] == -40 && integrated[2] == -3 && integrated[7] != -21.5f,
             "steering, coasts and intercepts integrate to the same bits on the threaded scheduler, and dead ships stay put" );
+    }
+
+    // The live camera aims at what a ship attends to: parked at Earth it frames the ship with Earth beyond it, and a body
+    // too far off to share the frame is shown alone.
+    private static void VerifyShipCamera( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        int squad = fleet.FirstPlayerSquad( ), ship = -1;
+        for ( int i = 0; i < fleet.Count && ship < 0; ++i ) if ( fleet.Alive( i ) && fleet.SquadronOf( i ) == squad ) ship = i;
+        Require( ship >= 0, "the scenario starts with a player ship" );
+        var (body, contact) = fleet.CameraSubject( ship );
+        Require( body == FleetSimulation.Homeworld && contact < 0, $"a ship parked at Earth points its camera at Earth ({body}, {contact})" );
+        var unit = new FleetSelection( squad, ship );
+        var camera = new SystemCamera( fleet );
+        const int width = 320, height = 180;
+        var size = new Vector2( width, height );
+        bool shown = camera.Observe( fleet, unit, body, contact, 1 );
+        var view = camera.Frame( fleet, (float)width / height, 1 );
+        var pixel = CommandSelection.Project( fleet.VisualPosition( ship, 1 ), view.Origin, view.ViewProjection, size );
+        var disc = CelestialSystem.Project( fleet.VisualBody( body, 1 ), view.Origin, fleet.BoardRadius, view.ViewProjection, width, height,
+            view.HalfHeight );
+        float reach = MathF.Max( 0, MathF.Max( MathF.Abs( disc.X - width / 2f ) - width / 2f, MathF.Abs( disc.Y - height / 2f ) - height / 2f ) );
+        Require( shown && pixel.X is > 0 and < width && pixel.Y is > 0 and < height && disc.Y < pixel.Y && reach < disc.Z,
+            $"the camera keeps the ship in frame with Earth beyond it (ship {pixel}, Earth {disc})" );
+        int mars = SolarCatalog.Find( "mars" );
+        shown = camera.Observe( fleet, unit, mars, -1, 1 );
+        view = camera.Frame( fleet, (float)width / height, 1 );
+        disc = CelestialSystem.Project( fleet.VisualBody( mars, 1 ), view.Origin, fleet.BoardRadius, view.ViewProjection, width, height, view.HalfHeight );
+        Require( !shown && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2 && disc.Z > height / 4f && disc.Z < height / 2f,
+            $"a far body fills the camera on its own ({disc})" );
     }
 
     private static void VerifySystemCamera( ) {
