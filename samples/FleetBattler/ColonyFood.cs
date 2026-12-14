@@ -43,7 +43,8 @@ internal sealed partial class FleetSimulation {
     internal int FoodFreeSpace( int body ) => Math.Max( 0, FoodCapacity( body ) - _food.Stock[body] );
 
     // What body's colonists eat in a week, after rations.
-    internal int FoodDemand( int body ) => HomeworldExports( body ) ? 0 : Rationed( body, _population[body] * Food.Consumption );
+    // Earth's own billions eat off the ledger; its export store feeds the crews it has sent up (see Crews).
+    internal int FoodDemand( int body ) => HomeworldExports( body ) ? CrewRations : Rationed( body, _population[body] * Food.Consumption );
     private int Rationed( int body, int demand ) => _food.Rationing[body] ? (demand * Food.RationPercent + 50) / 100 : demand;
 
     internal static bool IsFoodFacility( PlanetFacility facility ) =>
@@ -77,7 +78,7 @@ internal sealed partial class FleetSimulation {
     // What body grows in a week: its farms, and in Sol the homeworld's exportable surplus.
     internal int FoodProduction( int body ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return 0;
-        int food = HomeworldExports( body ) ? Food.HomeworldSurplus : 0;
+        int food = HomeworldExports( body ) ? Food.HomeworldSurplus + UnclaimedHarvest( ) : 0;
         foreach ( var facility in Facilities )
             if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += FarmOutput( body, facility );
         return food;
@@ -110,6 +111,7 @@ internal sealed partial class FleetSimulation {
 
     // Whether a colony's online rig, lab, observatory or datacenter has its crew.
     internal bool Staffed( int body, PlanetFacility facility ) {
+        if ( CrewsActive ) return !HomeworldExports( body ) && Food.Staff[(int)facility] > 0 && CrewOf( body, facility ) == CrewSource.Local;
         if ( !FoodActive || HomeworldExports( body ) || _population[body] == 0 || Food.Staff[(int)facility] == 0 ) return false;
         int workers = Workers( body );
         foreach ( var site in StaffedFacilities ) {
@@ -198,7 +200,8 @@ internal sealed partial class FleetSimulation {
         if ( _population[body] == 0 ) return "NO COLONY";
         if ( _population[body] >= Colony( body ).Housing ) return "HOUSING FULL";
         if ( !ColonySupplied( body ) ) return "NEEDS POWER OR DEPOT";
-        if ( !FoodActive || HomeworldExports( body ) ) return null;
+        if ( HomeworldExports( body ) ) return HomeworldGrowthLimit( );
+        if ( !FoodActive ) return null;
         if ( _food.Shortage[body] > 0 ) return "FOOD SHORTAGE";
         if ( _food.Rationing[body] ) return "ON RATIONS";
         int next = (_population[body] + 1) * Food.Consumption;
@@ -248,8 +251,8 @@ internal sealed partial class FleetSimulation {
         _food.Last[body] = week;
         bool shortfall = week.Shortfall > 0;
         week = default;
-        if ( HomeworldExports( body ) ) return;
         _food.Shortage[body] = shortfall ? _food.Shortage[body] + 1 : 0;
+        if ( HomeworldExports( body ) ) return;
         if ( _food.Shortage[body] > Food.GraceWeeks && _population[body] > 0 ) Depart( body );
         AgeCohorts( body );
         bool warned = FoodWarning( body );

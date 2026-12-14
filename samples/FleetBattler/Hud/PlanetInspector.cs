@@ -230,6 +230,13 @@ internal sealed partial class FleetHud {
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
                 if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : fleet.Energy == 0 ? "REPAIR NEEDS POWER" : "REPAIRING")}", out length );
+                else if ( fleet.CrewShortfall( body, facility ) is { } shortHanded ) {
+                    // Short of hands: say so in amber, so the reason for the low figure is on the row.
+                    text.TryWrite( $"+{(kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount):0.##} {shortHanded}", out length );
+                    int fit = Math.Max( 0, (int)((width - 53) / _canvas.TextWidth( 1, 1 )) );
+                    _canvas.Text( text[..Math.Min( length, fit )], x + 45, top + 13, 1, SpaceDraw.Amber );
+                    continue;
+                }
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
                 else {
                     decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;

@@ -1605,6 +1605,47 @@ internal static class FleetQualification {
         }
     }
 
+    // Crews on the Lunar Larder playtest: Earth's spacefarers man its lab, array and yard, Luna's settlers man their own
+    // depot, and a structure nobody can crew falls back to food.json's uncrewed share of its output, which the inspector
+    // names. Earth's crews away from Earth are what its export store feeds, and a skirmish ignores crews altogether.
+    private static void VerifyCrews( ) {
+        var table = FleetSimulation.Food;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        int moon = SolarCatalog.Find( "moon" );
+        const int earth = FleetSimulation.Homeworld;
+        fleet.Step( );
+        int people = fleet.Colony( earth ).Population;
+        Require( fleet.CrewsActive && fleet.HomeworldCrewPool == people * table.HomeworldCrewPerPopulation &&
+            fleet.CrewOf( earth, PlanetFacility.Lab ) == CrewSource.Homeworld && fleet.CrewOf( earth, PlanetFacility.Solar ) == CrewSource.Homeworld &&
+            fleet.CrewOf( earth, PlanetFacility.Yard ) == CrewSource.Homeworld && fleet.CrewOf( moon, PlanetFacility.Depot ) == CrewSource.Local &&
+            fleet.UncrewedStructures == 0 && fleet.HomeworldCrewDeployed == 0 && fleet.FoodDemand( earth ) == 0 &&
+            fleet.CrewWorking == FleetSimulation.CrewNeed( PlanetFacility.Lab ) + FleetSimulation.CrewNeed( PlanetFacility.Solar ) +
+                FleetSimulation.CrewNeed( PlanetFacility.Yard ) + FleetSimulation.CrewNeed( PlanetFacility.Depot ),
+            $"Earth crews its own structures and Luna its depot ({fleet.CrewWorking}/{fleet.CrewAvailable})" );
+        int science = fleet.ScienceIncome, solar = fleet.SiteOutput( earth, PlanetFacility.Solar );
+
+        // One head of population on Earth crews only the lab; the array and the yard run on automation.
+        fleet.SetPopulationForTest( earth, 1 );
+        Require( fleet.HomeworldCrewPool == table.HomeworldCrewPerPopulation && fleet.Crewed( earth, PlanetFacility.Lab ) &&
+            !fleet.Crewed( earth, PlanetFacility.Solar ) && fleet.UncrewedStructures == 2 && fleet.ScienceIncome == science &&
+            fleet.SiteOutput( earth, PlanetFacility.Solar ) == solar * table.UncrewedPercent / 100 &&
+            fleet.CrewShortfall( earth, PlanetFacility.Solar ) is { } reason && reason.StartsWith( "NO CREW" ) &&
+            fleet.CrewShortfall( earth, PlanetFacility.Lab ) is null,
+            $"structures nobody can crew make {table.UncrewedPercent}% and say why" );
+
+        // With Luna empty, Earth crews the depot too, and the export store feeds that crew.
+        fleet.SetPopulationForTest( earth, people );
+        fleet.SetPopulationForTest( moon, 0 );
+        Require( fleet.CrewOf( moon, PlanetFacility.Depot ) == CrewSource.Homeworld && fleet.HomeworldCrewDeployed == FleetSimulation.CrewNeed( PlanetFacility.Depot ) &&
+            fleet.FoodDemand( earth ) == fleet.HomeworldCrewDeployed * table.Consumption && fleet.GrowthLimit( earth ) is not "CREWS HUNGRY",
+            "Earth's crews away from Earth eat from its export store" );
+
+        var skirmish = new FleetSimulation( 3, 37, frontier: true );
+        Require( !skirmish.CrewsActive && skirmish.Crewed( FleetSimulation.Homeworld, PlanetFacility.Solar ) && skirmish.CrewAvailable == 0,
+            "a game without the campaign calendar keeps every structure crewed" );
+    }
+
     // The Sol food loop on the Lunar Larder playtest: Luna's settlers eat down their stores, go short, lose a settler
     // after the grace weeks, and recover on a freighter route from Earth. Every weekly settlement balances per world,
     // and food in stores, in holds and lost to a destroyed freighter always sums to what was grown less what was eaten
