@@ -45,6 +45,7 @@ internal sealed partial class FleetHud {
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
         NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "AWAITING DEPARTURE",
         NavigationPhase.Settling => "SETTLING INTO ORBIT", NavigationPhase.Planning => "PLOTTING INTERCEPT",
+        NavigationPhase.Approach => "CAPTURE APPROACH",
         NavigationPhase.Stranded => "STRANDED", _ => "PARKED"
     };
 
@@ -71,13 +72,15 @@ internal sealed partial class FleetHud {
             Progress( new( 23, top + 69 ), 138, fuel.Fraction, EnergyTint );
             return;
         }
-        int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit );
-        if ( (remaining == 0 && departure == 0) || phase == NavigationPhase.Stranded ) return;
+        int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit ),
+            capture = phase == NavigationPhase.Approach ? fleet.CaptureBurnTicks( unit ) : 0;
+        if ( (remaining == 0 && departure == 0 && capture == 0) || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
             phase == NavigationPhase.Brake ? EnergyTint : SpaceDraw.Cyan );
         Span<char> text = stackalloc char[24];
         int length;
         if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else if ( capture > 0 ) text.TryWrite( $"BURN IN {TimeLeft( capture, speed )}", out length );
         else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
         _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
     }

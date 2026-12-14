@@ -659,8 +659,29 @@ internal static class FleetQualification {
         var flight = fleet.SolFlight!;
         int burns = 0, cruising = 0, misaligned = 0, limit = fleet.Tick + Pacing.Ticks( 900 );
         float worst = 1;
+        // The unpowered fall in towards Mars reads as an approach with the capture burn counting down, and its drawn
+        // route swings smoothly past the planet into the orbit the burn makes, with no line on into the planet.
+        int approaches = 0;
+        double kink = 0, nearest = double.MaxValue;
+        var route = new WorldPoint[FleetSimulation.SolRoutePoints];
         while ( fleet.Tick < limit && !fleet.Planet( mars ).Surveyed && fleet.RoutePhase( scout ) != NavigationPhase.Stranded ) {
             fleet.Step( );
+            if ( fleet.Tick % 97 == 0 && fleet.SolBody( 0 ) == mars && fleet.RoutePhase( scout ) == NavigationPhase.Approach ) {
+                var arrival = fleet.ArrivalForShip( 0 );
+                Require( arrival.Status == ArrivalStatus.Approach && arrival.Ticks > 0 && arrival.Body == mars,
+                    $"an approach counts down to its capture burn ({arrival.Status}, {arrival.Ticks} ticks)" );
+                int count = fleet.SampleRoute( scout, route, out _, out _ );
+                var center = fleet.Bodies[mars].Center;
+                // The first segment joins the hull's drawn position to the forecast; the rest is the forecast itself.
+                for ( int k = 2; k + 1 < count; ++k ) {
+                    double ax = route[k].X - route[k - 1].X, ay = route[k].Y - route[k - 1].Y;
+                    double bx = route[k + 1].X - route[k].X, by = route[k + 1].Y - route[k].Y;
+                    double la = Math.Sqrt( ax * ax + ay * ay ), lb = Math.Sqrt( bx * bx + by * by );
+                    if ( la > 1e-6 && lb > 1e-6 ) kink = Math.Max( kink, Math.Acos( Math.Clamp( (ax * bx + ay * by) / (la * lb), -1, 1 ) ) * 180 / Math.PI );
+                }
+                for ( int k = 1; k < count; ++k ) nearest = Math.Min( nearest, WorldPoint.Distance( route[k], center ) );
+                ++approaches;
+            }
             if ( flight.Mode[0] != FleetBattler.Orbits.FlightMode.Burn ) continue;
             var velocity = flight.Velocity[0];
             var aim = flight.BurnSteer[0] switch {
@@ -675,7 +696,10 @@ internal static class FleetQualification {
         }
         Require( fleet.Planet( mars ).Surveyed && cruising > 0 && misaligned == 0,
             $"every burn of the Mars transfer, corrections included, lights with the hull facing it ({misaligned} of {burns} off line, worst cosine {worst:F2})" );
-        Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2})." );
+        double marsRadius = Ephemeris.Sol.Radius[mars];
+        Require( approaches > 3 && kink < 8 && nearest > marsRadius,
+            $"the Mars approach route swings smoothly into orbit and never into the planet ({approaches} looks, sharpest turn {kink:F1} degrees, closest {nearest:F0} km of {marsRadius:F0})" );
+        Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
     }
 
     private static void VerifyScoutToMars( ) {
@@ -4246,6 +4270,7 @@ internal static class FleetQualification {
 
     // The live camera aims at what a ship attends to: parked at Earth it frames the ship with Earth beyond it, and a body
     // too far off to share the frame is shown alone.
+
     private static void VerifyShipCamera( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );

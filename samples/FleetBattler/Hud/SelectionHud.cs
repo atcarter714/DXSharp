@@ -9,6 +9,7 @@ internal sealed partial class FleetHud {
             ArrivalStatus.Estimated => $"EST ETA {TimeLeft( arrival.Ticks, speed ):c}",
             ArrivalStatus.Planning => "ETA PENDING",
             ArrivalStatus.Settling => "ORBIT INSERTION",
+            ArrivalStatus.Approach => $"CAPTURE BURN IN {TimeLeft( arrival.Ticks, speed ):c}",
             ArrivalStatus.OutOfRange => "ROUTE OUT OF RANGE",
             ArrivalStatus.Stranded => "STRANDED",
             ArrivalStatus.Mixed => "MULTIPLE DESTINATIONS",

@@ -27,6 +27,7 @@ internal sealed partial class FleetHud {
             FleetDuty.FuelRun => "FUEL DELIVERY",
             FleetDuty.Orbiting => arrival.Body >= 0 ? $"ORBIT {fleet.BodyName( arrival.Body )}" : "PARKED",
             FleetDuty.Transfer when arrival.Status == ArrivalStatus.Settling => $"INSERTION AT {at}",
+            FleetDuty.Transfer when arrival.Status == ArrivalStatus.Approach => $"APPROACH {at} {TimeLeft( arrival.Ticks, speed ):c}",
             FleetDuty.Transfer => at.Length > 0 ? $"TO {at}{eta}" : $"TRANSFER{eta}",
             _ => "HOLDING / AWAITING ORDERS"
         };
