@@ -45,6 +45,7 @@ internal static class FleetQualification {
         VerifyGalacticSky( );
         VerifyTrafficSense( );
         VerifyAttitude( );
+        VerifyDrawnAttitude( );
         VerifyClock( );
         VerifyMarsConstruction( );
         VerifyScoutToMars( );
@@ -3794,6 +3795,47 @@ internal static class FleetQualification {
             attitude.Aim( rest, Vector2.UnitX, attitude.FaceBurnFull ) == Vector2.UnitX &&
             MathF.Abs( Steering.SignedAngle( rest, attitude.Aim( rest, Vector2.UnitX, (attitude.FaceBurnStart + attitude.FaceBurnFull) / 2 ) ) + MathF.PI / 4 ) < 1e-3f,
             "a ship's aim moves part way to a moderate burn instead of flipping at a threshold" );
+    }
+
+    private static void VerifyDrawnAttitude( ) {
+        // A squad ordered about at 64x warp: 64 ticks pass between frames, so the simulated headings swing a long way each
+        // frame. The drawn hulls follow at their spin rate in real seconds, sped up by at most drawn-warp-boost, so no frame
+        // turns a hull further than that, and once the simulation stops they settle on the simulated headings.
+        var fleet = new FleetSimulation( 129, 37 );
+        var tuning = AttitudeTuning.Current;
+        const float Frame = 1f / 60;
+        fleet.AdvanceDrawnAttitude( Frame, 64 );
+        int ships = fleet.ShipCount( 0 );
+        var instances = new ShipInstance[fleet.Count];
+        fleet.FillInstances( instances, new( 0 ) );
+        var drawn = new Vector2[ships];
+        for ( int ship = 0; ship < ships; ++ship ) drawn[ship] = instances[ship].Heading;
+        float limit = tuning.SpinRate * MathF.Min( 8, tuning.DrawnWarpBoost ) * Frame * 1.01f, worst = 0, simulatedWorst = 0;
+        fleet.Move( 0, new( -60, 40 ) );
+        for ( int frame = 0; frame < 40; ++frame ) {
+            var before = new Vector2[ships];
+            for ( int ship = 0; ship < ships; ++ship ) before[ship] = fleet.DrawnHeading( ship, 1 );
+            var simulatedBefore = new Vector2[ships];
+            for ( int ship = 0; ship < ships; ++ship ) simulatedBefore[ship] = SimulatedHeadingOf( fleet, ship );
+            for ( int tick = 0; tick < 64; ++tick ) fleet.Step( );
+            fleet.AdvanceDrawnAttitude( Frame, 64 );
+            fleet.FillInstances( instances, new( 0 ) );
+            for ( int ship = 0; ship < ships; ++ship ) {
+                worst = MathF.Max( worst, MathF.Abs( Steering.SignedAngle( before[ship], instances[ship].Heading ) ) );
+                simulatedWorst = MathF.Max( simulatedWorst, MathF.Abs( Steering.SignedAngle( simulatedBefore[ship], SimulatedHeadingOf( fleet, ship ) ) ) );
+            }
+        }
+        Require( worst <= limit && simulatedWorst > 2 * limit,
+            $"at 64x a drawn hull turns at most {limit * 180 / MathF.PI:0.#} degrees a frame ({worst * 180 / MathF.PI:0.#}), where the simulated heading jumps {simulatedWorst * 180 / MathF.PI:0.#}" );
+        for ( int frame = 0; frame < 600; ++frame ) fleet.AdvanceDrawnAttitude( Frame, 1 );
+        float apart = 0;
+        for ( int ship = 0; ship < ships; ++ship ) apart = MathF.Max( apart, MathF.Abs( Steering.SignedAngle( fleet.DrawnHeading( ship, 1 ), SimulatedHeadingOf( fleet, ship ) ) ) );
+        Require( apart < 1e-3f, "drawn hulls settle on their simulated headings once the turns finish" );
+        Require( tuning.ExhaustShare( 1 ) == 1 && tuning.ExhaustShare( 0 ) == 0 && tuning.ExhaustShare( (tuning.ExhaustAlignStart + tuning.ExhaustAlignFull) / 2 ) is > 0 and < 1,
+            "a burn's exhaust shows only as the drawn nose comes onto the burn line" );
+        Console.WriteLine( $"PASS: drawn hulls swing round at their spin rate at 64x (worst {worst * 180 / MathF.PI:0.#} degrees a frame against {simulatedWorst * 180 / MathF.PI:0.#} simulated)." );
+
+        static Vector2 SimulatedHeadingOf( FleetSimulation fleet, int ship ) => fleet.SimulatedHeadingForTest( ship );
     }
 
     private static void VerifyTrafficSense( ) {

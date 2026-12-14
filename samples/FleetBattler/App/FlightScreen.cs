@@ -39,6 +39,7 @@ internal sealed class FlightScreen : IAppScreen {
             DrawGalaxy( frame );
             return;
         }
+        fleet.AdvanceDrawnAttitude( frame.Elapsed.TotalSeconds, _player.Paused || _player.Briefings.Count > 0 ? 0 : _player.Speed, interpolation );
         _system.Draw( frame, elapsed, interpolation );
     }
 

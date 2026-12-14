@@ -590,8 +590,8 @@ internal sealed partial class FleetSimulation {
                 if ( highlighted ) color.W = 1.66f;
                 var place = VisualPosition( ship, interpolation );
                 destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( place - origin,
-                    interpolation == 1 ? _ships.Headings[ship] : Vector2.Normalize( Vector2.Lerp( _ships.PreviousHeadings[ship], _ships.Headings[ship], interpolation ) ), color,
-                    new Vector4( _ships.Thrust[ship], exhaust + (ship % 173) / 173f,
+                    DrawnHeading( ship, interpolation ), color,
+                    new Vector4( DrawnThrust( ship, interpolation ), exhaust + (ship % 173) / 173f,
                         displayScale, (float)_ships.Hull[ship] / hullPoints + (highlighted ? 2 : 0) ), new Vector4( (float)(place.Z - origin.Z), 0, 0, 0 ) );
             }
         }
