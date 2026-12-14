@@ -187,6 +187,14 @@ internal static class Pilot {
         Escape( context, double.NaN );
     }
 
+    // How long a pilot spends lining up with a berth once it has come down to the berth's height: the intercept may
+    // chase round the berth's orbit for up to Laps revolutions to save propellant, so a forecast allows half of that and
+    // one more. Zero for a goal with no berth in a planet's sphere.
+    internal static double Rendezvous( Ephemeris system, in PilotGoal goal ) {
+        if ( !goal.HasBerth || goal.BerthOrbit is not null || goal.Body <= 0 || system.SphereOfInfluence[goal.Body] <= 0 ) return 0;
+        return (Laps + 1) / 2.0 * Math.Tau * Math.Sqrt( goal.Radius * goal.Radius * goal.Radius / system.Mu[goal.Body] );
+    }
+
     // When the ship should reach the aim of the leg it is about to plan, before it plans it: the same intercept or launch
     // window search the pilot will run once the ship is ready to leave, from the orbit it is in now. A ship still trimming
     // its orbit, or waiting out the last burn of an earlier leg, has no leg yet, and a forecast taken from a Hohmann
@@ -916,7 +924,11 @@ internal static class Pilot {
         }
         if ( c.Body != 0 ) {
             var orbit = c.Orbit;
-            if ( !orbit.Bound || orbit.Periapse < Safe( c.System, c.Body ) ) {
+            // A ship that fell in from far out, such as one coming home from the Moon, still swings out to where it came
+            // from. An intercept planned from up there is a slow chase round that long orbit, for weeks, so it first
+            // comes down to the target's height and closes from there.
+            bool fallingIn = orbit.Apoapse > 3 * c.TargetRadius && c.Leg is not { Aim: PilotLeg.Target, State: LegState.Cruise };
+            if ( !orbit.Bound || orbit.Periapse < Safe( c.System, c.Body ) || fallingIn ) {
                 c.Leg = default;
                 // Capture near the encounter orbit. Circularizing at the current, distant position adds a second
                 // descent that the interplanetary flight's propellant estimate never budgeted.

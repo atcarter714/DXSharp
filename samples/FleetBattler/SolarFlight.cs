@@ -414,8 +414,10 @@ internal sealed partial class FleetSimulation {
             if ( contact >= 0 && _flight!.Body[ship] == goal ) continue;
             moving = true;
             var leg = pilots.Leg[ship];
+            // A ship bound for a berth still has to line up with it after the leg that brings it down to the berth's height.
+            double rendezvous = leg.Aim == PilotLeg.Target ? 0 : Pilot.Rendezvous( SolSystem, pilots.Goal[ship] );
             if ( leg.State != LegState.None && leg.Arrival > leg.Departure && leg.Arrival > SolNow ) {
-                arrival = Math.Max( arrival, leg.Arrival );
+                arrival = Math.Max( arrival, leg.Arrival + rendezvous );
                 pilots.Foreseen[ship] = 0;
                 continue;
             }
@@ -429,7 +431,7 @@ internal sealed partial class FleetSimulation {
                 pilots.Foreseen[ship] = double.IsNaN( foreseen ) || foreseen <= SolNow ? double.NaN : foreseen;
             }
             double estimate = SolNow + HohmannSeconds( _flight!.Body[ship], _flight.Position[ship].Length, goal, order.Radius );
-            arrival = Math.Max( arrival, delivery || contact >= 0 || double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] ) );
+            arrival = Math.Max( arrival, rendezvous + (delivery || contact >= 0 || double.IsNaN( pilots.Foreseen[ship] ) ? estimate : Math.Max( estimate, pilots.Foreseen[ship] )) );
         }
         if ( !moving ) return default;
         double seconds = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );

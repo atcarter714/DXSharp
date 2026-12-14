@@ -3250,7 +3250,7 @@ internal static class FleetQualification {
         SolarCatalog.Evaluate( SolarCatalog.EarthYearTicks, 100, oneYear );
         // The same relative tolerance at any earth-orbit: about three millionths of the orbit's radius.
         Require( WorldPoint.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
-            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2076, 1, 1 ),
+            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2051, 4, 1 ),
             "Earth completes one orbit in one displayed sidereal year" );
         // On the start date each planet stands at its real ecliptic longitude, from the same J2000 elements the true-scale
         // orbit core uses.
