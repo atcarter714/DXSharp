@@ -2,10 +2,16 @@ namespace FleetBattler;
 
 internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking, Settling, OutOfRange }
 internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
+// What a fleet or ship is doing right now, for the outliner's order line.
+internal enum FleetDuty { Holding, Orbiting, Transfer, Survey, Attack, Repair, Refit, Return, FuelRun, Auto, Stranded, Voyage }
+// The outliner's gauges: the fleet's share of hull left, and the propellant share of its limiting ship, which sets the
+// whole fleet's range. Fuelled is false for hulls that fly without the solar flight model's propellant.
+internal readonly record struct FleetReadiness( float Hull, float Propellant, bool Fuelled, int LimitingShip );
 
 internal sealed partial class FleetSimulation {
     private int _nextFleetId;
     internal int FleetId( int squad ) => _squads[squad].FleetId;
+    internal FleetStance Stance( int squad ) => _squads[squad].Stance;
     internal bool IsFleetLeader( int squad ) {
         if ( !Frontier ) return true;
         if ( ShipCount( squad ) == 0 ) return false;
@@ -120,4 +126,48 @@ internal sealed partial class FleetSimulation {
     private bool SelectedCombatSquad( int squad, ReadOnlySpan<bool> selected ) =>
         selected.Length >= Count && IsPlayerSquad( squad ) && ShipCount( squad ) > 0 &&
         IsWarship( Role( squad ) ) && AnySelectedInSquad( squad, selected );
+
+    // Readiness of the whole fleet squad leads, or of one ship.
+    internal FleetReadiness Readiness( int squad, int only = -1 ) {
+        int id = FleetId( squad ), limiting = -1;
+        long hull = 0, maximum = 0;
+        float fuel = 1;
+        bool fuelled = false;
+        for ( int ship = 0; ship < Count; ++ship ) {
+            if ( !Alive( ship ) ) continue;
+            int member = SquadronOf( ship );
+            if ( only >= 0 ? ship != only : Frontier ? FleetId( member ) != id || SideOf( ship ) != SideOf( FirstShip( squad ) ) : member != squad ) continue;
+            hull += Hull( ship );
+            maximum += MaxHull( Role( member ) );
+            if ( Propellant( new( member, ship ) ) is not { } tank ) continue;
+            if ( !fuelled || tank.Fraction < fuel ) { fuel = tank.Fraction; limiting = ship; }
+            fuelled = true;
+        }
+        return new( maximum == 0 ? 0 : Math.Clamp( (float)hull / maximum, 0, 1 ), fuelled ? fuel : 1, fuelled, limiting );
+    }
+
+    // The order a unit flies. A squad reads as its first living ship for a voyage between the stars.
+    internal FleetDuty Duty( FleetSelection unit ) {
+        int ship = unit.IsShip ? unit.Ship : -1;
+        if ( ship < 0 )
+            for ( int i = FirstShip( unit.Squad ); i < FirstShip( unit.Squad ) + _squads[unit.Squad].Count; ++i )
+                if ( Alive( i ) ) { ship = i; break; }
+        if ( ship >= 0 && VoyageOf( ship ) is not null ) return FleetDuty.Voyage;
+        if ( RoutePhase( unit ) == NavigationPhase.Stranded ) return FleetDuty.Stranded;
+        if ( Automated( unit.Squad ) ) return FleetDuty.Auto;
+        switch ( Service( unit ) ) {
+            case ServiceOrder.Repair: return FleetDuty.Repair;
+            case ServiceOrder.Refit: return FleetDuty.Refit;
+            case ServiceOrder.Retreat: return FleetDuty.Return;
+        }
+        if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
+        var plan = Plan( unit );
+        return plan.Order switch {
+            FlightOrder.Attack => FleetDuty.Attack,
+            FlightOrder.Survey => FleetDuty.Survey,
+            FlightOrder.Move => FleetDuty.Transfer,
+            FlightOrder.Orbit => RoutePhase( unit ) == NavigationPhase.Parked ? FleetDuty.Orbiting : FleetDuty.Transfer,
+            _ => FleetDuty.Holding
+        };
+    }
 }

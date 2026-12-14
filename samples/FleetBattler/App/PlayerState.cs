@@ -410,6 +410,20 @@ internal sealed class PlayerState {
         _cues.Cue( SoundCue.Order );
     }
 
+    // An order from the outliner's quick-order strip: it picks the whole fleet, then sends it like the orders panel.
+    internal void IssueQuickOrder( int squad, QuickOrder order ) {
+        if ( (uint)squad >= (uint)Fleet.SquadCount || Fleet.ShipCount( squad ) == 0 ) return;
+        Selection.Squadron( Fleet, squad, SelectionMode.Replace );
+        Planet = Panels.YardInspector = -1;
+        switch ( order ) {
+            case QuickOrder.Home: Service( ServiceOrder.Retreat ); break;
+            case QuickOrder.Fuel: Rescue( ); break;
+            case QuickOrder.Repair: Service( ServiceOrder.Repair ); break;
+            case QuickOrder.Duty when Fleet.CanAutomate( squad ): ToggleAutomation( ); break;
+            case QuickOrder.Duty: CycleStance( ); break;
+        }
+    }
+
     internal void Rescue( ) {
         if ( Fleet.RescueBlock( Selection.Ships ) is { } reason ) { Notify( reason ); return; }
         int sent = Fleet.Rescue( Selection.Ships );

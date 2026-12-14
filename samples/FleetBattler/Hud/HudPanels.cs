@@ -10,6 +10,8 @@ internal sealed class HudPanels {
     internal int Dispatch, FleetScroll, YardInspector = -1, YardPage;
     internal readonly HashSet<int> ExpandedFleets = [];
     internal bool OutlinerCollapsed;
+    // The fleet whose quick orders show in the outliner: the one last picked there, by fleet id, or -1.
+    internal int OrderFleet = -1;
     internal FleetFilter OutlinerFilter;
     internal bool ShipDetails, BuildCatalog;
     // Whether the shipyard lists warships rather than civilian hulls.
@@ -25,6 +27,7 @@ internal sealed class HudPanels {
     internal void Reset( int dispatch ) {
         FleetScroll = 0;
         ExpandedFleets.Clear();
+        OrderFleet = -1;
         ShipDetails = false;
         YardInspector = -1;
         CatalogLayer = SiteLayer.Orbit;

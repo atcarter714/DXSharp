@@ -19,11 +19,6 @@ internal sealed partial class FleetHud {
         return destination && arrival.Body >= 0 ? $"{fleet.BodyName( arrival.Body )} / {label}" : label;
     }
 
-    private void OutlinerStatus( FleetArrival arrival, FleetSimulation fleet, float speed, float x, float y, float width, string parked ) {
-        _canvas.FitText( arrival.Status == ArrivalStatus.Parked ? parked : ArrivalCaption( arrival, fleet, speed ),
-            x, y, width, .8f, arrival.Status is ArrivalStatus.Stranded or ArrivalStatus.OutOfRange ? EnergyTint : Label );
-    }
-
     private static Vector4 SelectionDetailsArea( Layout layout ) =>
         new( layout.Width - 311, 242, 297, MathF.Min( 246, layout.Bottom - 247 ) );
 
