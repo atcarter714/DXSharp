@@ -67,6 +67,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyColoniesAndStorage );
         AtDayWarp( VerifyPiracy );
         AtDayWarp( VerifyFoodLoop );
+        VerifyCrews( );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
