@@ -4739,6 +4739,10 @@ internal static class FleetQualification {
         Require( FleetHud.SiteProduct( PlanetFacility.Skimmer ) == HudSprite.Ore && FleetHud.SiteProduct( PlanetFacility.Solar ) == HudSprite.Energy &&
             FleetHud.SiteProduct( PlanetFacility.Lab ) == HudSprite.Science && FleetHud.SiteProduct( PlanetFacility.Hydroponics ) == HudSprite.Food &&
             FleetHud.SiteProduct( PlanetFacility.Depot ) is null, "a producer's badge shows what it makes" );
+        // A tile drawn beside its body is where a click finds the structure, though the station flies elsewhere.
+        ReadOnlySpan<Vector4> tiles = [default, new( 400, 300, 26, 16 )];
+        Require( FleetHud.TileAt( tiles, new( 410, 306 ) ) == 1 && FleetHud.TileAt( tiles, new( 600, 600 ) ) < 0 && FleetHud.TileAt( tiles, default ) < 0,
+            "a click on a structure's tile beside its body picks it" );
     }
 
     // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each

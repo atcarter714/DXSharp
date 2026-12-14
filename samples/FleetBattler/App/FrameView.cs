@@ -13,6 +13,9 @@ internal sealed class FrameView( int siteSlots ) {
     internal readonly Vector4[] ScreenBodies = new Vector4[CelestialSystem.BodyCount];
     internal readonly Vector4[] BodyLabels = new Vector4[CelestialSystem.BodyCount];
     internal readonly MapSite[] ScreenSites = new MapSite[siteSlots];
+    // Where the HUD last drew each site's icon tile beside its body, in pixels (x, y, width, height), so a click on the
+    // tile picks the site; zero width when the site has no tile.
+    internal readonly Vector4[] SiteBadges = new Vector4[siteSlots];
     internal int SiteCount;
     internal NavigatorView? Navigator;
 
@@ -52,6 +55,7 @@ internal sealed class FrameView( int siteSlots ) {
     }
 
     internal int PickSite( Vector2 pixel ) {
+        if ( FleetHud.TileAt( SiteBadges.AsSpan( 0, SiteCount ), pixel ) is >= 0 and var tile ) return tile;
         float best = MathF.Pow( MathF.Max( 11, Viewport.Height * 0.013f ), 2 );
         int result = -1;
         for ( int i = 0; i < SiteCount; ++i ) {
@@ -61,6 +65,12 @@ internal sealed class FrameView( int siteSlots ) {
             result = i;
         }
         return result;
+    }
+
+    // Where a picked site is shown: the centre of its tile beside the body, or where it flies when it has none.
+    internal Vector2 SitePoint( int site ) {
+        var tile = SiteBadges[site];
+        return tile.Z > 0 ? new( tile.X + tile.Z / 2, tile.Y + tile.W / 2 ) : ScreenSites[site].Pixel;
     }
 
     internal int PickBody( FleetSimulation fleet, Point pixel ) {

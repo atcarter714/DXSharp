@@ -22,6 +22,8 @@ internal ref struct FlightHudFrame {
     // label candidates, and the drag-select box as two corners.
     internal ReadOnlySpan<Vector4> Bodies;
     internal Span<Vector4> BodyLabels;
+    // Filled as the HUD draws: each site's icon tile beside its body, in pixels, so the next frame's clicks can pick it.
+    internal Span<Vector4> SiteBadges;
     internal Vector4? WaitingDestination;
     internal float WorldPerPixel;
     internal int TrackedBody = -1;
