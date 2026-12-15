@@ -229,7 +229,11 @@ internal sealed partial class FleetSimulation {
 
     // An already flying unit keeps its current goal until a replacement can be planned from its current state.
     // Preview uses an independent flight row and pilot; a rejection never cancels burns or changes orders or AUTO.
-    bool CanReplaceOrbit( FleetSelection unit, in Order order ) {
+    bool CanReplaceOrbit( FleetSelection unit, in Order order ) => ReplaceOrbitBlock( unit, order, out _ ) == OrbitPreviewBlock.None;
+
+    // The first reason a ship of the unit can't take the order now, and which ship.
+    OrbitPreviewBlock ReplaceOrbitBlock( FleetSelection unit, in Order order, out int blocked ) {
+        blocked = -1;
         ref readonly var squad = ref _squads[unit.Squad];
         var flight = _flight!;
         var pilots = _pilots!;
@@ -238,9 +242,11 @@ internal sealed partial class FleetSimulation {
             if ( unit.IsShip && ship != unit.Ship || !Alive( ship ) || HeldOnVoyage( ship ) || !pilots.Active[ship] ||
                  pilots.Phase[ship] is PilotPhase.Idle or PilotPhase.Arrived or PilotPhase.Lost or PilotPhase.Stranded ) continue;
             var goal = SolGoal( order, ship, ship - squad.First );
-            if ( _assigned![ship] != goal && !preview.CanStart( SolSystem, flight, ship, goal, SolNow, pilots.TurnSeconds ) ) return false;
+            if ( _assigned![ship] == goal ) continue;
+            var block = preview.Check( SolSystem, flight, ship, goal, SolNow, pilots.TurnSeconds );
+            if ( block != OrbitPreviewBlock.None ) { blocked = ship; return block; }
         }
-        return true;
+        return OrbitPreviewBlock.None;
     }
 
     OrbitOrderPreview? _orbitPreview;
@@ -666,6 +672,27 @@ internal sealed partial class FleetSimulation {
         if ( leg.State != LegState.Departing || !_flight!.Planned[ship] ) return null;
         double ignition = _flight.BurnStart( ship );
         return ignition > SolNow ? ignition : null;
+    }
+
+    // What a player should hear right after ordering a unit to a body when the trip won't start at once: a route its
+    // propellant can't fly, no transfer yet, or a departure window still days away. Null when it simply leaves.
+    internal string? RouteNotice( FleetSelection unit, int body ) {
+        if ( !TrueScale || _pilots is not { } pilots || RouteShip( unit ) is not (>= 0 and var ship) ) return null;
+        string name = BodyName( body ), who = ShipName( ship ) ?? RoleName( Role( unit.Squad ) );
+        if ( pilots.Phase[ship] == PilotPhase.Stranded )
+            return pilots.Failure[ship] switch {
+                PilotFailure.Range or PilotFailure.Propellant when pilots.RequiredDeltaV[ship] > 0 =>
+                    $"{who} CAN'T REACH {name}: NEEDS {pilots.RequiredDeltaV[ship]:0.0} KM/S, HAS {SolDeltaV( ship ):0.0} / SEND A TANKER OR A LONGER-RANGED HULL",
+                PilotFailure.Range or PilotFailure.Propellant => $"{who} LACKS PROPELLANT FOR {name} / REFUEL OR SEND A TANKER",
+                PilotFailure.NoTransfer => $"NO SAFE TRANSFER TO {name} YET / {who} HOLDS AND RETRIES",
+                PilotFailure.TargetLost => $"{name} CAN'T BE TRACKED / ORDER CANCELED",
+                _ => $"{who} CAN'T PLOT A ROUTE TO {name}"
+            };
+        if ( SolDeparture( ship ) is { } departure && departure - SolNow > 86_400 ) {
+            int days = (int)Math.Ceiling( (departure - SolNow) / 86_400 );
+            return $"{who} TO {name} / LEAVES IN {days} DAY{(days == 1 ? "" : "S")} ON THE NEXT TRANSFER WINDOW";
+        }
+        return null;
     }
 
     internal int DepartureTicks( FleetSelection unit ) {

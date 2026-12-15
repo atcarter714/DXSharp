@@ -345,6 +345,9 @@ internal sealed partial class FleetSimulation {
         return squad.Alive == 0 ? squad.Center : sum.Mean( squad.Alive );
     }
 
+    // A ship flying an order of its own rather than its squad's.
+    internal bool FliesAlone( int ship ) => (uint)ship < (uint)Count && _ships.Orders[ship].Detached;
+
     private Order EffectiveOrder( FleetSelection selected ) => selected.IsShip && _ships.Orders[selected.Ship].Detached
         ? _ships.Orders[selected.Ship] : _squads[selected.Squad].Order;
 
@@ -459,6 +462,32 @@ internal sealed partial class FleetSimulation {
         }
         SetOrder( selected, order );
         return true;
+    }
+
+    // Why Orbit would refuse this unit and body right now, in words a notice can show, or null when it would take it.
+    internal string? OrbitBlock( FleetSelection selected, int body ) {
+        if ( (uint)body >= (uint)_bodyStore.Poses.Length ) return "NO SUCH BODY";
+        string name = BodyName( body );
+        if ( Frontier && !CanReach( selected, body ) ) {
+            if ( IsSol && body == CelestialSystem.OuterBelt ) return $"{name} NEEDS THE LONG BURN DRIVE / RESEARCH IT FIRST";
+            float au = SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) );
+            float reach = SolarCatalog.Scale.UnpoweredReachAu * Flight( selected.Squad ).Range;
+            return $"{name} IS {au:0.0} AU OUT, PAST THIS HULL'S {reach:0.0} AU REACH / RESEARCH LONG BURN DRIVE";
+        }
+        if ( !TrueScale || !IsPlayerSquad( selected.Squad ) || _stepping || _dutyOrder ) return null;
+        var order = OrbitalOrder( selected, body, survey: false );
+        order.Construction = 0;
+        order.Service = ServiceOrder.None;
+        order.Settlement = false;
+        order.Objective = NavigationObjective;
+        var block = ReplaceOrbitBlock( selected, order, out int ship );
+        string who = ship >= 0 ? ShipName( ship ) ?? "A SHIP" : "A SHIP";
+        return block switch {
+            Orbits.OrbitPreviewBlock.Burning => $"{who} IS MID-BURN / ORDER {name} AGAIN WHEN THE BURN ENDS",
+            Orbits.OrbitPreviewBlock.NoRoute => $"NO TRANSFER TO {name} FROM HERE NOW / TRY AGAIN LATER OR FROM ORBIT",
+            Orbits.OrbitPreviewBlock.Propellant => $"{who} LACKS PROPELLANT FOR {name} / REFUEL AT A DEPOT OR TANKER",
+            _ => null
+        };
     }
 
     private Order OrbitalOrder( FleetSelection selected, int body, bool survey ) {

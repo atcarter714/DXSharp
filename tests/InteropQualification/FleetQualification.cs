@@ -77,6 +77,7 @@ internal static class FleetQualification {
         VerifyBurnsFaceThrust( );
         VerifyLunarRoute( );
         VerifySmallBodyArrivals( );
+        VerifyOrderReasons( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -795,6 +796,33 @@ internal static class FleetQualification {
         Require( approaches > 3 && kink < 8 && nearest > marsRadius,
             $"the Mars approach route swings smoothly into orbit and never into the planet ({approaches} looks, sharpest turn {kink:F1} degrees, closest {nearest:F0} km of {marsRadius:F0})" );
         Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
+    }
+
+    // An order the ships can't carry out says why: an out-of-reach target names the propellant it needs, the drive gate
+    // names the research, and a repeated refusal shows again rather than doing nothing.
+    private static void VerifyOrderReasons( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var player = new PlayerState( fleet, new FleetCampaign( fleet, 37 ), null, new RecordedCues( ), galaxy: false );
+        FleetSelection scout = new( 0 );
+        int pallas = SolarCatalog.Find( "pallas" ), ceres = SolarCatalog.Find( "ceres" );
+        Require( fleet.OrbitBlock( scout, CelestialSystem.OuterBelt ) is { } belt && belt.Contains( "LONG BURN DRIVE" ) &&
+            fleet.OrbitBlock( scout, ceres ) is null,
+            $"the drive gate names the research it needs ({fleet.OrbitBlock( scout, CelestialSystem.OuterBelt )})" );
+        player.Selection.Clear( );
+        player.Selection.Squadron( fleet, 0, SelectionMode.Replace );
+        player.PlanetOrder( PlanetAction.Orbit, CelestialSystem.OuterBelt );
+        Require( player.Notices[0].Text is { } refused && refused.Contains( "LONG BURN DRIVE" ) && fleet.RouteTicks( scout ) == 0,
+            $"a refused orbit order says why instead of a generic notice ({player.Notices[0].Text})" );
+        player.PlanetOrder( PlanetAction.Orbit, pallas );
+        string pallasNotice = player.Notices[0].Text ?? "";
+        Require( pallasNotice.Contains( "CAN'T REACH PALLAS" ) && pallasNotice.Contains( "KM/S" ) &&
+            fleet.RouteExceedsRange( scout ),
+            $"Pallas's inclined orbit is past the scout's propellant, and the order says so at once ({player.Notices[0].Text})" );
+        player.PlanetOrder( PlanetAction.Orbit, ceres );
+        Require( player.Notices[0].Text is { } ceresNotice && ceresNotice.Contains( "CERES" ) && !ceresNotice.Contains( "CAN'T" ),
+            $"a reachable target is ordered and named ({player.Notices[0].Text})" );
+        Console.WriteLine( $"PASS: order reasons ({pallasNotice})." );
     }
 
     internal static void VerifyScoutToMars( ) {

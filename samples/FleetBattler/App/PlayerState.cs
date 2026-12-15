@@ -587,7 +587,8 @@ internal sealed class PlayerState {
     }
 
     internal void Notify( string text ) {
-        if ( string.Equals( Notices[0].Text, text, StringComparison.Ordinal ) ) return;
+        // The same notice again starts its timer over, so a repeated refusal still shows rather than doing nothing.
+        if ( string.Equals( Notices[0].Text, text, StringComparison.Ordinal ) ) { Notices[0] = new( text, Environment.TickCount64 ); return; }
         Notices.AsSpan( 0, Notices.Length - 1 ).CopyTo( Notices.AsSpan( 1 ) );
         Notices[0] = new( text, Environment.TickCount64 );
     }
@@ -626,11 +627,13 @@ internal sealed class PlayerState {
         }
         if ( action == PlanetAction.Orbit ) {
             if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS TO ORBIT" ); return; }
+            // Ask why first: once Issue has taken some of the selection, the rest's reason no longer matters.
+            string? block = Selection.OrbitBlock( Fleet, body );
             if ( !Selection.Issue( Fleet, default, orbit: body ) ) {
-                Notify( "ORBIT ORDER UNAVAILABLE / CHECK RANGE OR WAIT FOR BURN END" );
+                Notify( block ?? $"{Fleet.BodyName( body )} ORBIT UNAVAILABLE NOW" );
                 return;
             }
-            Notify( $"{SelectionName( )} TRANSFER TO {Fleet.BodyName( body )}" );
+            Notify( Selection.RouteNotice( Fleet, body ) ?? $"{SelectionName( )} TRANSFER TO {Fleet.BodyName( body )}" );
             _cues.Cue( SoundCue.Order );
             return;
         }
@@ -657,13 +660,13 @@ internal sealed class PlayerState {
         }
         if ( action == PlanetAction.Survey ) {
             if ( status.Surveyed ) { Notify( "SURVEY ALREADY COMPLETE" ); return; }
-            if ( Fleet.RequiresDrive( body ) && !Fleet.DriveUpgrade ) { Notify( "OUTER BELT REQUIRES LONG BURN DRIVE" ); return; }
+            if ( Fleet.RequiresDrive( body ) && !Fleet.DriveUpgrade ) { Notify( $"{Fleet.BodyName( body )} REQUIRES LONG BURN DRIVE" ); return; }
             if ( status.SurveyUnit is { } assigned ) { Notify( $"{UnitName( assigned )} ALREADY ASSIGNED" ); return; }
             if ( Selection.SurveyUnit( Fleet ) is not { } unit || !Fleet.BeginSurvey( unit, body ) ) {
                 Notify( Fleet.Frontier ? "SELECT YOUR SCIENCE SCOUT" : "SELECT ONE SHIP OR ONE SQUAD" );
                 return;
             }
-            Notify( $"{UnitName( unit )} SURVEYING {Fleet.BodyName( body )}" );
+            Notify( Fleet.RouteNotice( unit, body ) ?? $"{UnitName( unit )} SURVEYING {Fleet.BodyName( body )}" );
             _cues.Cue( SoundCue.SurveyAssign );
             return;
         }
