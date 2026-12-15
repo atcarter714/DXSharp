@@ -19,7 +19,7 @@ The Frontier scenario opens at Earth with one science scout, two constructors, 5
 | Space / − / + | Pause or resume, slow down, or speed up. Both maps offer 0.125× through 32× |
 | Scroll / middle-drag / arrow keys | Zoom around the locked body or the pointer. Middle-drag, WASD and arrows pan and release the camera lock |
 | Shift + middle-drag / Home / End / F / Shift + F | Tilt and rotate the view, reset to Earth, frame the whole system, follow the inspected body or selected unit, or inspect the selected ship up close in Sol. Double-click also follows a body |
-| System navigator | The bottom-center panel names the focused body, or the planet nearest the camera's distance from the Sun, with its distance in AU. Click the arrows to step inward or outward, and the center to frame that body and its moons |
+| System navigator | The bottom-center panel names the focused body, or the planet nearest the camera's distance from the Sun, with its distance in AU. Click the big arrows to step inward or outward between planets, and the center to frame that body and its moons. The small arrows inside them cycle what is around here: a planet's moons, innermost first, or out among the asteroids and dwarf planets the small bodies circling the Sun, each followed by its own moons |
 | G / F11 / M | Galaxy map / fullscreen / mute |
 
 ## Playing Frontier

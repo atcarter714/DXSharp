@@ -198,7 +198,7 @@ internal sealed class WindowQualification {
                 if ( _view.Navigator is not { Next: >= 0 } navigator )
                     throw new InvalidOperationException( "The system navigator needs an outward destination." );
                 float hudScale = HudCanvas.ScaleFor( _view.Viewport.Width, _view.Viewport.Height );
-                int arrowX = (int)(_view.Viewport.Width / 2f + 105 * hudScale);
+                int arrowX = (int)(_view.Viewport.Width / 2f + 121 * hudScale);
                 int arrowY = (int)(_view.Viewport.Height - 38 * hudScale);
                 nint arrow = (arrowY << 16) | (arrowX & 0xffff);
                 SendWindowMessage( window.Handle, LeftDownMessage, 1, arrow );

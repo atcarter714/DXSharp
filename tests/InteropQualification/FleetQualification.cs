@@ -3716,6 +3716,32 @@ internal static class FleetQualification {
         Require( SystemNavigator.Resolve( fleet, moon, default, 1 ) is { Current: moon, Previous: earth, Next: mars, Focused: true } &&
             !SystemNavigator.IsMajor( fleet, moon ) && !SystemNavigator.IsMajor( fleet, SolarCatalog.Ceres ) && SystemNavigator.IsMajor( fleet, jupiter ),
             "a focused moon steps back to its planet and only the Sun and planets are stops" );
+        // The small arrows step through what is around here: a planet's moons innermost first, or the small bodies
+        // circling the Sun inner to outer, each followed by its moons; from a moonless planet, the nearest of those.
+        int io = SolarCatalog.Find( "io" ), callisto = SolarCatalog.Find( "callisto" ), phobos = SolarCatalog.Find( "phobos" ),
+            deimos = SolarCatalog.Find( "deimos" ), pluto = SolarCatalog.Find( "pluto" ), charon = SolarCatalog.Find( "charon" ),
+            arrokoth = SolarCatalog.Find( "arrokoth" ), vesta = SolarCatalog.Find( "vesta" ), ceres = SolarCatalog.Ceres;
+        var atJupiter = SystemNavigator.Resolve( fleet, jupiter, default, 1 );
+        var atMars = SystemNavigator.Resolve( fleet, mars, default, 1 );
+        var atDeimos = SystemNavigator.Resolve( fleet, deimos, default, 1 );
+        Require( atJupiter is { MinorNext: var first, MinorPrevious: var last, MinorIndex: 0, Moons: true } && first == io && last == callisto &&
+                 atMars is { MinorNext: var near, MinorCount: 3 } && near == phobos && atDeimos is { MinorNext: mars, MinorIndex: 2, Moons: true } &&
+                 SystemNavigator.Resolve( fleet, earth, default, 1 ) is { MinorNext: moon, MinorPrevious: moon },
+            $"at a planet the small arrows cycle its moons, innermost first (Jupiter {atJupiter}, Mars {atMars}, Deimos {atDeimos})" );
+        var atCeres = SystemNavigator.Resolve( fleet, ceres, default, 1 );
+        var atPluto = SystemNavigator.Resolve( fleet, pluto, default, 1 );
+        var atVenus = SystemNavigator.Resolve( fleet, venus, default, 1 );
+        Require( atCeres is { Moons: false, MinorIndex: >= 0 } && fleet.CatalogBody( atCeres.MinorNext ).Axis > fleet.CatalogBody( ceres ).Axis &&
+                 atPluto.MinorNext == charon && SystemNavigator.Resolve( fleet, arrokoth, default, 1 ).MinorNext == vesta &&
+                 atVenus is { MinorPrevious: -1 } && atVenus.MinorNext == vesta && star.MinorNext == vesta,
+            $"out among the small bodies the arrows step outward through them and their moons (Ceres {atCeres}, Pluto {atPluto}, Venus {atVenus})" );
+        // The small arrows sit inside the big ones and each part of the bar answers its own click.
+        float scale = HudCanvas.ScaleFor( 1280, 800 ), barX = (1280 / scale - 268) / 2, barY = 800 / scale - 64 + 8 + 17;
+        HudHit At( float x ) => FleetHud.Hit( new Vector2( barX + x, barY ) * scale, 1280, 800, fleet, -1, navigator: true );
+        Require( At( 10 ) == new HudHit( HudAction.Navigate, -1 ) && At( 33 ) == new HudHit( HudAction.Navigate, -2 ) &&
+                 At( 134 ) == new HudHit( HudAction.Navigate, 0 ) && At( 268 - 33 ) == new HudHit( HudAction.Navigate, 2 ) &&
+                 At( 268 - 10 ) == new HudHit( HudAction.Navigate, 1 ),
+            "the navigator's big arrows, small arrows and centre each take their own click" );
         float frame = SystemNavigator.FrameZoom( fleet, jupiter );
         Require( frame * fleet.BoardRadius > fleet.Bodies[jupiter].Radius * 5 && frame >= SolarCatalog.Get( 23 ).Axis &&
             SystemNavigator.FrameZoom( fleet, 0 ) > SolarCatalog.Axis( 1.524f ),

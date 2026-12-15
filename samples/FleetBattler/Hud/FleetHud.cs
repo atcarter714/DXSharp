@@ -523,9 +523,10 @@ internal sealed partial class FleetHud {
         int Seconds( int ticks ) => (int)Math.Ceiling( ticks * FleetSimulation.StepSeconds / (speed) );
     }
 
-    // Bottom-center body navigator: previous, current body, next. Hidden when the bar is too narrow to keep the status text.
+    // Bottom-center body navigator: previous, current body, next, with small arrows inside the big ones that step through
+    // the moons or small bodies around here. Hidden when the bar is too narrow to keep the status text.
     private static Vector4? Navigator( Layout layout ) {
-        const float width = 236;
+        const float width = 268;
         float x = (layout.Width - width) / 2;
         return x < 230 ? null : new( x, layout.Bottom + 8, width, 34 );
     }
@@ -541,17 +542,27 @@ internal sealed partial class FleetHud {
         _canvas.Rect( x + bar.Z - 24, y + 6, 22, 22, view.Next >= 0 ? Active : Panel );
         _canvas.Bitmap( LeftArrow, x + 10, y + 13, 1.15f, view.Previous >= 0 ? White : Disabled );
         _canvas.Text( ">", x + bar.Z - 16, y + 13, 1.15f, view.Next >= 0 ? White : Disabled );
+        // The small arrows: moons at a planet that has them, otherwise the small bodies circling the star.
+        _canvas.Rect( x + 27, y + 9, 13, 16, view.MinorPrevious >= 0 ? Active : Panel );
+        _canvas.Rect( x + bar.Z - 40, y + 9, 13, 16, view.MinorNext >= 0 ? Active : Panel );
+        _canvas.Bitmap( LeftArrow, x + 31, y + 14, .8f, view.MinorPrevious >= 0 ? White : Disabled );
+        _canvas.Text( ">", x + bar.Z - 36, y + 14, .8f, view.MinorNext >= 0 ? White : Disabled );
         if ( view.Current < 0 ) return;
         // A shaded disc in the body's own color stands in for its icon; clicking it focuses the body.
         var color = fleet.TrueScale ? new Vector4( fleet.CatalogBody( view.Current ).Color, 1 ) : view.Current == 0 ? SpaceDraw.Amber : Label;
-        _canvas.Add( new( x + 31, y + 4, 26, 26 ), color * 1.6f, 0, 0, GlyphKind.Disc );
-        _canvas.FitText( fleet.BodyName( view.Current ), x + 63, y + 7, bar.Z - 92, 1.2f, view.Focused ? SpaceDraw.Cyan : White );
-        Span<char> line = stackalloc char[28];
+        _canvas.Add( new( x + 44, y + 4, 26, 26 ), color * 1.6f, 0, 0, GlyphKind.Disc );
+        _canvas.FitText( fleet.BodyName( view.Current ), x + 76, y + 7, bar.Z - 120, 1.2f, view.Focused ? SpaceDraw.Cyan : White );
+        Span<char> where = stackalloc char[16];
+        int at;
+        if ( view.MinorIndex > 0 && view.Moons ) where.TryWrite( $"MOON {view.MinorIndex}/{view.MinorCount - 1}", out at );
+        else if ( view.MinorIndex == 0 && view.Moons ) where.TryWrite( $"{view.MinorCount - 1} MOON{(view.MinorCount == 2 ? "" : "S")}", out at );
+        else if ( view.MinorIndex >= 0 ) where.TryWrite( $"MINOR {view.MinorIndex + 1}/{view.MinorCount}", out at );
+        else { (view.Focused ? "FOCUSED" : "NEAREST").AsSpan( ).CopyTo( where ); at = 7; }
+        Span<char> line = stackalloc char[32];
         int length;
-        string state = view.Focused ? "FOCUSED" : "NEAREST";
-        if ( view.DistanceAu >= 0 ) line.TryWrite( $"{view.DistanceAu:0.00} AU  /  {state}", out length );
-        else line.TryWrite( $"{state}", out length );
-        _canvas.FitText( line[..length], x + 63, y + 22, bar.Z - 92, .9f, Label );
+        if ( view.DistanceAu >= 0 ) line.TryWrite( $"{view.DistanceAu:0.00} AU  /  {where[..at]}", out length );
+        else { where[..at].CopyTo( line ); length = at; }
+        _canvas.FitText( line[..length], x + 76, y + 22, bar.Z - 120, .9f, Label );
     }
 
     // Lower ranks are labelled first: the selected body, the Sun, planets, then small bodies and moons.
@@ -699,7 +710,9 @@ internal sealed partial class FleetHud {
         if ( navigator && Navigator( layout ) is { } bar ) {
             if ( Contains( p, bar.X, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, -1 );
             if ( Contains( p, bar.X + bar.Z - 26, bar.Y, 26, bar.W ) ) return new( HudAction.Navigate, 1 );
-            if ( Contains( p, bar.X + 30, bar.Y, bar.Z - 60, bar.W ) ) return new( HudAction.Navigate, 0 );
+            if ( Contains( p, bar.X + 26, bar.Y, 16, bar.W ) ) return new( HudAction.Navigate, -2 );
+            if ( Contains( p, bar.X + bar.Z - 42, bar.Y, 16, bar.W ) ) return new( HudAction.Navigate, 2 );
+            if ( Contains( p, bar.X + 42, bar.Y, bar.Z - 84, bar.W ) ) return new( HudAction.Navigate, 0 );
         }
         if ( Contains( p, layout.Width - 127, layout.Bottom + 14, 104, 21 ) ) return fleet.IsSol ? new( HudAction.ExpeditionRoute ) : fleet.Frontier ? new( HudAction.Command, (int)CommandAction.Orders ) : new( HudAction.Wing );
         if ( !panels.OutlinerCollapsed && p.X >= 23 && p.X < 162 && p.Y >= 106 ) {
