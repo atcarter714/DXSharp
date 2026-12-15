@@ -12,7 +12,7 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
     int ScienceBase, int LabStore, int ObservatoryStore, int UpgradeStore, int GrantPercent,
     int[] StructureUpkeep, int UpgradeUpkeep, int FleetUpkeep, int HomeworldEnergy, int SolarYieldPercent,
     int ManufacturingPercent, int ManufacturingMax, int ResearchDrawPercent, int SiteDraw, int HullDraw, int SunlightMaxPercent,
-    int OreFleetUpkeep, int OreSiteUpkeep ) {
+    int OreFleetUpkeep, int OreSiteUpkeep, int HomeworldFloor, int HomeworldTaperDays, int BurnPercent, int BurnWork ) {
 
     internal static EconomyTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -34,7 +34,9 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
             Int( "datacenter", "manufacturingPercent", 0, 100 ), Int( "datacenter", "manufacturingMax", 0, 90 ),
             Int( "research-power", "percent", 0, 1000 ), Int( "construction-power", "site", 0, 100 ), Int( "construction-power", "hull", 0, 100 ),
             Int( "solar-yield", "maxSunlight", 100, 1000 ),
-            Int( "ore-upkeep", "naval", 0, 100 ), Int( "ore-upkeep", "offworld", 0, 100 ) );
+            Int( "ore-upkeep", "naval", 0, 100 ), Int( "ore-upkeep", "offworld", 0, 100 ),
+            Int( "homeworld-energy", "floor", 0, 1000 ), Int( "homeworld-energy", "taperDays", 0, 100_000 ),
+            Int( "science-burn", "percent", 0, 100 ), Int( "science-burn", "work", 0, 10_000 ) );
 
         // Weekly energy each online structure draws, by structure id. A structure the row leaves out draws nothing; farms
         // draw what food.json gives them on top.
@@ -50,6 +52,11 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
             return upkeep;
         }
     }
+
+    // Earth's weekly grid share on a campaign day: the starting value, falling evenly to the floor over the taper.
+    internal int HomeworldEnergyOn( double day ) =>
+        HomeworldTaperDays <= 0 || day >= HomeworldTaperDays ? Math.Min( HomeworldEnergy, HomeworldFloor )
+            : HomeworldEnergy - (int)((HomeworldEnergy - Math.Min( HomeworldEnergy, HomeworldFloor )) * Math.Max( 0, day ) / HomeworldTaperDays);
 
     // Rounds up, so a price never drops to zero and never comes out lower than the catalogue's.
     internal static int Percent( int value, int percent ) => value <= 0 ? value : checked((value * percent + 99) / 100);

@@ -259,7 +259,9 @@ internal sealed partial class FleetHud {
                 if ( active ) {
                     Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
                     if ( fleet.ResearchSuppliedByLabs )
-                        _canvas.FitText( $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", labLeft, action + 1, labWidth, .9f, ScienceTint );
+                        _canvas.FitText( fleet.BurnSpeedPercent > 0
+                            ? $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI / RESERVE BURN +{fleet.BurnSpeedPercent}% SPEED"
+                            : $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 } else if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
                     _canvas.FitText( $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 Button( right, action, detail, active ? "CANCEL PROJECT" : stepOffer ? $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}"

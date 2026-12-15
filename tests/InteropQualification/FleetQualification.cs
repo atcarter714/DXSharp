@@ -74,6 +74,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
         AtDayWarp( VerifyOreUpkeep );
+        AtDayWarp( VerifyScienceBurn );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
@@ -1946,6 +1947,36 @@ internal static class FleetQualification {
         Require( fleet.FoodWeek( moon ).Produced == greenhouse && fleet.FoodWeek( europa ).Produced == hydroponics + bioreactor,
             "each settlement credits the farms' output" );
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
+    }
+
+    // A full science store speeds research up: each week the running project burns economy.json's share of the science its
+    // funding no longer needs into research work. Earth's own grid is a starting bonus that tapers to its floor.
+    private static void VerifyScienceBurn( ) {
+        var table = FleetSimulation.Economy;
+        Require( table.HomeworldEnergyOn( 0 ) == table.HomeworldEnergy && table.HomeworldEnergyOn( table.HomeworldTaperDays ) == table.HomeworldFloor &&
+            table.HomeworldEnergyOn( table.HomeworldTaperDays / 2 ) is var middle && middle < table.HomeworldEnergy && middle > table.HomeworldFloor &&
+            table.HomeworldFloor < table.HomeworldEnergy,
+            $"Earth's grid share tapers from {table.HomeworldEnergy} to {table.HomeworldFloor} over {table.HomeworldTaperDays} days" );
+        FleetSimulation Start( int science ) {
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+            fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+            fleet.PlayerFaction.Science = science;
+            return fleet;
+        }
+        var full = Start( 0 );
+        full.PlayerFaction.Science = full.ResourceCapacity.Science;
+        var empty = Start( 0 );
+        Require( full.Science == full.ResourceCapacity.Science && full.BurnSpeedPercent > 0 && empty.BurnSpeedPercent == 0,
+            $"a full store offers a burn and an empty one doesn't (+{full.BurnSpeedPercent}%)" );
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < week + 1; ++tick ) { full.Step( ); empty.Step( ); }
+        Require( full.ScienceBurned > 0 && empty.ScienceBurned == 0 && full.ResearchRemaining < empty.ResearchRemaining &&
+            full.Science < full.ResourceCapacity.Science,
+            $"a week's burn spends {full.ScienceBurned} stored science and shortens the project ({full.ResearchRemaining} against {empty.ResearchRemaining} ticks left)" );
+        Console.WriteLine( $"PASS: science burn ({full.ScienceBurned} science a week, {full.ResearchRemaining} against {empty.ResearchRemaining} ticks; Earth grid {table.HomeworldEnergy} to {table.HomeworldFloor})." );
     }
 
     // Spare parts in a campaign: every warship and every finished structure away from Earth consumes economy.json's

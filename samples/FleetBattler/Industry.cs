@@ -98,8 +98,10 @@ internal sealed partial class FleetSimulation {
     internal int ShipsLaunched { get; private set; }
     internal int CorvettesLaunched { get; private set; }
     // A campaign's homeworld grid and arrays deliver economy.json's share; a skirmish or sandbox keeps the catalogue figures.
-    internal int EnergyIncome => (Established ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
+    internal int EnergyIncome => (Established ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
         SolarIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
+    // Earth's share of its own grid this week: a starting bonus that tapers as the campaign goes on (economy.json).
+    internal int HomeworldGrid => Economy.HomeworldEnergyOn( Pacing.DaysOf( Tick ) );
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (FrontierProgression ? CampaignUpkeep( ) : (NavalUsed + 1) / 2 +
         (_sites.OnlineCount( PlanetFacility.Lab, Tick ) + _sites.OnlineCount( PlanetFacility.Yard, Tick ) + _sites.OnlineCount( PlanetFacility.Depot, Tick ) + _sites.OnlineCount( PlanetFacility.Observatory, Tick )) / 3) +
         // Grow lights and bioreactors run on power, at the weekly draw food.json gives each farm.
@@ -153,7 +155,7 @@ internal sealed partial class FleetSimulation {
     // observatories. Only a frontier campaign has an economy; elsewhere every world reads zero.
     internal BodyOutput OutputAt( int body ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
-        int energy = (Established && body == Homeworld ? FrontierProgression ? Economy.HomeworldEnergy : EarthOutput : 0) +
+        int energy = (Established && body == Homeworld ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
             SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
@@ -300,8 +302,31 @@ internal sealed partial class FleetSimulation {
             lab._researchScience += applied + matched;
             science -= applied;
             Science -= matched;
+            // Stored science the project's funding no longer needs is burned to shorten the work, a share each week, so a
+            // full store speeds research up instead of overflowing.
+            int spare = Science + science - (lab.ResearchScienceRequired - lab._researchScience);
+            int burn = Math.Min( Math.Max( 0, spare ) * Economy.BurnPercent / 100, lab._researchWork / Math.Max( 1, Economy.BurnWork ) );
+            if ( burn > 0 && lab._researchWork > 0 ) {
+                int fromIncome = Math.Min( burn, science );
+                science -= fromIncome;
+                Science -= burn - fromIncome;
+                lab._researchWork -= burn * Economy.BurnWork;
+                lab.ScienceBurned = burn;
+            } else lab.ScienceBurned = 0;
         }
         Science = Math.Min( ResourceCapacity.Science, Science + science );
+    }
+
+    // Science burned into research work at the last weekly settlement, for the research desk.
+    internal int ScienceBurned { get; private set; }
+    // Weekly work the burn would add now, as a share of the labs' own weekly work.
+    internal int BurnSpeedPercent {
+        get {
+            if ( ActiveResearch is null || ResearchRate == 0 ) return 0;
+            int spare = Math.Max( 0, Science - (ResearchScienceRequired - _researchScience) );
+            long weekly = (long)ResearchRate * Pacing.Table.ProductionCycleTicks;
+            return (int)Math.Min( 999, spare * Economy.BurnPercent / 100 * (long)Economy.BurnWork * 100 / Math.Max( 1, weekly ) );
+        }
     }
 
     private void AdvanceIndustry( ) {
