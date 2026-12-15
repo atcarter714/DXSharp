@@ -862,11 +862,12 @@
       "branch": "Computing",
       "era": "Orbit",
       "name": "Parallel Computing",
-      "benefit": "RESEARCH THROUGHPUT / DATACENTERS",
+      "benefit": "DATACENTERS / SERIAL SHARE -10 POINTS",
       "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently, and open compute datacenters that trade power for research and production speed.",
       "artwork": "Lab",
       "work": 1700,
       "researchThroughput": 1,
+      "serialCut": 10,
       "science": 45,
       "energy": 20,
       "requires": [
@@ -914,7 +915,7 @@
       "branch": "Computing",
       "era": "Jovian",
       "name": "Distributed Intelligence",
-      "benefit": "REDUCE FLEET ENERGY UPKEEP",
+      "benefit": "FLEET UPKEEP -2 / SERIAL SHARE -6 POINTS",
       "description": "Local autonomous agents coordinate computation and resource use without continuous centralized supervision.",
       "artwork": "Lab",
       "work": 3200,
@@ -924,6 +925,7 @@
         "MachinePerception",
         "FleetLogistics"
       ],
+      "serialCut": 6,
       "upkeepReduction": 2
     },
     {
@@ -1285,6 +1287,115 @@
       "requires": [
         "sol.optical-interconnects",
         "MachinePerception"
+      ]
+    },
+    {
+      "id": "sol.asynchronous-optimization",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Asynchronous Optimization",
+      "benefit": "AMDAHL SERIAL SHARE -6 POINTS",
+      "description": "Solvers that tolerate stale gradients let thousands of workers update shared models without waiting on each other, so less of every research run sits idle behind a lock and more datacenters actually pay off.",
+      "artwork": "Lab",
+      "energy": 26,
+      "science": 52,
+      "work": 1900,
+      "serialCut": 6,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.immersion-cooling",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Two-Phase Immersion Cooling",
+      "benefit": "DATACENTER POWER -2 PER WEEK",
+      "description": "Racks sunk in a dielectric that boils off the chips and condenses on the radiators carry heat away with almost no pumping or fan power, so a datacenter's draw is mostly the computing itself.",
+      "artwork": "Lab",
+      "energy": 28,
+      "science": 50,
+      "work": 1900,
+      "computeUpkeepCut": 2,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.cryogenic-cmos",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Cryogenic CMOS",
+      "benefit": "+2 COMPUTE AT SITES BELOW 170 K",
+      "description": "Below about a hundred kelvin, leakage current all but vanishes and wires conduct far better, so chips run faster on less power. Holding them there costs little where the ground is already cold: the outer belt, the giant planets' moons and beyond. Needs field data from Ceres.",
+      "artwork": "Lab",
+      "energy": 34,
+      "science": 72,
+      "work": 2400,
+      "coldCompute": 2,
+      "surveys": [
+        "ceres"
+      ],
+      "requires": [
+        "sol.optical-interconnects",
+        "sol.immersion-cooling"
+      ]
+    },
+    {
+      "id": "sol.research-agents",
+      "branch": "Computing",
+      "era": "Jovian",
+      "name": "Automated Research Agents",
+      "benefit": "SERIAL SHARE -6 / +1 LAB THROUGHPUT",
+      "description": "Model-driven agents plan experiments, run the simulations and read the results around the clock, taking the hand-offs between teams off the critical path of every project.",
+      "artwork": "Lab",
+      "energy": 42,
+      "science": 100,
+      "work": 3100,
+      "serialCut": 6,
+      "researchThroughput": 1,
+      "requires": [
+        "DistributedIntelligence",
+        "sol.asynchronous-optimization"
+      ]
+    },
+    {
+      "id": "sol.superconducting-logic",
+      "branch": "Computing",
+      "era": "Outer",
+      "name": "Superconducting Logic",
+      "benefit": "+4 COMPUTE BELOW 70 K / DC POWER -2",
+      "description": "Single-flux-quantum circuits switch with a hundred-thousandth of a transistor's energy, but only within a few kelvin of absolute zero. Around Uranus and beyond, the cryocoolers that hold them there are small. Needs field data from Miranda.",
+      "artwork": "Lab",
+      "energy": 50,
+      "science": 120,
+      "work": 3600,
+      "deepColdCompute": 4,
+      "computeUpkeepCut": 2,
+      "surveys": [
+        "miranda"
+      ],
+      "requires": [
+        "sol.cryogenic-cmos",
+        "sol.neuromorphic-cores"
+      ]
+    },
+    {
+      "id": "deep.reversible-computing",
+      "branch": "Computing",
+      "era": "Interstellar",
+      "name": "Reversible Computing",
+      "benefit": "NEAR THE LANDAUER LIMIT: DC POWER -3 / SERIAL -4",
+      "description": "Logic that never erases a bit need not pay Landauer's price of kT ln 2 per bit, so adiabatic circuits recover most of the energy they switch with. The last large gain in computing efficiency the physics allows.",
+      "artwork": "Lab",
+      "energy": 70,
+      "science": 170,
+      "work": 4200,
+      "computeUpkeepCut": 3,
+      "serialCut": 4,
+      "requires": [
+        "sol.superconducting-logic",
+        "sol.research-agents"
       ]
     },
     {

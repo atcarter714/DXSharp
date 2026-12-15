@@ -245,7 +245,7 @@ internal sealed partial class FleetHud {
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.FarmOutput( body, facility ), fleet.PowerShortage ? "FOOD/WK / BROWNOUT" : "FOOD / WEEK"),
                     PlanetFacility.Greenhouse => (fleet.FarmOutput( body, facility ), $"FOOD / WEEK / {fleet.Sunlight( body )}% SUN"),
-                    PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : "COMPUTE / RESEARCH"),
+                    PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : SiteClimateText( fleet, body )),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
@@ -392,4 +392,12 @@ internal sealed partial class FleetHud {
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
         internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.TrueScale ? 128 : 107);
     }
+
+    // A datacenter's row says how cold its site is, because cold-logic research pays off only at cold sites.
+    private static string SiteClimateText( FleetSimulation fleet, int body ) => fleet.Climate( body ) switch {
+        FleetSimulation.SiteClimate.Hot => $"COMPUTE / {fleet.SiteKelvin( body )} K HOT",
+        FleetSimulation.SiteClimate.Cold => $"COMPUTE / {fleet.SiteKelvin( body )} K COLD",
+        FleetSimulation.SiteClimate.DeepCold => $"COMPUTE / {fleet.SiteKelvin( body )} K DEEP COLD",
+        _ => $"COMPUTE / {fleet.SiteKelvin( body )} K"
+    };
 }

@@ -182,7 +182,13 @@ internal sealed partial class FleetHud {
             IconButton( x + 10 + i % 4 * 82, y + 39 + i / 4 * 23, 79, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count, compact: true );
         Span<char> line = stackalloc char[64];
         if ( fleet.ResearchRate == 0 ) _canvas.Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
-        else {
+        else if ( (int)branch % (int)ResearchBranch.Count == (int)ResearchBranch.Computing && fleet.Frontier ) {
+            // The computing page says what the datacenters' compute is worth to research once Amdahl's law has its share.
+            int compute = fleet.ComputeOutput, n;
+            if ( compute == 0 ) line.TryWrite( $"NO COMPUTE RUNNING / {fleet.SerialPercent}% SERIAL", out n );
+            else line.TryWrite( $"COMPUTE {compute} > +{fleet.ComputeResearch}X RESEARCH / {fleet.SerialPercent}% SERIAL", out n );
+            _canvas.FitText( line[..n], x + 11, y + 94, 238, 1, Label );
+        } else {
             line.TryWrite( $"LAB {fleet.ResearchRate}X / {fleet.ProductionRate( fleet.ScienceIncome ):0.##} SCI PER CYCLE", out int n );
             _canvas.FitText( line[..n], x + 11, y + 94, 238, 1, Label );
         }

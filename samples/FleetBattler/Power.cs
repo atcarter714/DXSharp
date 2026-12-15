@@ -13,7 +13,7 @@ internal sealed partial class FleetSimulation {
         int draw = NavalUsed * table.FleetUpkeep + ResearchDraw + ConstructionDraw + ColonyPowerDraw;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities ) {
-                int upkeep = table.StructureUpkeep[(int)facility];
+                int upkeep = StructureUpkeep( facility );
                 if ( upkeep == 0 || !SiteActive( body, facility ) ) continue;
                 draw += upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
             }
@@ -91,7 +91,7 @@ internal sealed partial class FleetSimulation {
     internal int PowerSaving( int body, PlanetFacility facility ) {
         if ( !FrontierProgression || SiteRemaining( body, facility ) != 0 ) return 0;
         var table = Economy;
-        int upkeep = table.StructureUpkeep[(int)facility];
+        int upkeep = StructureUpkeep( facility );
         int saving = upkeep == 0 ? 0 : upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
         return saving + (IsFoodFacility( facility ) ? Food.Energy[(int)facility] : 0);
     }
@@ -174,11 +174,57 @@ internal sealed partial class FleetSimulation {
         }
     }
 
-    // One datacenter's compute: its rating and upgrade, plus what compute research adds to each.
-    internal int DatacenterCompute( int body ) => SiteActive( body, PlanetFacility.Datacenter )
-        ? SiteOutput( body, PlanetFacility.Datacenter ) + PlayerFaction.ComputeBonus : 0;
+    // A structure's weekly economy.json upkeep, less what efficiency research takes off a datacenter's draw, down to
+    // computing.json's floor.
+    internal int StructureUpkeep( PlanetFacility facility ) {
+        int upkeep = Economy.StructureUpkeep[(int)facility];
+        if ( facility != PlanetFacility.Datacenter || upkeep == 0 ) return upkeep;
+        return Math.Max( Math.Min( upkeep, Computing.UpkeepFloor ), upkeep - PlayerFaction.ComputeUpkeepCut );
+    }
 
-    // The compute the system's powered datacenters add to the research rate.
+    internal static ComputingTuning Computing => ComputingTuning.Current;
+
+    // A site's temperature in kelvin: computing.json's surface figure where it gives one, otherwise the bare equilibrium
+    // temperature, 278 K over the square root of the distance from the Sun in AU (a moon takes its planet's distance).
+    // Away from true scale every site is Earth-like.
+    internal int SiteKelvin( int body ) {
+        if ( !TrueScale || body <= 0 || body >= _bodyStore.Poses.Length ) return 288;
+        if ( Computing.SiteKelvin.TryGetValue( CatalogBody( body ).Id, out int surface ) ) return surface;
+        float au = MathF.Max( .05f, SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) ) );
+        return (int)MathF.Round( 278 * MathF.Pow( Physical.LuminositySolar, .25f ) / MathF.Sqrt( au ) );
+    }
+
+    internal enum SiteClimate { Hot, Temperate, Cold, DeepCold }
+    internal SiteClimate Climate( int body ) {
+        int kelvin = SiteKelvin( body );
+        var table = Computing;
+        return kelvin >= table.HotKelvin ? SiteClimate.Hot : kelvin <= table.DeepColdKelvin ? SiteClimate.DeepCold
+            : kelvin <= table.ColdKelvin ? SiteClimate.Cold : SiteClimate.Temperate;
+    }
+
+    // What a site's temperature does to a datacenter: a hot site loses compute to cooling overhead, and once cold-logic
+    // research is in, cold sites gain what it adds and deep-cold sites gain the superconducting research on top.
+    internal int ThermalCompute( int body ) => Climate( body ) switch {
+        SiteClimate.Hot => -Computing.HotPenalty,
+        SiteClimate.Cold => PlayerFaction.ColdCompute,
+        SiteClimate.DeepCold => PlayerFaction.ColdCompute + PlayerFaction.DeepColdCompute,
+        _ => 0
+    };
+
+    // One datacenter's compute: its rating and upgrade, plus what compute research adds to each and its site's climate.
+    internal int DatacenterCompute( int body ) => SiteActive( body, PlanetFacility.Datacenter )
+        ? Math.Max( 0, SiteOutput( body, PlanetFacility.Datacenter ) + PlayerFaction.ComputeBonus + ThermalCompute( body ) ) : 0;
+
+    // Amdahl's serial share of research work, in percent: computing.json's figure less what parallelism research cuts.
+    internal int SerialPercent => Math.Max( Computing.SerialFloor, Computing.SerialPercent - PlayerFaction.SerialCut );
+
+    // What the system's compute adds to the research rate under Amdahl's law: N compute speeds the parallel share of the
+    // work N times but leaves the serial share as it was, so N adds N / (1 + s(N - 1)). Rounded down.
+    internal int ComputeResearch => AmdahlCompute( ComputeOutput, SerialPercent );
+    internal static int AmdahlCompute( int compute, int serialPercent ) =>
+        compute <= 0 ? 0 : (int)(100L * compute / (100 + (long)serialPercent * (compute - 1)));
+
+    // The compute the system's powered datacenters run.
     internal int ComputeOutput {
         get {
             if ( !Frontier || PowerShortage ) return 0;

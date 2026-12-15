@@ -14,7 +14,8 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
     ResourceCost Cost, int Duration, ResearchBranch Branch, ResearchTopic[] Requires,
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
     int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
-    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0, string[]? Surveys = null ) {
+    ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0, string[]? Surveys = null,
+    int SerialCut = 0, int ColdCompute = 0, int DeepColdCompute = 0, int ComputeUpkeepCut = 0 ) {
     // Sol bodies research.json says must be surveyed before a campaign can start the project: field data from the place
     // itself, so the later projects send the player out to the far corners of the system.
     internal string[] Surveys { get; init; } = Surveys ?? [];
@@ -132,7 +133,11 @@ internal sealed class ResearchCatalog {
                 partner, item.TryGetProperty( "fieldwork", out var fieldwork ) ? CatalogJson.EnumId<ResearchFieldwork>( fieldwork ) : null,
                 item.TryGetProperty( "era", out var era ) ? Named<ResearchEra>( era ) : ResearchEra.Count,
                 item.TryGetProperty( "crossing", out var crossing ) && crossing.ValueKind == JsonValueKind.True,
-                Number( item, "computeBonus", 0, 8, 0 ), Surveys( item, topic ) );
+                Number( item, "computeBonus", 0, 8, 0 ), Surveys( item, topic ),
+                // Computing projects: points off Amdahl's serial share, compute at cold and deep-cold sites (computing.json),
+                // and weekly energy off every datacenter.
+                Number( item, "serialCut", 0, 50, 0 ), Number( item, "coldCompute", 0, 12, 0 ), Number( item, "deepColdCompute", 0, 12, 0 ),
+                Number( item, "computeUpkeepCut", 0, 20, 0 ) );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

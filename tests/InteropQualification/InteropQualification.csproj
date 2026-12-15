@@ -27,6 +27,7 @@
     <Compile Include="../../samples/FleetBattler/FleetContent.cs" Link="FleetContent.cs" />
     <Compile Include="../../samples/FleetBattler/CameraLimits.cs" Link="CameraLimits.cs" />
     <Compile Include="../../samples/FleetBattler/GlowTuning.cs" Link="GlowTuning.cs" />
+    <Compile Include="../../samples/FleetBattler/ComputingTuning.cs" Link="ComputingTuning.cs" />
     <Compile Include="../../samples/FleetBattler/SystemCamera.cs" Link="SystemCamera.cs" />
     <Compile Include="../../samples/FleetBattler/ShipCamera.cs" Link="ShipCamera.cs" />
     <Compile Include="../../samples/FleetBattler/App/PlayerState.cs" Link="App/PlayerState.cs" />

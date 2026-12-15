@@ -108,6 +108,7 @@ internal static class FleetQualification {
         VerifyHudLabelsFit( );
         AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
+        AtDayWarp( VerifyComputingModel );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -2587,6 +2588,82 @@ internal static class FleetQualification {
             Pacing.Table.ProductionCycleTicks + 2 );
         Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
             $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
+    }
+
+    // Computing as hard science: compute speeds research under Amdahl's law, so parallelism research is what lets a large
+    // datacenter estate pay off; a site's temperature decides what a datacenter gets from cold-logic research, so the
+    // outer system is where computing goes; and efficiency research cuts what each datacenter draws.
+    private static void VerifyComputingModel( ) {
+        var catalog = ResearchCatalog.Current;
+        var tuning = FleetSimulation.Computing;
+        var table = FleetSimulation.Economy;
+        Require( FleetSimulation.AmdahlCompute( 0, 30 ) == 0 && FleetSimulation.AmdahlCompute( 1, 30 ) == 1 &&
+            FleetSimulation.AmdahlCompute( 12, 0 ) == 12 && FleetSimulation.AmdahlCompute( 12, 30 ) == 2 &&
+            FleetSimulation.AmdahlCompute( 12, 2 ) == 9 && FleetSimulation.AmdahlCompute( 400, 30 ) < 100 / 30 + 1,
+            "N compute adds N / (1 + s(N - 1)) to research: nothing for none, all of one, and never past 1 / s" );
+        Require( FleetSimulation.Tech( catalog.Resolve( "ParallelComputing" ) ).SerialCut > 0 &&
+            FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).Surveys.Contains( "ceres" ) &&
+            FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).Era == ResearchEra.Outer &&
+            FleetSimulation.Tech( catalog.Resolve( "deep.reversible-computing" ) ).Era == ResearchEra.Interstellar,
+            "parallelism research cuts the serial share, cold logic needs Ceres's field data, and the deepest gains are late eras" );
+
+        // Datacenters at Mercury (hot), Europa (cold) and Miranda (deep cold), with the same crews.
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int mercury = SolarCatalog.Find( "mercury" ), europa = SolarCatalog.Find( "europa" ), miranda = SolarCatalog.Find( "miranda" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
+            new( mercury, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ),
+            new( miranda, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        Require( fleet.SiteKelvin( FleetSimulation.Homeworld ) is > 250 and < 300 && fleet.Climate( FleetSimulation.Homeworld ) == FleetSimulation.SiteClimate.Temperate &&
+            fleet.SiteKelvin( mercury ) == tuning.SiteKelvin["mercury"] && fleet.Climate( mercury ) == FleetSimulation.SiteClimate.Hot &&
+            fleet.SiteKelvin( SolarCatalog.Find( "ceres" ) ) <= tuning.ColdKelvin && fleet.SiteKelvin( SolarCatalog.Find( "vesta" ) ) > tuning.ColdKelvin &&
+            fleet.Climate( europa ) == FleetSimulation.SiteClimate.Cold && fleet.Climate( miranda ) == FleetSimulation.SiteClimate.DeepCold &&
+            fleet.SiteKelvin( SolarCatalog.Find( "titan" ) ) == tuning.SiteKelvin["titan"],
+            $"sites run from Mercury's {fleet.SiteKelvin( mercury )} K through Earth's {fleet.SiteKelvin( FleetSimulation.Homeworld )} K, Ceres's " +
+            $"{fleet.SiteKelvin( SolarCatalog.Find( "ceres" ) )} K and Europa's {fleet.SiteKelvin( europa )} K to Miranda's {fleet.SiteKelvin( miranda )} K" );
+        int cold = fleet.DatacenterCompute( europa );
+        Require( cold > 0 && fleet.DatacenterCompute( miranda ) == cold && fleet.DatacenterCompute( mercury ) == cold - tuning.HotPenalty,
+            $"before cold-logic research a hot site loses {tuning.HotPenalty} compute to cooling and cold sites gain nothing ({cold})" );
+
+        // Amdahl: the estate's compute is worth far less than its sum until parallelism research cuts the serial share.
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+        int raw = fleet.ComputeOutput, serial = fleet.SerialPercent, worth = fleet.ComputeResearch, rate = fleet.ResearchRate;
+        Require( !fleet.PowerShortage && raw == 3 * cold - tuning.HotPenalty && serial == tuning.SerialPercent - FleetSimulation.Tech( catalog.Resolve( "ParallelComputing" ) ).SerialCut &&
+            worth == FleetSimulation.AmdahlCompute( raw, serial ) && worth < raw,
+            $"{raw} compute adds only {worth} to research at {serial}% serial" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.asynchronous-optimization" ) );
+        Require( fleet.SerialPercent == serial - 6 && fleet.ComputeResearch > worth && fleet.ResearchRate == rate + fleet.ComputeResearch - worth,
+            $"Asynchronous Optimization cuts the serial share to {fleet.SerialPercent}% and the same compute adds {fleet.ComputeResearch}" );
+
+        // Cold logic pays only at cold sites; superconducting logic only at deep-cold ones, and it cuts their draw.
+        int upkeep = fleet.StructureUpkeep( PlanetFacility.Datacenter );
+        Require( upkeep == table.StructureUpkeep[(int)PlanetFacility.Datacenter], "a datacenter draws its economy.json upkeep before efficiency research" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.cryogenic-cmos" ) );
+        int coldGain = FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).ColdCompute;
+        Require( fleet.DatacenterCompute( europa ) == cold + coldGain && fleet.DatacenterCompute( miranda ) == cold + coldGain &&
+            fleet.DatacenterCompute( mercury ) == cold - tuning.HotPenalty, "Cryogenic CMOS adds compute at cold sites and nowhere else" );
+        int drawing = fleet.EnergyUpkeep;
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.superconducting-logic" ) );
+        var superconducting = FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) );
+        Require( fleet.DatacenterCompute( miranda ) == cold + coldGain + superconducting.DeepColdCompute && fleet.DatacenterCompute( europa ) == cold + coldGain &&
+            fleet.StructureUpkeep( PlanetFacility.Datacenter ) == upkeep - superconducting.ComputeUpkeepCut &&
+            fleet.EnergyUpkeep == drawing - 3 * superconducting.ComputeUpkeepCut,
+            $"Superconducting Logic adds {superconducting.DeepColdCompute} compute below {tuning.DeepColdKelvin} K and cuts every datacenter's draw ({drawing} to {fleet.EnergyUpkeep})" );
+        foreach ( string id in new[] { "sol.immersion-cooling", "deep.reversible-computing" } ) fleet.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        Require( fleet.StructureUpkeep( PlanetFacility.Datacenter ) == Math.Max( Math.Min( upkeep, tuning.UpkeepFloor ), upkeep - 7 ),
+            "efficiency research cuts a datacenter's draw down to computing.json's floor" );
+        foreach ( string id in new[] { "DistributedIntelligence", "sol.research-agents" } ) fleet.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        Require( fleet.SerialPercent == tuning.SerialFloor, $"the serial share stops at computing.json's floor ({fleet.SerialPercent}%)" );
+
+        // computing.json is checked as it loads.
+        using var broken = JsonDocument.Parse( """{ "computing": [ { "id": "serial-percent", "value": 10 }, { "id": "serial-floor", "value": 20 } ] }""" );
+        bool rejected = false;
+        try { ComputingTuning.Parse( broken.RootElement ); }
+        catch ( InvalidDataException ) { rejected = true; }
+        Require( rejected, "a computing.json missing rows or out of order is rejected" );
+        Console.WriteLine( $"PASS: computing ({raw} compute adds {worth} at {serial}% serial; Mercury {fleet.SiteKelvin( mercury )} K, Europa {fleet.SiteKelvin( europa )} K, " +
+            $"Miranda {fleet.SiteKelvin( miranda )} K; Miranda's datacenter {cold} to {fleet.DatacenterCompute( miranda )} compute; draw {upkeep} to {fleet.StructureUpkeep( PlanetFacility.Datacenter )})." );
     }
 
     // Food as a strategic resource: Earth's ports open with provisions, a colony ship loads its founders' food from the

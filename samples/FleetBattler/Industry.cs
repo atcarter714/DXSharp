@@ -74,7 +74,7 @@ internal sealed partial class FleetSimulation {
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
     // A browned-out grid does research at half speed (see Power).
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : Browned( ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeOutput );
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : Browned( ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeResearch );
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( ScienceIncome / Economy.RateDivisor, 1, Economy.RateMax ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? ResearchScience( Tech( topic ) ) : 0;

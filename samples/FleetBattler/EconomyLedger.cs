@@ -142,7 +142,7 @@ internal sealed partial class FleetSimulation {
         if ( FrontierProgression ) {
             var table = Economy;
             foreach ( var facility in Facilities ) {
-                int upkeep = table.StructureUpkeep[(int)facility], draw = 0, online = 0;
+                int upkeep = StructureUpkeep( facility ), draw = 0, online = 0;
                 if ( upkeep == 0 ) continue;
                 for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                     if ( !SiteActive( body, facility ) ) continue;

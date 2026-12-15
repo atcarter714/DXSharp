@@ -27,6 +27,12 @@ internal sealed class CampaignFaction {
     internal int ComputingThroughput { get; private set; }
     // Compute research adds to every online datacenter (see Power).
     internal int ComputeBonus { get; private set; }
+    // Computing research totals: points off Amdahl's serial share, compute at cold and deep-cold sites, and weekly
+    // energy off each datacenter (see Power and computing.json).
+    internal int SerialCut { get; private set; }
+    internal int ColdCompute { get; private set; }
+    internal int DeepColdCompute { get; private set; }
+    internal int ComputeUpkeepCut { get; private set; }
     internal FactionId? ComputingPartner { get; private set; }
     internal EffectStyle? PulseEffect { get; private set; }
 
@@ -130,6 +136,10 @@ internal sealed class CampaignFaction {
         Scan = Math.Max( Scan, project.ScanRate );
         ComputingThroughput += project.ResearchThroughput;
         ComputeBonus += project.ComputeBonus;
+        SerialCut += project.SerialCut;
+        ColdCompute += project.ColdCompute;
+        DeepColdCompute += project.DeepColdCompute;
+        ComputeUpkeepCut += project.ComputeUpkeepCut;
         ComputingPartner = project.ComputingPartner ?? ComputingPartner;
     }
 }
