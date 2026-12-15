@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView, DeskTrade, SitePower }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView, DeskTrade, SitePower, Decision }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -230,6 +230,7 @@ internal sealed partial class FleetHud {
             GroupFlightCard( layout, fleet, frame.SelectedShips, frame.SelectionCount, frame.Speed );
         else if ( fleet.Frontier && frame.SurveyUnit is { } navigator )
             FlightCard( layout, fleet, navigator, frame.Speed );
+        if ( panels.Decisions.Count > 0 ) DrawDecisions( layout, fleet, panels.Decisions );
         float right = layout.Right;
         PanelAt( right, 63, 171, 76, siteTint );
         if ( fleet.Frontier ) site = fleet.PirateControlledBody >= 0 ? "PIRATE BLOCKADE" : fleet.ExpeditionArrived ? fleet.ReceiverSecured ? "RECEIVER SECURED" : "RESTORE THE RECEIVER" : !fleet.Established ? "NO SOL PRESENCE" : fleet.Recovering ? "REBUILD THE FLEET" : fleet.ActiveRaids == 0 ? "SURVEY THE FRONTIER" : fleet.PirateControlledBody >= 0 ? "PIRATES RAIDING TRADE" : fleet.AmberCount > 0 ? "RAID IN PROGRESS" : "RAIDERS CLEARED";
@@ -635,7 +636,7 @@ internal sealed partial class FleetHud {
         float scale = HudCanvas.ScaleFor( width, height );
         var layout = new Layout( width / scale, height / scale, panels );
         var p = pixel / scale;
-        if ( briefing is not null ) return HitBriefing( layout, p );
+        if ( briefing is { } open ) return HitBriefing( layout, p, open.Later );
         if ( fleet.ChartOnly ) return HitChart( layout, p, planet );
         if ( panels.Menu is { } popup ) {
             var area = layout.Context( popup, scale, fleet.Frontier );
@@ -666,6 +667,7 @@ internal sealed partial class FleetHud {
             var inspector = HitInspector( layout, p, planet, fleet, panels.BuildCatalog, panels.CatalogLayer, panels.ColonyView );
             if ( inspector.Action != HudAction.None ) return inspector;
         }
+        if ( panels.Decisions.Count > 0 && HitDecisions( layout, p, fleet, panels.Decisions.Count ) is { Action: not HudAction.None } decision ) return decision;
         if ( fleet.Frontier && layout.FleetControls( fleet ) + 21 < layout.Bottom ) {
             float top = layout.FleetControls( fleet );
             if ( Contains( p, 14, top, 76, 21 ) ) return new( HudAction.MergeFleets );
@@ -844,7 +846,9 @@ internal sealed partial class FleetHud {
         internal bool YardVisible => Bottom >= 410;
         internal int MaxRows( FleetSimulation fleet ) {
             // Keep the controls and flight plan in view when a merged fleet opens on a shorter window.
-            int reserved = fleet.Frontier ? 70 + 46 + (fleet.TrueScale ? 128 : 107) + 81 : 113;
+            // Waiting decisions keep room for their header and up to two rows under the flight plan, scrolling the outliner sooner.
+            int waiting = Panels is { } panels ? Math.Min( panels.Decisions.Count, 2 ) : 0;
+            int reserved = fleet.Frontier ? 70 + 46 + (fleet.TrueScale ? 128 : 107) + 81 + (waiting > 0 ? (int)(DecisionHeader + 3 + DecisionPitch * waiting) : 0) : 113;
             return Math.Clamp( (int)((Bottom - reserved) / 24), 1, 8 );
         }
 
@@ -872,6 +876,7 @@ internal sealed partial class FleetHud {
             Overlaps( label, 14, 12, Width - 28, 41 ) ||
             HasOverlays( fleet ) && OverlayStrip( this ) is { Z: > 0 } strip && Overlaps( label, strip.X - 4, strip.Y - 4, strip.Z + 8, strip.W + 8 ) ||
             Overlaps( label, 14, 63, 157, OutlinerHeight( fleet ) ) ||
+            Panels is { Decisions.Count: > 0 } open && Overlaps( label, 14, DecisionTop( fleet ), DecisionWidth, DecisionHeight( fleet, open.Decisions.Count ) ) ||
             Overlaps( label, Right, 63, 171, 76 ) ||
             PlanetVisible && (fleet.Frontier && planet >= 0
                 ? Overlaps( label, InspectorX, 147, InspectorWidth, planet == 0 ? 60 : InspectorHeight )

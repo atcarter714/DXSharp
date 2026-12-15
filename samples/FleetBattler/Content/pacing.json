@@ -23,6 +23,7 @@
     { "id": "build.Soletta", "days": 1460, "note": "The orbital mirror is a four-year project." },
     { "id": "hull-scale", "factor": 12, "note": "Multiplier on hulls.json build ticks: a corvette takes about a month and a titan about a year." },
     { "id": "research-scale", "factor": 8, "note": "Multiplier on research.json work. At a research rate of 1 (one lab) a 1500-work project takes 200 days; economy.json sets how lab output raises the rate." },
+    { "id": "offer-lapse", "days": 180, "note": "How long a story offer waits in the decisions list before it lapses unclaimed. Charters, patrol requests and contracts stay until they are decided or no longer apply." },
     { "id": "economy-cycle", "days": 60, "note": "Interval for contracts, damaged site repairs and blockade assessments." },
     { "id": "production-cycle", "days": 7, "note": "Ore, energy, science, upkeep and belt mining settle once per campaign week." },
     { "id": "production-yield", "percent": 60, "note": "Weekly settlement applies this percentage to recurring yields and upkeep; fractional units carry between weeks." },

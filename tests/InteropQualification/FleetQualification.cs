@@ -78,6 +78,7 @@ internal static class FleetQualification {
         VerifyLunarRoute( );
         VerifySmallBodyArrivals( );
         VerifyOrderReasons( );
+        VerifyDecisionList( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -797,6 +798,63 @@ internal static class FleetQualification {
         Require( approaches > 3 && kink < 8 && nearest > marsRadius,
             $"the Mars approach route swings smoothly into orbit and never into the planet ({approaches} looks, sharpest turn {kink:F1} degrees, closest {nearest:F0} km of {marsRadius:F0})" );
         Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
+    }
+
+    // Choices wait in a list under the flight plan instead of the log: each row opens its briefing, LATER puts it back,
+    // a choice that can't be carried out stays, and offers drop off when they lapse or stop applying. The merchants'
+    // offer is one of them.
+    private static void VerifyDecisionList( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        var player = new PlayerState( fleet, new FleetCampaign( fleet, 37 ), null, new RecordedCues( ), galaxy: false );
+        bool taken = false;
+        int tries = 0;
+        var text = new Briefing( "A TEST OFFER", "QUALIFICATION", "A choice for the list.", ContentArt.Lab, "TAKE IT", "TRY THE OTHER" );
+        player.Offer( new( "test", HudIcon.Science, "TEST OFFER / TAKE IT", text, ( ) => taken = true, ( ) => { ++tries; return false; } ) );
+        player.RefreshDecisions( );
+        Require( player.Panels.Decisions is [{ Summary: "TEST OFFER / TAKE IT", Fresh: true, TicksLeft: -1 }] &&
+            player.Notices[0].Text == "DECISION WAITING / TEST OFFER / TAKE IT", "a new choice is listed under the flight plan with a notice" );
+        int row = -1;
+        foreach ( var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080) } ) {
+            row = -1;
+            for ( int y = 0; y < h && row < 0; y += 2 )
+                if ( FleetHud.Hit( new( w * .045f, y ), w, h, fleet, -1, player.Panels ) is { Action: HudAction.Decision, Index: 0 } ) row = y;
+            Require( row >= 0, $"a decision row takes a click under the flight plan at {w}x{h}" );
+        }
+        player.OpenDecision( 0 );
+        Require( player.CurrentBriefing( ) is { Later: true, Title: "A TEST OFFER" } && player.Briefings.Count == 1,
+            "a row opens its full briefing with a LATER choice" );
+        player.DeferBriefing( );
+        player.RefreshDecisions( );
+        Require( player.Briefings.Count == 0 && player.Panels.Decisions is [{ Fresh: false }], "LATER puts the choice back, marked as seen" );
+        player.OpenDecision( 0 );
+        player.ResolveBriefing( accept: false );
+        Require( tries == 1 && player.Decisions.Count == 1, "a choice that can't be carried out stays listed" );
+        player.OpenDecision( 0 );
+        player.ResolveBriefing( accept: true );
+        Require( taken && player.Decisions.Count == 0 && player.Panels.Decisions.Count == 0, "making the choice clears it" );
+
+        bool applies = true;
+        player.Offer( new( "lapse", HudIcon.Log, "LAPSING OFFER", text, null, null, Expires: fleet.Tick + 3 ) );
+        player.Offer( new( "valid", HudIcon.Log, "STANDING OFFER", text, null, null, ( ) => applies ) );
+        player.RefreshDecisions( );
+        Require( player.Panels.Decisions is [{ TicksLeft: 3 }, { TicksLeft: -1 }], "an offer shows how long until it lapses" );
+        for ( int i = 0; i < 3; ++i ) fleet.Step( );
+        player.RefreshDecisions( );
+        Require( player.Decisions is [{ Key: "valid" }] && player.Notices[0].Text == "OFFER LAPSED / LAPSING OFFER", "a lapsed offer drops off with a notice" );
+        applies = false;
+        player.RefreshDecisions( );
+        Require( player.Decisions.Count == 0, "a choice that no longer applies drops off" );
+
+        Require( fleet.BeginSurvey( new( 0 ), 3 ), "the scout surveys for the merchants' prospect" );
+        AdvanceUntil( fleet, ( ) => fleet.HasMerchantOffer, "a prospect brings the merchants' offer", SurveyLimit( fleet, 3 ) );
+        player.QueueCampaignBriefings( );
+        int offer = player.Decisions.FindIndex( decision => decision.Key == "merchants" ), ore = fleet.Ore;
+        Require( offer >= 0, "the merchant offer waits in the decisions list, not only in the log" );
+        player.OpenDecision( offer );
+        player.ResolveBriefing( accept: true );
+        Require( fleet.MerchantAgreement == MerchantDecision.Trade && fleet.Ore == ore + 25 && !player.Decisions.Exists( decision => decision.Key == "merchants" ),
+            "accepting signs the trade route and clears the offer" );
+        Console.WriteLine( "PASS: choices wait in the decisions list, open as briefings, can wait for later and lapse when they no longer apply." );
     }
 
     // An order the ships can't carry out says why: an out-of-reach target names the propellant it needs, the drive gate

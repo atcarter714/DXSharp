@@ -3,7 +3,7 @@ using System.Numerics;
 namespace FleetBattler;
 
 internal readonly record struct Briefing( string Title, string Source, string Body, ContentArt Artwork,
-    string Accept, string Dismiss, string AcceptEffect = "", string DismissEffect = "", bool EscapeDismisses = true );
+    string Accept, string Dismiss, string AcceptEffect = "", string DismissEffect = "", bool EscapeDismisses = true, bool Later = false );
 
 internal sealed partial class FleetHud {
     private static Vector4 BriefingArea( Layout layout ) {
@@ -21,8 +21,11 @@ internal sealed partial class FleetHud {
         PanelAt( x, y, width, height, EnergyTint );
         _canvas.Rect( x + 2, y + 1, width - 3, 45, Well );
         Icon( briefing.Artwork == ContentArt.Receiver ? HudIcon.Signal : HudIcon.Log, x + 13, y + 11, 15, EnergyTint );
-        _canvas.FitText( briefing.Title, x + 36, y + 12, width - 48, 1.6f, White );
-        _canvas.FitText( briefing.Source, x + 36, y + 31, width - 48, 1, Label );
+        // A choice opened from the decisions list can be put back there undecided.
+        float titleWidth = briefing.Later ? width - 48 - LaterWidth - 6 : width - 48;
+        _canvas.FitText( briefing.Title, x + 36, y + 12, titleWidth, 1.6f, White );
+        _canvas.FitText( briefing.Source, x + 36, y + 31, titleWidth, 1, Label );
+        if ( briefing.Later ) Button( x + width - LaterWidth - 10, y + 12, LaterWidth, "LATER", true );
         Art( (Tile)briefing.Artwork, x + 12, y + 53, width - 24, artHeight, crop: true );
         float bodyY = y + 62 + artHeight, buttonY = y + height - 80;
         _canvas.WrapText( briefing.Body, x + 14, bodyY, width - 28, buttonY - bodyY - 5, 1, White );
@@ -38,14 +41,18 @@ internal sealed partial class FleetHud {
         }
     }
 
-    internal static HudHit HitBriefing( Vector2 pixel, int width, int height ) {
+    private const float LaterWidth = 58;
+
+    internal static HudHit HitBriefing( Vector2 pixel, int width, int height, bool later = false ) {
         if ( width < 350 || height < 240 ) return new( HudAction.Panel );
         float scale = HudCanvas.ScaleFor( width, height );
-        return HitBriefing( new( width / scale, height / scale ), pixel / scale );
+        return HitBriefing( new( width / scale, height / scale ), pixel / scale, later );
     }
 
-    private static HudHit HitBriefing( Layout layout, Vector2 p ) {
+    // Index 1 accepts, 0 takes the other choice and 2 puts a deferrable briefing back undecided.
+    private static HudHit HitBriefing( Layout layout, Vector2 p, bool later ) {
         var area = BriefingArea( layout );
+        if ( later && Contains( p, area.X + area.Z - LaterWidth - 10, area.Y + 12, LaterWidth, 21 ) ) return new( HudAction.Briefing, 2 );
         if ( Contains( p, area.X + 12, area.Y + area.W - 80, area.Z - 24, 29 ) ) return new( HudAction.Briefing, 1 );
         if ( Contains( p, area.X + 12, area.Y + area.W - 46, area.Z - 24, 29 ) ) return new( HudAction.Briefing, 0 );
         return new( HudAction.Panel );

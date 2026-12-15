@@ -11,6 +11,8 @@ internal sealed record PacingTable(
     float ResearchScale, int EconomyCycleTicks, int ProductionCycleTicks, int ProductionPercent, int ColonyLandingTicks, int ColonyGrowthTicks,
     int FirstRaidTicks, int RaidDelayMinTicks, int RaidDelayMaxTicks, double MoonPeriodOffsetDays, int ClimateTicks, float MoonSpeedLimit,
     int InterstellarExitTicks, int InterstellarEntryTicks ) {
+    // How long an offer waits in the decisions list before it lapses.
+    internal int OfferLapseTicks { get; init; }
 
     internal static PacingTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -46,7 +48,9 @@ internal sealed record PacingTable(
             economyCycle, productionCycle, productionPercent, Ticks( "colony-landing" ), Ticks( "colony-growth" ), Ticks( "first-raid" ), raidMin, raidMax,
             Days( Row( "moon-period-offset" ), "moon-period-offset", 0 ), Ticks( "climate-project" ),
             Required( CatalogJson.Number( Row( "moon-speed-limit" ), "speed", 1, 100_000, float.NaN ), "moon-speed-limit", "speed" ),
-            exit, entry );
+            exit, entry ) {
+            OfferLapseTicks = rows.ContainsKey( "offer-lapse" ) ? Ticks( "offer-lapse" ) : Pacing.Ticks( 180 )
+        };
     }
 
     private static PlanetFacility Structure( string name ) =>

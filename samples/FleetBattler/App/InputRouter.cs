@@ -91,6 +91,11 @@ internal sealed class InputRouter {
                 _audio.AdjustMusic( e.KeyCode == Keys.Left ? -5 : 5 );
             return;
         }
+        if ( e.KeyCode == Keys.Escape && _player.CurrentBriefing( ) is { Later: true } ) {
+            e.SuppressKeyPress = true;
+            _player.DeferBriefing( );
+            return;
+        }
         if ( e.KeyCode == Keys.Escape ) {
             e.SuppressKeyPress = true;
             _flow.Back();
@@ -179,9 +184,12 @@ internal sealed class InputRouter {
             }
             return;
         }
-        if ( _player.CurrentBriefing( ) is not null ) {
-            var briefingHit = FleetHud.HitBriefing( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height );
-            if ( e.Button == MouseButtons.Left && briefingHit.Action == HudAction.Briefing ) _player.ResolveBriefing( briefingHit.Index == 1 );
+        if ( _player.CurrentBriefing( ) is { } open ) {
+            var briefingHit = FleetHud.HitBriefing( new( e.X, e.Y ), _view.Viewport.Width, _view.Viewport.Height, open.Later );
+            if ( e.Button == MouseButtons.Left && briefingHit.Action == HudAction.Briefing ) {
+                if ( briefingHit.Index == 2 ) _player.DeferBriefing( );
+                else _player.ResolveBriefing( briefingHit.Index == 1 );
+            }
             return;
         }
         if ( _player.Panels.CommandTab == CommandTab.Research && !_player.Galaxy ) {
@@ -332,12 +340,7 @@ internal sealed class InputRouter {
                     case HudAction.ResearchStart:
                         _player.StartResearch( (ResearchTopic)hit.Index );
                         break;
-                    case HudAction.MerchantDecision:
-                        if ( _player.Fleet.AcceptContract( (MerchantDecision)hit.Index ) ) {
-                            _player.Notify( "MERCHANT CONTRACT CONFIRMED" );
-                            _audio.Cue( SoundCue.Dispatch );
-                        }
-                        break;
+                    case HudAction.Decision: _player.OpenDecision( hit.Index ); break;
                     case HudAction.UpgradeSite:
                         var upgrade = (PlanetFacility)hit.Index;
                         if ( _player.Fleet.UpgradeBlock( _player.Planet, upgrade ) is { } block ) _player.Notify( block );

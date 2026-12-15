@@ -157,7 +157,7 @@ internal sealed class WindowQualification {
                         throw new InvalidOperationException( "Proxima stockpile qualification could not establish the expedition." );
                     var homeStores = (_player.Home.Ore, _player.Home.Energy, _player.Home.Science);
                     _player.QueueCampaignBriefings();
-                    var dispatchOffer = _player.Briefings.Single( offer => offer.Text.Title == cache.Briefing.Title );
+                    var dispatchOffer = _player.Decisions.Single( offer => offer.Text.Title == cache.Briefing.Title );
                     dispatchOffer.Accept!();
                     var cap = _player.Home.ResourceCapacity;
                     var expected = (Math.Min( cap.Ore, homeStores.Ore + _player.Home.Granted( cache.Accept.Stores ).Ore ), Math.Min( cap.Energy, homeStores.Energy + _player.Home.Granted( cache.Accept.Stores ).Energy ),

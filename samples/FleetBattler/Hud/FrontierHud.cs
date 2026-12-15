@@ -132,8 +132,8 @@ internal sealed partial class FleetHud {
                 : "SURVEY DATA ACQUIRED / FREE MERCHANTS NEUTRAL", x + 11, y + 165, 1, SpaceDraw.Cyan );
             return;
         }
-        Button( x + 11, y + 148, 328, "TRADE / 12 ENERGY FOR 25 ORE AND A TRADE ROUTE", fleet.CanAcceptContract( MerchantDecision.Trade ) );
-        Button( x + 11, y + 174, 328, "RESEARCH / 15 ORE FOR 18 SCIENCE", fleet.CanAcceptContract( MerchantDecision.Research ) );
+        // The choice itself waits in the decisions list under the flight plan, where it can be opened any time.
+        _canvas.Text( "OPEN IT FROM DECISIONS, LEFT OF THE MAP", x + 11, y + 165, 1, EnergyTint );
     }
 
     internal static string IncidentTitle( FrontierEvent incident ) => IncidentText( incident ).Title;
@@ -178,12 +178,6 @@ internal sealed partial class FleetHud {
                 }
                 if ( Contains( relative, 10, 112 + i * 54, 330, 49 ) ) return new( HudAction.ResearchDetails, (int)topic );
             }
-        }
-        if ( tab == CommandTab.Events && fleet.DispatchCount > dispatch && dispatch >= 0 && fleet.Dispatch( dispatch ) == FrontierEvent.MerchantOffer ) {
-            if ( Contains( relative, 11, 148, 328, 21 ) && fleet.CanAcceptContract( MerchantDecision.Trade ) )
-                return new( HudAction.MerchantDecision, (int)MerchantDecision.Trade );
-            if ( Contains( relative, 11, 174, 328, 21 ) && fleet.CanAcceptContract( MerchantDecision.Research ) )
-                return new( HudAction.MerchantDecision, (int)MerchantDecision.Research );
         }
         if ( tab == CommandTab.Orders ) {
             int row = 0;
