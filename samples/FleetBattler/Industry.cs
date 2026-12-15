@@ -370,6 +370,7 @@ internal sealed partial class FleetSimulation {
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceFood( );
         AdvanceOrganizations( );
+        AdvanceFreight( );
         AdvanceContracts( );
         if ( ActiveResearch is { } topic ) {
             _researchWork = Math.Max( 0, _researchWork - ResearchRate );

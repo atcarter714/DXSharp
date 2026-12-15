@@ -8,7 +8,7 @@ internal sealed class SystemAlerts {
     private readonly IAudioCues _cues;
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
     private int _sitesHeard, _buildsHeard, _pausesHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
-    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _seizuresSeen;
+    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _seizuresSeen, _haulsSeizedSeen, _haulsEscortedSeen;
     private int _awaitingRescue, _rescueCheck, _abandonedSeen;
     private string? _hostileAlert;
     private long _hostileAlertUntil;
@@ -37,6 +37,8 @@ internal sealed class SystemAlerts {
         _foodWarningsSeen = fleet.FoodWarningsRaised;
         _departuresSeen = fleet.ColonistsDeparted;
         _seizuresSeen = fleet.ClaimsSeized;
+        _haulsSeizedSeen = fleet.HaulsSeized;
+        _haulsEscortedSeen = fleet.HaulsEscorted;
         _awaitingRescue = fleet.AwaitingRescue;
         _rescueCheck = fleet.Tick;
         _abandonedSeen = fleet.AbandonedFuelDeliveries;
@@ -159,6 +161,22 @@ internal sealed class SystemAlerts {
         if ( _seizuresSeen != fleet.ClaimsSeized ) {
             _seizuresSeen = fleet.ClaimsSeized;
             _player.Notify( $"{fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} TAKEN BY {fleet.OrganizationName( fleet.ClaimOwner )} / DISPUTE OVER" );
+        }
+        // A hauler taken is news only from an operator Sol knows: the Free Merchants near Earth, or a belt organization
+        // Sol has met. Escort fees are always Sol's own business.
+        if ( _haulsSeizedSeen != fleet.HaulsSeized ) {
+            _haulsSeizedSeen = fleet.HaulsSeized;
+            var lane = FleetSimulation.Freight.Lanes[fleet.LastSeizedLane];
+            int org = FleetSimulation.LaneOrganization( lane );
+            if ( org < 0 || fleet.MetOrganization( org ) ) {
+                _player.Notify( $"{fleet.RaidingBand.Name} TOOK A {fleet.FactionName( lane.Operator ).ToUpperInvariant( )} HAULER / {fleet.BodyName( fleet.LastSeizedBody )}" );
+                _cues.Cue( SoundCue.Piracy );
+            }
+        }
+        if ( _haulsEscortedSeen != fleet.HaulsEscorted ) {
+            _haulsEscortedSeen = fleet.HaulsEscorted;
+            var lane = FleetSimulation.Freight.Lanes[fleet.LastEscortedLane];
+            _player.Notify( $"ESCORT FEE +{fleet.LastEscortFee} ENERGY / {lane.Name.ToUpperInvariant( )} HAULER SAFE AT {fleet.BodyName( fleet.LastEscortedBody )}" );
         }
         if ( _abandonedSeen != fleet.AbandonedFuelDeliveries ) {
             _abandonedSeen = fleet.AbandonedFuelDeliveries;

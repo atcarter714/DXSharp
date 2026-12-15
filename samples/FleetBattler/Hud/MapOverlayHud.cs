@@ -134,6 +134,46 @@ internal sealed partial class FleetHud {
         }
     }
 
+    // Commercial haulers: a small route mark in their operator's colour on each one in view, and, where there is room,
+    // a tag with the operator and what it carries. Hostile contacts are drawn over them.
+    private void DrawHauls( Layout layout, in FlightHudFrame frame, HudPanels panels ) {
+        var fleet = frame.Fleet;
+        int planet = frame.Planet;
+        bool selected = frame.SelectionCount != 0, flightPlan = frame.SurveyUnit is not null, details = panels.ShipDetails;
+        Span<char> tag = stackalloc char[24];
+        foreach ( var haul in frame.Hauls ) {
+            var at = haul.Pixel / _canvas.Scale;
+            if ( Blocked( new( at.X - 4, at.Y - 4, 8, 8 ) ) ) continue;
+            var tint = Factions.ShipTint( haul.Operator );
+            Icon( HudIcon.Route, at.X - 4, at.Y - 4, 8, tint );
+            int length = HaulTag( fleet.FactionName( haul.Operator ), haul.Load, tag );
+            var box = new Vector4( at.X + 6, at.Y - 6, _canvas.TextWidth( length, 0.75f ) + 6, 11 );
+            if ( box.X + box.Z <= layout.Width && !Blocked( box ) && _canvas.PlaceLabel( box ) ) {
+                _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
+                _canvas.Text( tag[..length], box.X + 3, box.Y + 3, 0.75f, tint );
+            }
+        }
+
+        bool Blocked( Vector4 box ) => box.X < 0 || box.Y < 57 || box.X + box.Z > layout.Width ||
+            layout.BlocksMapLabel( box, fleet, planet, selected, details, flightPlan );
+    }
+
+    // A hauler's tag: the last word of its operator's name and its cargo, as in "COMBINE 40 ORE".
+    private static int HaulTag( string operatorName, FreightLoad load, Span<char> output ) {
+        var name = operatorName.AsSpan( ).Trim( );
+        int space = name.LastIndexOf( ' ' );
+        if ( space >= 0 ) name = name[(space + 1)..];
+        name = name[..Math.Min( name.Length, 10 )];
+        for ( int i = 0; i < name.Length; ++i ) output[i] = char.ToUpperInvariant( name[i] );
+        int at = name.Length;
+        output[at++] = ' ';
+        load.Units.TryFormat( output[at..], out int digits );
+        at += digits;
+        var cargo = load.Cargo == Commodity.Ore ? " ORE" : " FOOD";
+        cargo.CopyTo( output[at..] );
+        return at + cargo.Length;
+    }
+
     // Hostile squads: a reticle on each one in view, tagged with its faction and strength, and a wedge at the edge of the
     // map pointing the way to each one out of view. Markers and tags stay off the panels.
     private void DrawContacts( Layout layout, in FlightHudFrame frame, HudPanels panels ) {

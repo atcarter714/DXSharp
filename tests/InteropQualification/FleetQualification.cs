@@ -111,6 +111,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyComputingModel );
         AtDayWarp( VerifyDatacenterRefits );
         AtDayWarp( VerifyComputeStation );
+        AtDayWarp( VerifyFreightLanes );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -2711,6 +2712,79 @@ internal static class FleetQualification {
         }
         Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "FULLY REFITTED", "a datacenter stops after its last refit" );
         Console.WriteLine( $"PASS: datacenter refits ({string.Join( ", ", levels )}; compute {compute} to {fleet.DatacenterCompute( europa )}, first refit {price} ore)." );
+    }
+
+    // Freight lanes: every lane is busy from the first day; each hauler flies a real arc from one end of its lane to the
+    // other; raiders waiting at the busiest port take what comes in; and Sol's warships standing guard collect the fee.
+    private static void VerifyFreightLanes( ) {
+        var table = FleetSimulation.Freight;
+        bool refused = false;
+        try {
+            using var tuning = JsonDocument.Parse( """{"freight":[]}""" );
+            using var lanes = JsonDocument.Parse( """{"lanes":[{"id":"x","name":"X","operator":"Raiders","from":"earth","to":"mars","out":"ore","outUnits":1,"back":"ore","backUnits":1,"everyDays":5,"maxDeltaV":5}]}""" );
+            FreightTable.Parse( tuning.RootElement, lanes.RootElement );
+        } catch ( InvalidDataException error ) when ( error.Message.Contains( "operator" ) ) { refused = true; }
+        Require( refused && table.Lanes.Length >= 5, "freight.json lanes load, and a lane run by raiders is refused" );
+
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        sim.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+        var busy = new int[table.Lanes.Length];
+        foreach ( var haul in sim.Hauls ) ++busy[haul.Lane];
+        Require( sim.FreightActive && busy.All( count => count > 0 ),
+            $"every lane has haulers in flight on the first day ({string.Join( ", ", table.Lanes.Select( ( lane, i ) => $"{lane.Id} {busy[i]}" ) )})" );
+
+        // Each arc starts at its origin and ends at its destination: the planet standing in for a moon on a lane between
+        // planets, the moon itself on a lane to it, or a low parking orbit about the planet.
+        var eph = Ephemeris.Sol;
+        double worst = 0;
+        foreach ( var haul in sim.Hauls ) {
+            foreach ( var (end, t) in new[] { (haul.Origin, haul.Launch), (haul.Destination, haul.Arrive) } ) {
+                var at = sim.HaulPosition( haul, t ) ?? throw new InvalidOperationException( "a hauler is in flight at its own launch and arrival" );
+                var point = new Vector3d( at.X, at.Y, at.Z );
+                int stand = end;
+                if ( haul.Center == 0 ) while ( eph.Parent[stand] != 0 ) stand = eph.Parent[stand];
+                double miss = (point - eph.PositionOf( stand, t )).Length;
+                double allowed = stand == haul.Center ? eph.Radius[stand] * 3 : 1e-3 * eph.PositionOf( stand, t ).Length + 2000;
+                if ( haul.Center != 0 && stand != haul.Center ) allowed = 5000;
+                worst = Math.Max( worst, miss / allowed );
+            }
+        }
+        Require( worst <= 1, $"every hauler's arc joins its lane's two ends (worst miss {worst:P0} of what is allowed)" );
+        int launched = sim.HaulsLaunched;
+        for ( int day = 0; day < 60; ++day ) for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+        Require( sim.HaulsLaunched > launched && sim.HaulsDelivered > 0 && sim.HaulsSeized == 0 && sim.Hauls.Length > 0,
+            $"haulers keep leaving and arriving ({sim.HaulsLaunched} launched, {sim.HaulsDelivered} in, {sim.HaulsHeld} held for a season)" );
+
+        // Raiders set down at the port they would choose themselves stay there and take the next laden hauler in.
+        int ceres = SolarCatalog.Ceres;
+        int port = sim.FreightAmbush( sim.Bodies[ceres].Center, 1000 );
+        Require( port > 0, "raiders with nothing else to take find a port worth watching" );
+        sim.StationSquad( FactionId.Raiders, 3, HullRole.Corvette, port );
+        int seizedDay = -1;
+        for ( int day = 0; day < 240 && seizedDay < 0; ++day ) {
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+            Require( sim.PortWatch( port ).Raiders == 3, $"the raiders hold {sim.BodyName( port )} (day {day})" );
+            if ( sim.HaulsSeized > 0 ) seizedDay = day;
+        }
+        int plundered = sim.Plundered( Commodity.Food ) + sim.Plundered( Commodity.Ore );
+        Require( seizedDay >= 0 && sim.LastSeizedBody == port && plundered > 0,
+            $"raiders at {sim.BodyName( port )} seize a laden hauler (day {seizedDay}, {plundered} units taken)" );
+
+        // Sol's corvettes standing guard at a busy port out in the belt see haulers in and are paid for it.
+        var guarded = new FleetSimulation( 3, 37, frontier: true );
+        guarded.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        guarded.StationSquad( FactionId.Sol, 3, HullRole.Corvette, ceres );
+        int escortedDay = -1;
+        for ( int day = 0; day < 240 && escortedDay < 0; ++day ) {
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) guarded.Step( );
+            if ( guarded.HaulsEscorted > 0 ) escortedDay = day;
+        }
+        var lane = table.Lanes[Math.Max( 0, guarded.LastEscortedLane )];
+        Require( escortedDay >= 0 && guarded.LastEscortedBody == ceres && guarded.EscortFees > 0 && guarded.HaulsSeized == 0,
+            $"a hauler in under Sol's guard pays the escort fee (day {escortedDay}, {lane.Name}, {guarded.EscortFees} energy)" );
+        Console.WriteLine( $"PASS: freight lanes ({sim.Hauls.Length} haulers in flight; raiders at {sim.BodyName( port )} took one on day {seizedDay}; " +
+            $"the {lane.Name} paid {guarded.EscortFees} energy at Ceres on day {escortedDay})." );
     }
 
     // An orbital compute station needs no crew and no ground, so it can circle an ice giant, where the coldest sites are;

@@ -33,6 +33,8 @@ internal ref struct FlightHudFrame {
     internal Vector4? Drag;
     // Hostile squads the player can see, where the camera put them (MapContacts).
     internal ReadOnlySpan<MapContact> Contacts;
+    // Commercial haulers in view (MapContacts.GatherHauls).
+    internal ReadOnlySpan<MapHaul> Hauls;
     // The clock.
     internal float Speed = 1;
     internal bool Paused;

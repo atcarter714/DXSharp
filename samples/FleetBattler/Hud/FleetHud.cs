@@ -325,7 +325,10 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( HasOverlays( fleet ) && (panels.Layers & HudLayers.Contacts) != 0 ) DrawContacts( layout, frame, panels );
+        if ( HasOverlays( fleet ) && (panels.Layers & HudLayers.Contacts) != 0 ) {
+            DrawHauls( layout, frame, panels );
+            DrawContacts( layout, frame, panels );
+        }
 
         if ( frame.WaitingDestination is { W: >= 0 and <= 1 } destination ) {
             destination /= _canvas.Scale;

@@ -53,6 +53,7 @@ internal sealed class SystemView {
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
     // Hostile squads marked on the map this frame.
     private readonly MapContact[] _contacts = new MapContact[64];
+    private readonly MapHaul[] _hauls = new MapHaul[256];
 
     internal SystemView( SceneAssets assets, FleetHud hud, PlayerState player, FrameView view, SystemCamera camera, InputRouter input, int shipCapacity ) {
         _assets = assets;
@@ -484,6 +485,7 @@ internal sealed class SystemView {
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.IsSol ? kuiperLabels : default, Drag = drag,
             Contacts = fleet.Frontier ? _contacts.AsSpan( 0, MapContacts.Gather( fleet, viewProjection, scene.Origin,
                 new( viewport.Width, viewport.Height ), interpolation, _contacts ) ) : default,
+            Hauls = _hauls.AsSpan( 0, MapContacts.GatherHauls( fleet, viewProjection, scene.Origin, new( viewport.Width, viewport.Height ), _hauls ) ),
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, Clock = _player.Clock.Sample,
             HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,
             Notices = _player.Notices, NoticeNow = Environment.TickCount64,

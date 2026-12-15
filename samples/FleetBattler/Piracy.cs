@@ -124,6 +124,15 @@ internal sealed partial class FleetSimulation {
                 if ( value > score ) { targetBody = body; targetFacility = facility; score = value; }
             }
         }
+        // With no site worth taking, raiders lie in wait where the most laden haulers are coming in.
+        if ( targetBody < 0 && escorts < strength && FreightAmbush( center, strength, raider.Order.Body - 1 ) is >= 0 and var port ) {
+            raider.Stance = FleetStance.Normal;
+            if ( raider.Order.Body != port + 1 || raider.Order.Enemy != 0 ) {
+                var unit = new FleetSelection( squad );
+                SetOrder( unit, PlotTransfer( unit, port, false ) );
+            }
+            return;
+        }
         if ( targetBody >= 0 ) {
             raider.Stance = FleetStance.Normal;
             var orbit = Facility( targetFacility ).Layer == SiteLayer.Orbit ? FacilityOrbit( targetBody, targetFacility ) : default;
