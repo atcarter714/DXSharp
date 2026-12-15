@@ -55,7 +55,9 @@ RecordCompute runs after preparation completes. ScheduleCpu waits for the GPU fe
 
 ## Fleet Battler
 
-Traffic, tactical evaluation and orbital geometry use the frame-integrated pattern, preserving persistent buffers, explicit transitions, frame-slot readback retirement and CPU-authoritative fallback. The independent scheduler is qualified separately using a CPU preparation job, real GPU dispatches and CPU verification. No additional queue is introduced into the game merely to demonstrate an API.
+Traffic, tactical evaluation and orbital geometry use the frame-integrated pattern. The system graph orders traffic compute before the draws that consume its instance and body buffers. Tactical evaluation records upload, solve and readback passes with bindings for the current frame slot. The simulation uses the CPU solver when a GPU sample misses its deadline or when launched with `--cpu-tactics`.
+
+The independent scheduler is qualified separately using a CPU preparation job, real GPU dispatches and CPU verification. The `--tactics-profile` InteropQualification mode compares the game's tactical solver with its scheduled CPU fallback. It reports direct-queue timestamps around the copies and dispatch, plus the separately measured serial round trip through fence completion and readback.
 
 ## Qualification
 

@@ -18,14 +18,14 @@ internal sealed class AppHost {
     private readonly PlayerState _player;
     private readonly FrameView _view;
     private readonly ComputeTraffic _traffic;
-    private readonly ComputeTactics _tactics;
+    private readonly ComputeTactics? _tactics;
     private readonly uint _seed;
     private readonly IAppScreen _menu, _archive, _flight;
 
-    // Which frame slots have drawn at least once, as bits, so the resize qualification can check both were used.
+    // Which frame slots have drawn at least once, as bits, for resize qualification.
     internal int FrameSlotsUsed { get; private set; }
 
-    internal AppHost( GameFlow flow, FleetAudio audio, PlayerState player, FrameView view, ComputeTraffic traffic, ComputeTactics tactics, uint seed,
+    internal AppHost( GameFlow flow, FleetAudio audio, PlayerState player, FrameView view, ComputeTraffic traffic, ComputeTactics? tactics, uint seed,
         IAppScreen menu, IAppScreen archive, IAppScreen flight ) {
         _flow = flow;
         _audio = audio;
@@ -44,7 +44,7 @@ internal sealed class AppHost {
         var fleet = _player.Fleet;
         FrameSlotsUsed |= 1 << frame.FrameSlotIndex;
         // Collects the AI's last tactical picture from this slot and sends the next one, on every screen.
-        _tactics.Record( frame.Commands, frame.FrameSlotIndex );
+        _tactics?.Record( frame.Commands, frame.FrameSlotIndex );
         _audio.SetSituation( fleet.SystemIndex, _player.Galaxy, fleet.MusicContact(), fleet.Won,
             title: _flow.IsTitle );
         switch ( _flow.Screen ) {

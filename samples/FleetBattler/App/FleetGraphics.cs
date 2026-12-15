@@ -41,8 +41,8 @@ static class FleetGraphics {
         using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount, frameSlots );
         using var orbitTracks = new ComputeOrbitTracks( device, compiler, frameSlots );
         // The AI's tactical picture is solved on the GPU from here on; every system the campaign opens inherits it.
-        using var tactics = new ComputeTactics( device, compiler, frameSlots );
-        fleet.TacticalSolver = tactics;
+        using var tactics = args.Contains( "--cpu-tactics" ) ? null : new ComputeTactics( device, compiler, frameSlots );
+        fleet.TacticalSolver = tactics ?? (ITacticalSolver)CpuTacticalSolver.Instance;
         using var audio = new FleetAudio( settings.Muted );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
         using var space = SpaceDraw.CreatePipeline( device, spaceRoot, compiler );
