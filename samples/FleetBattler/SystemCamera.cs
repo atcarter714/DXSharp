@@ -111,50 +111,6 @@ internal sealed class SystemCamera {
         }
     }
 
-    // The external camera on a ship, pointed at what it attends to (FleetSimulation.CameraSubject): the frame holds the
-    // ship low with the subject above it, so a ship in low orbit flies over the body's face and one nearing a world sees
-    // its limb rise ahead, and a hostile shares the frame with it. A body too far off to share a frame is shown alone, as
-    // through a long lens. Returns whether the ship itself is in the frame; with no subject the view is the plain close-up.
-    internal bool Observe( FleetSimulation fleet, FleetSelection unit, int body, int contact, float interpolation ) {
-        TrackUnit( fleet, unit, interpolation, inspect: true );
-        if ( !_inspectUnit || body < 0 && contact < 0 ) return true;
-        var ship = Focus;
-        WorldPoint subject;
-        float radius = 0;
-        if ( contact >= 0 ) subject = fleet.VisualPosition( contact, interpolation );
-        else {
-            var pose = fleet.VisualBody( body, interpolation );
-            (subject, radius) = (pose.Center, pose.Radius);
-        }
-        var delta = WorldPoint.Delta( subject, ship );
-        float planar = MathF.Sqrt( delta.X * delta.X + delta.Y * delta.Y );
-        if ( planar > 1e-3f ) Yaw = MathF.Atan2( -delta.X, -delta.Y );
-        Tilt = ObserveTilt;
-        var (sine, cosine) = MathF.SinCos( ObserveTilt );
-        // Heights on screen, in km above the ship: the subject's centre and its near limb.
-        float above = planar * sine + delta.Z * cosine, near = above - radius;
-        const float margin = 12, closest = 25;
-        bool shipShown = contact >= 0 || near <= TelescopeRatio * radius;
-        float full;
-        if ( !shipShown ) {
-            Focus = subject;
-            full = radius * 2.6f;
-        } else {
-            full = contact >= 0 ? MathF.Max( closest, MathF.Abs( above ) + 2 * margin )
-                : near <= 0 ? closest : MathF.Max( closest, near * 1.6f + 2 * margin );
-            float middle = -margin + full / 2;
-            if ( contact >= 0 && above < 0 ) middle = above - margin + full / 2;
-            if ( planar > 1e-3f ) Focus = ship.Offset( delta.X / planar * middle / sine, delta.Y / planar * middle / sine, 0 );
-        }
-        Zoom = Math.Clamp( full / 2 / fleet.BoardRadius, ClosestZoom( fleet ), OverviewZoom( fleet ) );
-        (ViewFocus, ViewZoom, ViewLift, ViewTilt, ViewYaw) = (Focus, Zoom, 0, Tilt, Yaw);
-        return shipShown;
-    }
-
-    // The external camera's tilt above the ship's plane, and how far beyond a body's radius its near limb may be, in
-    // radii, before the camera shows the body alone.
-    internal const float ObserveTilt = .6f, TelescopeRatio = 2;
-
     // Stop following and look at a point, kept inside the navigable area.
     internal void LookAt( FleetSimulation fleet, WorldPoint position ) {
         TrackedBody = -1;

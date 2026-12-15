@@ -4405,8 +4405,8 @@ internal static class FleetQualification {
             "steering, coasts and intercepts integrate to the same bits on the threaded scheduler, and dead ships stay put" );
     }
 
-    // The live camera aims at what a ship attends to: parked at Earth it frames the ship with Earth beyond it, and a body
-    // too far off to share the frame is shown alone.
+    // The live camera aims at what a ship attends to: parked at Earth it rides behind the ship with Earth beyond it, it
+    // eases to a new subject, it holds a steady view of a fast orbit, and worlds hide the ships behind them.
 
     private static void VerifyShipCamera( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
@@ -4418,23 +4418,61 @@ internal static class FleetQualification {
         var (body, contact) = fleet.CameraSubject( ship );
         Require( body == FleetSimulation.Homeworld && contact < 0, $"a ship parked at Earth points its camera at Earth ({body}, {contact})" );
         var unit = new FleetSelection( squad, ship );
-        var camera = new SystemCamera( fleet );
         const int width = 320, height = 180;
-        var size = new Vector2( width, height );
-        bool shown = camera.Observe( fleet, unit, body, contact, 1 );
-        var view = camera.Frame( fleet, (float)width / height, 1 );
-        var pixel = CommandSelection.Project( fleet.VisualPosition( ship, 1 ), view.Origin, view.ViewProjection, size );
-        var disc = CelestialSystem.Project( fleet.VisualBody( body, 1 ), view.Origin, fleet.BoardRadius, view.ViewProjection, width, height,
-            view.HalfHeight );
+        const float frame = 1 / 60f, aspect = (float)width / height;
+        var camera = new ShipCamera( );
+        var shot = ShipFeed.Shot( fleet, unit, 1, 1 );
+        var view = camera.Update( shot, frame, aspect );
+        var pixel = view.ProjectBody( shot.Ship, 0, width, height );
+        var disc = view.ProjectBody( shot.Subject!.Value, shot.SubjectRadius, width, height );
         float reach = MathF.Max( 0, MathF.Max( MathF.Abs( disc.X - width / 2f ) - width / 2f, MathF.Abs( disc.Y - height / 2f ) - height / 2f ) );
-        Require( shown && pixel.X is > 0 and < width && pixel.Y is > 0 and < height && disc.Y < pixel.Y && reach < disc.Z,
-            $"the camera keeps the ship in frame with Earth beyond it (ship {pixel}, Earth {disc})" );
+        Require( view.Mode == ShipCameraMode.Chase && pixel.X is > 0 and < width && pixel.Y is > height / 2f and < height &&
+                 disc.Y < pixel.Y && reach < disc.Z && view.PixelsPerKm( 4.3f * shot.Radius, height ) * shot.Radius > 20,
+            $"the camera rides behind the ship, the hull low and large in frame with Earth beyond it (ship {pixel}, Earth {disc})" );
+
+        // Turning to Mars eases round over a second or so instead of cutting, and ends on Mars ahead.
         int mars = SolarCatalog.Find( "mars" );
-        shown = camera.Observe( fleet, unit, mars, -1, 1 );
-        view = camera.Frame( fleet, (float)width / height, 1 );
-        disc = CelestialSystem.Project( fleet.VisualBody( mars, 1 ), view.Origin, fleet.BoardRadius, view.ViewProjection, width, height, view.HalfHeight );
-        Require( !shown && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2 && disc.Z > height / 4f && disc.Z < height / 2f,
-            $"a far body fills the camera on its own ({disc})" );
+        var marsPose = fleet.VisualBody( mars, 1 );
+        var toMars = shot with { Subject = marsPose.Center, SubjectRadius = marsPose.Radius, Key = mars };
+        float steepest = 0;
+        var forward = view.Forward;
+        int frames = 0;
+        do {
+            view = camera.Update( toMars, frame, aspect );
+            steepest = MathF.Max( steepest, MathF.Acos( Math.Clamp( Vector3.Dot( forward, view.Forward ), -1, 1 ) ) );
+            forward = view.Forward;
+        } while ( camera.Blending && ++frames < 600 );
+        disc = view.ProjectBody( marsPose.Center, marsPose.Radius, width, height );
+        Require( frames > 45 && steepest < 6 * MathF.PI / 180 && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2,
+            $"a new subject eases in over {frames} frames, at most {steepest * 180 / MathF.PI:0.0} degrees a frame, and ends centred ({disc})" );
+
+        // A ship whipping round Earth at warp no longer spins the view like a turntable: the camera stands off above the
+        // sunlit side and holds still while the ship circles.
+        var earth = fleet.VisualBody( FleetSimulation.Homeworld, 1 );
+        camera = new ShipCamera( );
+        float calmest = 0;
+        bool inFrame = true;
+        for ( int i = 0; i < 240; ++i ) {
+            float angle = i * .7f;
+            var place = earth.Center + new Vector3( MathF.Cos( angle ), MathF.Sin( angle ), .1f ) * (earth.Radius * 1.1f);
+            var orbiting = shot with { Ship = place, Subject = earth.Center, SubjectRadius = earth.Radius, Key = FleetSimulation.Homeworld };
+            var before = view.Forward;
+            view = camera.Update( orbiting, frame, aspect );
+            if ( i < 150 ) continue;
+            calmest = MathF.Max( calmest, MathF.Acos( Math.Clamp( Vector3.Dot( before, view.Forward ), -1, 1 ) ) );
+            var at = view.ProjectBody( place, 0, width, height );
+            inFrame &= at.X is > 0 and < width && at.Y is > 0 and < height;
+        }
+        disc = view.ProjectBody( earth.Center, earth.Radius, width, height );
+        Require( view.Mode == ShipCameraMode.Orbit && calmest < .002f && inFrame && MathF.Abs( disc.X - width / 2f ) < 2 &&
+                 disc.Z > height / 6f && disc.Z < height / 2f,
+            $"a fast orbit holds a steady whole-world view with the ship in frame (turn {calmest}, Earth {disc}, mode {view.Mode})" );
+
+        // Earth hides a ship on its far side and not one in front of it, so ships never show through a world.
+        var away = Vector3.Normalize( WorldPoint.Delta( earth.Center, view.Eye ) );
+        Require( ShipFeed.Hidden( fleet, view, earth.Center + away * (earth.Radius * 1.5f), 1 ) &&
+                 !ShipFeed.Hidden( fleet, view, earth.Center + away * (earth.Radius * -1.5f), 1 ),
+            "a world hides the ships behind it from the camera and not the ones before it" );
 
         // The camera and the scope stack in the bottom-right corner and fold to their title bars from the button there.
         var panels = new HudPanels { FeedsShown = true };

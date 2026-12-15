@@ -30,53 +30,76 @@ internal sealed partial class FleetHud {
         HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
     }
 
-    // The same bodies in a ship's external camera, through its own upload buffer, with brackets on the ship when the
-    // frame is too wide for its hull to show (ship is its pixel, or null when the frame leaves it out).
-    internal void RecordObservationBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
-        ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
-        float worldPerPixel, float depthPerPixel, Vector2? ship ) {
+    // A ship camera's sky, drawn first: the fixed stars and the Sun as a bright disc with a soft glow. stars hold a
+    // pixel and a brightness each; sun is the Sun's pixel, its radius in pixels, and a negative W when it is out of view.
+    internal void RecordFeedSky( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, int width, int height,
+        ReadOnlySpan<Vector3> stars, Vector4 sun ) {
         _canvas.Begin( width, height );
-        AddWorldBodies( fleet, bodies, star, width, height, interpolation, axes, worldPerPixel, depthPerPixel );
-        if ( ship is { } pixel && worldPerPixel > .4f ) {
-            float x = pixel.X / _canvas.Scale, y = pixel.Y / _canvas.Scale, s = 5;
-            foreach ( var (dx, dy) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) } ) {
-                _canvas.Rect( x + dx * s - (dx > 0 ? 3 : 0), y + dy * s - (dy > 0 ? 1 : 0), 3, 1, SpaceDraw.Cyan, 3 );
-                _canvas.Rect( x + dx * s - (dx > 0 ? 1 : 0), y + dy * s - (dy > 0 ? 3 : 0), 1, 3, SpaceDraw.Cyan, 3 );
+        foreach ( var star in stars ) {
+            float size = star.Z > .55f ? 2 : 1;
+            _canvas.AddPixels( new( MathF.Floor( star.X ), MathF.Floor( star.Y ), size, size ),
+                new( star.Z * .86f, star.Z * .9f, star.Z, 1 ), uint.MaxValue, uint.MaxValue, GlyphKind.Fill );
+        }
+        if ( sun.W >= 0 ) {
+            // Equal depths keep the first glyph drawn, so the core goes down before the glow around it.
+            float core = MathF.Max( sun.Z, 2.5f );
+            ReadOnlySpan<(float Size, Vector4 Tint)> layers = [
+                (core, new( 1, .97f, .86f, 1 )), (core * 1.9f + 2, new( .42f, .36f, .24f, 1 )), (core * 3.4f + 4, new( .13f, .11f, .08f, 1 ))
+            ];
+            foreach ( var (size, tint) in layers ) {
+                float half = size / .73f;
+                _canvas.AddPixels( new( sun.X - half, sun.Y - half, half * 2, half * 2 ), tint, 0, 0, GlyphKind.Disc );
             }
         }
         HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons );
+    }
+
+    // A ship camera's planets and moons, after the sky with depth cleared. order lists them nearest first, because the
+    // sprites share one depth and the first drawn keeps a pixel; kmPerPixel is each disc's own scale, which a
+    // perspective lens gives every body.
+    internal void RecordFeedBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
+        ReadOnlySpan<Vector4> bodies, ReadOnlySpan<int> order, ReadOnlySpan<float> kmPerPixel, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes ) {
+        _canvas.Begin( width, height );
+        _canvas.DepthPerPixel = 0;
+        _canvas.View = axes;
+        foreach ( int i in order ) AddWorldBody( fleet, i, bodies[i], star, width, height, interpolation, axes, kmPerPixel[i] );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
     }
 
     private void AddWorldBodies( FleetSimulation fleet, ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height,
         float interpolation, ViewAxes axes, float worldPerPixel, float depthPerPixel ) {
         _canvas.DepthPerPixel = depthPerPixel;
         _canvas.View = axes;
-        for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i ) {
-            var center = bodies[i];
-            float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
-            if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
-                 center.Y + radius < 0 || center.Y - radius > height ) continue;
-            ref readonly var world = ref fleet.CatalogBody( i );
-            var position = fleet.VisualBody( i, interpolation ).Center;
-            float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
-            uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
-            // Pack the world-space ray to the Sun in the sphere shader's screen frame.
-            var toStar = Vector3.Normalize( axes.Project( WorldPoint.Delta( star, position ) ) );
-            uint light = (uint)Math.Clamp( (MathF.Atan2( -toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
-                | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
-            var occluder = Vector3.Zero;
-            uint occluderEighths = 0;
-            if ( world.Parent > 0 ) {
-                var parent = fleet.VisualBody( world.Parent, interpolation );
-                float unitKm = unit * worldPerPixel;
-                occluder = axes.Project( WorldPoint.Delta( parent.Center, position ) ) / unitKm;
-                occluder.Y = -occluder.Y;
-                occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
-            }
-            _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
-                GlyphKind.Body );
+        for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i )
+            AddWorldBody( fleet, i, bodies[i], star, width, height, interpolation, axes, worldPerPixel );
+    }
+
+    private void AddWorldBody( FleetSimulation fleet, int i, Vector4 center, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes, float worldPerPixel ) {
+        float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
+        if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
+             center.Y + radius < 0 || center.Y - radius > height ) return;
+        ref readonly var world = ref fleet.CatalogBody( i );
+        var position = fleet.VisualBody( i, interpolation ).Center;
+        float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
+        uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
+        // Pack the world-space ray to the Sun in the sphere shader's screen frame.
+        var toStar = Vector3.Normalize( axes.Project( WorldPoint.Delta( star, position ) ) );
+        uint light = (uint)Math.Clamp( (MathF.Atan2( -toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
+            | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
+        var occluder = Vector3.Zero;
+        uint occluderEighths = 0;
+        if ( world.Parent > 0 ) {
+            var parent = fleet.VisualBody( world.Parent, interpolation );
+            float unitKm = unit * worldPerPixel;
+            occluder = axes.Project( WorldPoint.Delta( parent.Center, position ) ) / unitKm;
+            occluder.Y = -occluder.Y;
+            occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
         }
+        _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
+            new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
+            GlyphKind.Body );
     }
 
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.

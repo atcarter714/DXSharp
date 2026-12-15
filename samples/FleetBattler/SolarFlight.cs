@@ -565,7 +565,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // What a ship's external camera looks at, nearest concern first: a hostile it engages within sensor range, then the
-    // body it orbits or works at, then the body whose space it is in. Contact is a ship index and Body a body index, each
+    // body it orbits or works at, then the body it leaves or is bound for, then the body whose space it is in. Contact is a ship index and Body a body index, each
     // -1 when unused; both are -1 in open space far from anything.
     internal (int Body, int Contact) CameraSubject( int ship ) {
         if ( !TrueScale || !Alive( ship ) ) return (-1, -1);
@@ -577,8 +577,17 @@ internal sealed partial class FleetSimulation {
         if ( follow > 0 ) return (follow, -1);
         int local = SolBody( ship );
         if ( plan.Body > 0 && plan.Body == local ) return (plan.Body, -1);
+        // Bound elsewhere: watch the world it leaves until that falls behind, then the one it is heading for, so the
+        // approach shows the destination growing ahead.
+        if ( plan.Body > 0 ) {
+            if ( local > 0 && _flight!.Position[ship].Length < SolSystem.SphereOfInfluence[local] * CameraDepartureReach ) return (local, -1);
+            return (plan.Body, -1);
+        }
         return (local > 0 ? local : -1, -1);
     }
+
+    // The share of a body's sphere of influence within which a departing ship's camera still watches it.
+    internal const double CameraDepartureReach = .2;
 
     // How far, in km, a hostile can be and still be what the camera watches: the local sensor scope's reach.
     internal const float CameraContactRange = 50_000;
