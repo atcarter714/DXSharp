@@ -89,6 +89,7 @@
       "title": "Nightside relays",
       "source": "Ceres / beacon maintenance",
       "system": "Sol",
+      "body": "ceres",
       "fragment": "the-second-watch",
       "artwork": "Receiver",
       "accept": "Fund the relay watch",

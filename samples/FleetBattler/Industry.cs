@@ -39,7 +39,8 @@ internal sealed partial class FleetSimulation {
         faction.Energy += own.Energy;
         faction.Science += own.Science;
     }
-    internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name : Factions.Name( faction );
+    internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name
+        : faction == FactionId.Raiders && Frontier ? RaidingBand.Name : Factions.Name( faction );
 
     internal int Energy { get => PlayerFaction.Energy; private set => PlayerFaction.Energy = value; }
     private bool _frontierProgression;

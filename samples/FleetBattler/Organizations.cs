@@ -16,6 +16,26 @@ internal sealed partial class FleetSimulation {
     internal bool OrganizationsActive => IsSol && FoodActive;
     internal static int OrganizationCount => OrganizationStore.Count;
 
+    // Bodies a player ship has reached and parked at: with surveys, what Sol has seen for itself. The belt's quarrels
+    // and offers wait until Sol has met one of its organizations there, so no notice names a place the player has never
+    // been to.
+    private ulong _reached;
+    internal bool Reached( int body ) => ((_reached >> body) & 1) != 0 || Planet( body ).Surveyed;
+    // Whether Sol has met org: a ship has parked at, or surveyed, its home or the claim it presses.
+    internal bool MetOrganization( int org ) => OrganizationsActive &&
+        (Scenario?.BeltContact == true || Reached( Belt.Charters[org].Home ) || Reached( Belt.Charters[org].Claim ));
+    internal bool BeltContact => MetOrganization( 0 ) || MetOrganization( 1 );
+    // Disputes that ran their course without the player and ended with one side taking the claim; read without opening
+    // the books, like DisputesOpened.
+    internal int ClaimsSeized => _orgs.Seized;
+
+    private void NoteReached( ) {
+        for ( int squad = 0; squad < SquadCount; ++squad )
+            if ( _squads[squad].Faction == (int)FactionId.Sol && ShipCount( squad ) > 0 &&
+                 EffectiveOrder( new( squad ) ) is { Body: > 0 and <= 64 and var host, Transfer.End: 0 } )
+                _reached |= 1ul << (host - 1);
+    }
+
     internal string OrganizationName( int org ) => Factions.Name( Belt.Charters[org].Faction );
     internal OrganizationCharter OrganizationCharterOf( int org ) => Belt.Charters[org];
     internal int OrganizationStock( int org, Commodity commodity ) => Orgs.Stock[org * OrganizationTable.CommodityCount + (int)commodity];
@@ -199,7 +219,9 @@ internal sealed partial class FleetSimulation {
     }
 
     private void AdvanceOrganizations( ) {
-        if ( OrganizationsActive && (Tick + 1) % ProductionInterval == 0 ) SettleOrganizations( );
+        if ( !OrganizationsActive ) return;
+        if ( Tick % 30 == 0 ) NoteReached( );
+        if ( (Tick + 1) % ProductionInterval == 0 ) SettleOrganizations( );
     }
 
     // One campaign week: a dispute left open since last week costs the player standing with both sides; each
@@ -212,6 +234,12 @@ internal sealed partial class FleetSimulation {
         if ( orgs.Dispute > 0 ) {
             ++orgs.Dispute;
             for ( int org = 0; org < OrganizationCount; ++org ) orgs.Standing[org] = Math.Max( 0, orgs.Standing[org] - table.DisputeLoss );
+            // Left alone long enough, the side with the deeper accounts takes the claim and the quarrel ends without Sol.
+            if ( orgs.Dispute > table.SettleWeeks ) {
+                orgs.ClaimOwner = orgs.Energy[1] > orgs.Energy[0] ? 1 : 0;
+                ++orgs.Seized;
+                CloseDispute( );
+            }
         }
         for ( int org = 0; org < OrganizationCount; ++org ) Produce( org );
         for ( int org = 0; org < OrganizationCount; ++org ) {
@@ -258,7 +286,8 @@ internal sealed partial class FleetSimulation {
         }
         if ( (roll -= press) < 0 ) {
             _orgs.Tension = Math.Min( table.TensionLimit, _orgs.Tension + table.TensionStep );
-            if ( _orgs.Tension >= table.TensionLimit ) {
+            // The claim turns into a dispute only once Sol has met the belt; until then it stays a quarrel between them.
+            if ( _orgs.Tension >= table.TensionLimit && BeltContact ) {
                 _orgs.Dispute = 1;
                 ++_orgs.Disputes;
             }
@@ -339,6 +368,7 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( int value in _orgs.PricePercent ) append( (uint)value );
         append( (uint)_orgs.Tension ); append( (uint)_orgs.Dispute ); append( (uint)_orgs.ClaimOwner ); append( (uint)_orgs.Week );
-        append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges );
+        append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges ); append( (uint)_orgs.Seized );
+        append( (uint)_reached ); append( (uint)(_reached >> 32) );
     }
 }

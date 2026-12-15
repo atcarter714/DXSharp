@@ -8,7 +8,7 @@ internal sealed class SystemAlerts {
     private readonly IAudioCues _cues;
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
     private int _sitesHeard, _buildsHeard, _pausesHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
-    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _disputesSeen;
+    private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _seizuresSeen;
     private int _awaitingRescue, _rescueCheck, _abandonedSeen;
     private string? _hostileAlert;
     private long _hostileAlertUntil;
@@ -36,7 +36,7 @@ internal sealed class SystemAlerts {
         _coloniesSeen = fleet.ColoniesFounded;
         _foodWarningsSeen = fleet.FoodWarningsRaised;
         _departuresSeen = fleet.ColonistsDeparted;
-        _disputesSeen = fleet.DisputesOpened;
+        _seizuresSeen = fleet.ClaimsSeized;
         _awaitingRescue = fleet.AwaitingRescue;
         _rescueCheck = fleet.Tick;
         _abandonedSeen = fleet.AbandonedFuelDeliveries;
@@ -119,18 +119,18 @@ internal sealed class SystemAlerts {
                 var received = fleet.Dispatch( _dispatchesSeen++ );
                 if ( received is not (FrontierEvent.Raid or FrontierEvent.Counterattack or FrontierEvent.Interdiction) ) continue;
                 hostile = true;
-                _hostileAlert = FleetHud.IncidentTitle( received );
+                _hostileAlert = FleetHud.IncidentTitle( received, fleet );
                 _hostileAlertUntil = Environment.TickCount64 + 9_000;
             }
             _player.Panels.Dispatch = _dispatchesSeen - 1;
             var incident = fleet.Dispatch( _player.Panels.Dispatch );
-            _player.Notify( FleetHud.IncidentTitle( incident ) );
+            _player.Notify( FleetHud.IncidentTitle( incident, fleet ) );
             _cues.Cue( hostile ? SoundCue.Hostile : incident == FrontierEvent.MerchantOffer ? SoundCue.Dispatch : SoundCue.Order );
         }
         if ( fleet.ActiveRaids > _raidersSeen ) {
             _raidersSeen = fleet.ActiveRaids;
             if ( _raidersSeen > 3 ) {
-                _hostileAlert = $"{Factions.Name( FactionId.Raiders )} RETURN";
+                _hostileAlert = $"{fleet.RaidingBand.Name} RETURN";
                 _hostileAlertUntil = Environment.TickCount64 + 9_000;
                 _cues.Cue( SoundCue.Hostile );
             }
@@ -156,10 +156,9 @@ internal sealed class SystemAlerts {
             _departuresSeen = fleet.ColonistsDeparted;
             _player.Notify( $"HUNGRY SETTLERS LEAVING / {fleet.BodyName( fleet.LastDepartureBody )}" );
         }
-        if ( _disputesSeen != fleet.DisputesOpened ) {
-            _disputesSeen = fleet.DisputesOpened;
-            _player.Notify( $"{fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} DISPUTE / BELT TRADE HALTED / MEDIATE OR BACK A SIDE" );
-            _cues.Cue( SoundCue.Hostile );
+        if ( _seizuresSeen != fleet.ClaimsSeized ) {
+            _seizuresSeen = fleet.ClaimsSeized;
+            _player.Notify( $"{fleet.BodyName( FleetSimulation.Belt.Charters[0].Claim )} TAKEN BY {fleet.OrganizationName( fleet.ClaimOwner )} / DISPUTE OVER" );
         }
         if ( _abandonedSeen != fleet.AbandonedFuelDeliveries ) {
             _abandonedSeen = fleet.AbandonedFuelDeliveries;

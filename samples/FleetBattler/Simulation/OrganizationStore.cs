@@ -24,6 +24,6 @@ internal sealed class OrganizationStore {
     // organization the claim was awarded to, or -1 while it is unsettled.
     internal int Tension, Dispute, ClaimOwner = -1;
     // Trades counts the player's lots; Exchanges the trades the organizations made with each other.
-    internal int Week, Decisions, Trades, Exchanges, Disputes, Settlements;
+    internal int Week, Decisions, Trades, Exchanges, Disputes, Settlements, Seized;
     internal bool Open;
 }

@@ -145,6 +145,7 @@
       ],
       "hulls": [ "Freighter" ],
       "events": [],
+      "beltContact": true,
       "frontierProgression": true
     },
     {

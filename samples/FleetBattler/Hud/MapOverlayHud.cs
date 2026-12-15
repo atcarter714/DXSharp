@@ -145,7 +145,7 @@ internal sealed partial class FleetHud {
         Span<char> tag = stackalloc char[16];
         foreach ( var contact in frame.Contacts ) {
             var at = contact.Pixel / _canvas.Scale;
-            int length = Tag( contact, tag );
+            int length = Tag( fleet.FactionName( contact.Faction ), contact, tag );
             if ( contact.OnScreen ) {
                 if ( Blocked( new( at.X - 6, at.Y - 6, 12, 12 ) ) ) continue;
                 Icon( HudIcon.Target, at.X - 6, at.Y - 6, 12, HostileTint );
@@ -181,8 +181,8 @@ internal sealed partial class FleetHud {
     }
 
     // A contact's tag: the first word of its faction's name and how many ships it has.
-    private static int Tag( in MapContact contact, Span<char> output ) {
-        var name = Factions.Name( contact.Faction ).AsSpan( );
+    private static int Tag( string faction, in MapContact contact, Span<char> output ) {
+        var name = faction.AsSpan( );
         int space = name.IndexOf( ' ' );
         if ( space > 0 ) name = name[..space];
         name = name[..Math.Min( name.Length, 10 )];

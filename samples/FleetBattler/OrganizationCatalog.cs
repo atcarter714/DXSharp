@@ -17,6 +17,8 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
     int MaxLevel, int ReserveWeeks, OrganizationCharter[] Charters ) {
 
     internal const int CommodityCount = 2;
+    // Weeks an open dispute runs before the side with the deeper accounts takes the claim without the player.
+    internal int SettleWeeks { get; init; } = 8;
     // The organizations, in Charters order.
     internal static readonly FactionId[] Members = [FactionId.Compact, FactionId.Consortium];
 
@@ -63,7 +65,9 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
             Int( standing, "backGain", 0, 100 ), Int( standing, "mediateCost", 0, 10_000 ), Int( standing, "mediateGain", 0, 100 ),
             Int( standing, "disputeLoss", 0, 100 ), Int( standing, "tensionStep", 1, limit ), limit, Int( decisions, "maxActions", 1, 4 ),
             (uint)Int( decisions, "salt", 0, int.MaxValue ), Int( decisions, "researchCost", 1, 10_000 ), Int( decisions, "levelBonusPercent", 0, 100 ),
-            Int( decisions, "maxLevel", 0, 10 ), Int( decisions, "reserveWeeks", 0, 52 ), charters );
+            Int( decisions, "maxLevel", 0, 10 ), Int( decisions, "reserveWeeks", 0, 52 ), charters ) {
+            SettleWeeks = CatalogJson.Int( standing, "settleWeeks", 1, 104, 8 )
+        };
     }
 }
 

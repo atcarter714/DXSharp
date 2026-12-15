@@ -76,19 +76,19 @@ internal sealed partial class FleetHud {
                         var faction = (FactionId)side;
                         int vessels = fleet.FactionCount( faction );
                         if ( !fleet.CanSeeContacts || vessels == 0 ) continue;
-                        label.TryWrite( $"{Factions.Name( faction )} / {vessels} HULL(S)", out int n );
+                        label.TryWrite( $"{fleet.FactionName( faction )} / {vessels} HULL(S)", out int n );
                         IconButton( x + 10, y + 87 + 25 * contactRow++, 328, HudIcon.Log, label[..n], true );
                     }
                     break;
                 }
                 var incident = fleet.Dispatch( dispatch );
-                var (title, first, second) = IncidentText( incident );
+                var (title, first, second) = IncidentText( incident, fleet );
                 Art( incident switch {
                     FrontierEvent.Arrival => Tile.Scout, FrontierEvent.Prospect => Tile.Mine,
                     FrontierEvent.Distress or FrontierEvent.Raid or FrontierEvent.Counterattack or FrontierEvent.Interdiction => Tile.Corvette,
                     FrontierEvent.Secured => Tile.Yard, _ => Tile.Miner
                 }, x + 11, y + 42, 101, 66 );
-                _canvas.Text( title, x + 121, y + 46, 1.23f, White );
+                _canvas.FitText( title, x + 121, y + 46, OfficeWidth - 131, 1.23f, White );
                 _canvas.FitText( incident == FrontierEvent.MerchantOffer ? "FREE MERCHANTS" : $"{fleet.PlayerFaction.Name} DISPATCH", x + 121, y + 68, OfficeWidth - 131, 1, Label );
                 _canvas.Text( first, x + 11, y + 115, 1, Label );
                 _canvas.Text( second, x + 11, y + 130, 1, Label );
@@ -136,16 +136,16 @@ internal sealed partial class FleetHud {
         _canvas.Text( "OPEN IT FROM DECISIONS, LEFT OF THE MAP", x + 11, y + 165, 1, EnergyTint );
     }
 
-    internal static string IncidentTitle( FrontierEvent incident ) => IncidentText( incident ).Title;
-    private static (string Title, string First, string Second) IncidentText( FrontierEvent incident ) => incident switch {
+    internal static string IncidentTitle( FrontierEvent incident, FleetSimulation fleet ) => IncidentText( incident, fleet ).Title;
+    private static (string Title, string First, string Second) IncidentText( FrontierEvent incident, FleetSimulation fleet ) => incident switch {
         FrontierEvent.Arrival => ("FRONTIER CHARTER", "SURVEY A MOON OR PLANET WITH YOUR SCOUT", "SEND A CONSTRUCTOR TO BUILD ON A DEPOSIT"),
         FrontierEvent.Prospect => ("ORE SIGNATURE CONFIRMED", "SELECT A CONSTRUCTOR AND INSPECT THE BODY", "PLACE AN EXTRACTION RIG"),
         FrontierEvent.Distress => ("THE FIRST PIRATES", "UNREGISTERED HULLS ARE TRACKING YOUR CARGO", "PROTECT EXTRACTION WITH ESCORTS OR PATROLS"),
-        FrontierEvent.Raid => ($"{Factions.Name( FactionId.Raiders )} INBOUND", "RAIDERS ARE APPROACHING YOUR SITES", "OPEN A SHIPYARD TO ORDER ESCORTS"),
+        FrontierEvent.Raid => ($"{fleet.RaidingBand.Name} INBOUND", "RAIDERS ARE APPROACHING YOUR SITES", "OPEN A SHIPYARD TO ORDER ESCORTS"),
         FrontierEvent.Counterattack => ("RIVAL COMMAND CONTACT", "RAIL CORVETTES ARE APPROACHING", "RAIL SHOTS BYPASS SHIELDS"),
         FrontierEvent.MerchantOffer => ("MERCHANT OFFER", "A HAULER OFFERS TO SUPPLY THE NEW SETTLEMENT", "FUND A TRADE ROUTE OR BUY THEIR SURVEY DATA"),
-        FrontierEvent.Secured => ("FIRST RAIDS REPELLED", "THE ROUTE IS OPEN BUT RAIDS CAN RETURN", "BUILD A COLONY AND RESEARCH DEEP SKY ASTROMETRY"),
-        FrontierEvent.Interdiction => ($"{Factions.Name( FactionId.Raiders )} RETURN", "RAIDERS ARE BACK ON THE EXTRACTION ROUTE", "KEEP AN ESCORT AT YOUR HIGHEST YIELD SITE"),
+        FrontierEvent.Secured => ("FIRST RAIDS REPELLED", "ANOTHER BAND WILL MOVE INTO THE EMPTY ROUTES", "BUILD A COLONY AND RESEARCH DEEP SKY ASTROMETRY"),
+        FrontierEvent.Interdiction => ($"{fleet.RaidingBand.Name} RAIDING", "RAIDERS ARE BACK ON THE EXTRACTION ROUTE", "KEEP AN ESCORT AT YOUR HIGHEST YIELD SITE"),
         _ => throw new ArgumentOutOfRangeException( nameof(incident) )
     };
 

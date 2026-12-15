@@ -16,6 +16,9 @@ internal sealed record FleetScenario( string Name, ResourceCost Stores, bool Rai
     // The system the scenario's colonies, starting sites and hulls are in: Sol by default, or a true-scale system the
     // player starts in as if the expedition had already arrived (Proxima's Receiver World colony).
     internal int SystemIndex { get; init; }
+    // Whether Sol starts already dealing with the belt organizations, as at the Belt Exchange, instead of meeting them
+    // when its first ship reaches their worlds.
+    internal bool BeltContact { get; init; }
 }
 
 internal static class ScenarioCatalog {
@@ -62,6 +65,7 @@ internal static class ScenarioCatalog {
                 row.TryGetProperty( "startingSites", out var sites ) ? sites.EnumerateArray().Select( CatalogJson.EnumId<PlanetFacility> ).Distinct().ToArray() : [],
                 row.TryGetProperty( "frontierProgression", out var progression ) && progression.GetBoolean() ) {
                 SystemIndex = home,
+                BeltContact = row.TryGetProperty( "beltContact", out var contact ) && contact.GetBoolean( ),
                 Colonies = row.TryGetProperty( "colonies", out var colonies ) ? colonies.EnumerateArray( ).Select( colony => ReadColony( colony, home ) ).ToArray( ) : [],
                 Research = row.TryGetProperty( "research", out var research )
                     ? research.EnumerateArray( ).Select( node => ResearchCatalog.Current.Resolve( node.GetString( ) ?? "" ) ).Distinct( ).ToArray( ) : [],

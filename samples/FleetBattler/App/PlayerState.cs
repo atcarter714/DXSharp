@@ -86,6 +86,7 @@ internal sealed class PlayerState {
         Array.Clear( Notices );
         Briefings.Clear( );
         Decisions.Clear( );
+        _disputesOffered = 0;
         PendingStories = scenario?.Events.ToList( ) ?? [];
         Designer = new ShipDesigner( );
         ResearchDesk = new ResearchDesk( );
@@ -174,15 +175,7 @@ internal sealed class PlayerState {
                         }, () => system.CharterEconomy == EconomicCharter.Pending ) );
                     break;
                 case CampaignEventKind.Distress:
-                    Offer( new( "patrol", HudIcon.Retreat, "CERES PATROL OFFER", new( "THE FIRST PIRATES", $"{system.PlayerFaction.Name} / EXTRACTION DISPATCH",
-                        "Unregistered hulls are following our outbound ore shipments. Their transponders went dark as the first convoy left. " +
-                        "The Ceres Combine offers a patrol to hold them off while our own escorts get ready.",
-                        ContentArt.Corvette, "FUND CERES PATROL", "PREPARE OUR OWN FLEET",
-                        "15 ENERGY / +60 SECONDS AT 1X / ONE FEWER RAIDER", "KEEP OUR ENERGY / PREPARE FOR THE FULL RAID",
-                        EscapeDismisses: false ), () => {
-                            Notify( system.FundPatrol( ) ? "CERES PATROL FUNDED / RAID DELAYED" : "PATROL UNAVAILABLE / PREPARE YOUR FLEET" );
-                            return true;
-                        }, () => true, () => system.RaidWarningTicks > 0 && !system.PaidPatrol ) );
+                    OfferPatrol( system );
                     break;
                 case CampaignEventKind.TravelArrival:
                     Notify( system.VoyagingShips > 0 ? $"FLEET CROSSED INTO {system.SystemName} / BRAKING TO ORBIT" : $"FLEET ARRIVED / {system.SystemName}" );
@@ -218,6 +211,7 @@ internal sealed class PlayerState {
             }
         }
         OfferMerchants( );
+        OfferDispute( );
         RefreshDecisions( );
     }
 
@@ -364,6 +358,54 @@ internal sealed class PlayerState {
         Decisions.Add( decision );
         Notify( $"DECISION WAITING / {decision.Summary}" );
         _cues.Cue( SoundCue.Dispatch );
+    }
+
+    // The first raid warning names the band and the route it watches. The patrol comes from whoever Sol actually knows:
+    // the Ceres Combine once a ship has met it in the belt, and the Free Merchants hauling near Earth until then.
+    private void OfferPatrol( FleetSimulation system ) {
+        var band = system.RaidingBand;
+        int route = system.RaidedRoute;
+        bool combine = system.CombinePatrol;
+        string where = route > 0 ? $"out of {Title( system.BodyName( route ) )}" : "from our extraction sites";
+        string sponsor = combine ? "The Ceres Combine offers a patrol to hold them off while our own escorts get ready."
+            : "The Free Merchants who haul near Earth offer to run convoy escorts while our own escorts get ready.";
+        Offer( new( "patrol", HudIcon.Retreat, combine ? "CERES PATROL OFFER" : "CONVOY ESCORT OFFER",
+            new( $"{band.Name}", $"{system.PlayerFaction.Name} / EXTRACTION DISPATCH",
+                $"Unregistered hulls are shadowing our ore shipments {where}. Their drive signatures match the {band.Title}, who hide in {band.Haunt}. " +
+                $"{band.Creed} {sponsor}",
+                ContentArt.Corvette, combine ? "FUND CERES PATROL" : "HIRE CONVOY ESCORTS", "PREPARE OUR OWN FLEET",
+                "15 ENERGY / +60 SECONDS AT 1X / ONE FEWER RAIDER", "KEEP OUR ENERGY / PREPARE FOR THE FULL RAID",
+                EscapeDismisses: false ), () => {
+                    if ( system.FundPatrol( ) ) { Notify( combine ? "CERES PATROL FUNDED / RAID DELAYED" : "CONVOY ESCORTS HIRED / RAID DELAYED" ); return true; }
+                    Notify( system.Energy < 15 ? "NEED 15 ENERGY FOR THE PATROL" : "PATROL UNAVAILABLE / PREPARE YOUR FLEET" );
+                    return system.Energy >= 15;
+                }, () => true, () => system.RaidWarningTicks > 0 && !system.PaidPatrol ) );
+
+        static string Title( string name ) => name.Length == 0 ? name : name[0] + name[1..].ToLowerInvariant( );
+    }
+
+    // A belt dispute is a choice for the player only once Sol has met the belt, which is also when it can open. Each one is
+    // offered once; staying out leaves it to run until one side takes the claim.
+    private int _disputesOffered;
+    private void OfferDispute( ) {
+        var sol = Home;
+        if ( !sol.OrganizationsActive || !sol.DisputeOpen || sol.DisputesOpened == _disputesOffered ) return;
+        _disputesOffered = sol.DisputesOpened;
+        var belt = FleetSimulation.Belt;
+        string claim = sol.BodyName( belt.Charters[0].Claim ), combine = sol.OrganizationName( 0 ), helix = sol.OrganizationName( 1 );
+        Offer( new( $"dispute:{_disputesOffered}", HudIcon.Signal, $"{claim} DISPUTE", new( $"WHO HOLDS {claim}?", $"{belt.Charters[0].Exchange} / BELT EXCHANGE",
+            $"The {Proper( combine )} and the {Proper( helix )} both claim {Proper( claim )}, and the quarrel has turned into a dispute. Trade between them has stopped, " +
+            $"and both think less of us each week it stays open. If nobody settles it within {belt.SettleWeeks} weeks, the side with the deeper accounts takes the claim. " +
+            "We can pay for mediation and keep it shared, or stay out of it. Backing one side is done at the exchange.",
+            ContentArt.Receiver, $"MEDIATE / {belt.MediateCost} ENERGY", "STAY OUT OF IT",
+            $"{claim} STAYS SHARED / BOTH THINK BETTER OF US", $"-{belt.DisputeLoss} STANDING WITH BOTH EACH WEEK IT RUNS",
+            EscapeDismisses: false ), () => {
+                if ( sol.MediationBlock( ) is { } reason ) { Notify( reason ); return false; }
+                Mediate( );
+                return true;
+            }, () => true, () => sol.DisputeOpen && sol.DisputesOpened == _disputesOffered ) );
+
+        static string Proper( string name ) => string.Join( ' ', name.Split( ' ' ).Select( word => word.Length <= 1 ? word : word[0] + word[1..].ToLowerInvariant( ) ) );
     }
 
     // Free merchants make their offer once a settlement has a surveyed prospect to supply.

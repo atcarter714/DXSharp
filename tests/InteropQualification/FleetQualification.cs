@@ -79,6 +79,7 @@ internal static class FleetQualification {
         VerifySmallBodyArrivals( );
         VerifyOrderReasons( );
         VerifyDecisionList( );
+        VerifyRaiderBands( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -157,6 +158,7 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyOrganizations );
+        AtDayWarp( VerifyBeltContact );
     }
 
     static void VerifyFreighterPolicy( ) {
@@ -855,6 +857,79 @@ internal static class FleetQualification {
         Require( fleet.MerchantAgreement == MerchantDecision.Trade && fleet.Ore == ore + 25 && !player.Decisions.Exists( decision => decision.Key == "merchants" ),
             "accepting signs the trade route and clears the offer" );
         Console.WriteLine( "PASS: choices wait in the decisions list, open as briefings, can wait for later and lapse when they no longer apply." );
+    }
+
+    // The raiders carry a band's name drawn from the campaign seed, and the first raid warning names that band, the
+    // route it watches and a patrol from someone Sol knows: the Free Merchants near Earth until Sol has met the Combine.
+    private static void VerifyRaiderBands( ) {
+        var bands = RaiderCatalog.Bands;
+        var firsts = new HashSet<string>( );
+        for ( uint seed = 1; seed <= 40; ++seed ) firsts.Add( new FleetSimulation( 3, seed, frontier: true ).RaidingBand.Id );
+        Require( bands.Length >= 4 && bands.Select( band => band.Name ).Distinct( ).Count( ) == bands.Length && firsts.Count >= 3,
+            $"raiders.json names {bands.Length} bands, and forty campaign seeds open with {firsts.Count} different ones" );
+        var watch = ScenarioCatalog.Load( "frontier" ).Events.Single( story => story.Id == "the-second-watch" );
+        Require( watch.Body == SolarCatalog.Ceres, "the Ceres relay dispatch waits for Sol to survey Ceres" );
+
+        const int body = 2;
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        var campaign = new FleetCampaign( fleet, 37 );
+        var player = new PlayerState( fleet, campaign, null, new RecordedCues( ), galaxy: false );
+        var band = fleet.RaidingBand;
+        Require( fleet.FactionName( FactionId.Raiders ) == band.Name && band.Name != "BREAKWATER FREEHOLDS",
+            $"this campaign's raiders are the {band.Title}" );
+        fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+        Require( fleet.BeginSurvey( new( 0 ), body ), "the raid fixture surveys a prospect" );
+        AdvanceSurvey( fleet, body, "survey completes" );
+        Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "the raid fixture opens a trade route" );
+        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining draws the raiders' attention", ConstructionLimit( fleet, new( 1 ), PlanetFacility.Skimmer ) );
+        campaign.Advance( );
+        player.QueueCampaignBriefings( );
+        int offer = player.Decisions.FindIndex( decision => decision.Key == "patrol" ), energy = fleet.Energy;
+        Require( offer >= 0 && !fleet.CombinePatrol && player.Decisions[offer] is { Summary: "CONVOY ESCORT OFFER", Text: var text } &&
+            text.Title == band.Name && text.Body.Contains( band.Title ) && text.Body.Contains( band.Haunt ) && text.Body.Contains( "Free Merchants" ) &&
+            text.Body.Contains( "Jupiter" ) && !text.Body.Contains( "Ceres" ),
+            $"the raid warning names the {band.Title}, the Jupiter route and a convoy escort from the Free Merchants, not Ceres" );
+        player.OpenDecision( offer );
+        player.ResolveBriefing( accept: true );
+        Require( fleet.PaidPatrol && fleet.Energy == energy - 15 && player.Notices[0].Text == "CONVOY ESCORTS HIRED / RAID DELAYED" &&
+            !player.Decisions.Exists( decision => decision.Key == "patrol" ), "hiring the escorts delays the raid and clears the offer" );
+        Console.WriteLine( $"PASS: raider bands ({firsts.Count} first bands over forty seeds; seed 37 meets the {band.Title} from {band.Haunt}, warned through the Free Merchants)." );
+    }
+
+    // The Combine and Helix quarrel over Vesta from the start, but the quarrel becomes a dispute, and the dispute a choice
+    // for the player, only once a Sol ship has reached their worlds.
+    private static void VerifyBeltContact( ) {
+        var table = FleetSimulation.Belt;
+        var scenario = ScenarioCatalog.Load( "belt-exchange" );
+        Require( scenario.BeltContact, "the Belt Exchange opens with Sol already trading in the belt" );
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        sim.StartScenario( scenario with { BeltContact = false } );
+        Require( sim.OrganizationsActive && !sim.BeltContact && !sim.CombinePatrol, "a campaign that has not been to the belt has not met its organizations" );
+        sim.PlayerFaction.Unlock( ResearchTopic.Drive );
+        int envoy = Enumerable.Range( 0, sim.SquadCount ).First( i => sim.Role( i ) is HullRole.Scout or HullRole.Freighter );
+        Require( sim.Orbit( new( envoy ), SolarCatalog.Ceres ), "a ship sets out for Ceres" );
+        int week = Pacing.Table.ProductionCycleTicks, pressed = 0, contact = 0, opened = 0;
+        for ( int w = 1; w <= 160 && opened == 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            Require( sim.BeltContact || !sim.DisputeOpen && sim.DisputesOpened == 0, $"no dispute opens in week {w}, before Sol has reached the belt" );
+            if ( pressed == 0 && sim.ClaimTension == table.TensionLimit ) pressed = w;
+            if ( contact == 0 && sim.BeltContact ) contact = w;
+            if ( sim.DisputeOpen ) opened = w;
+        }
+        Require( pressed > 0 && pressed < contact && opened >= contact && sim.Reached( SolarCatalog.Ceres ) && sim.MetOrganization( 0 ) && sim.CombinePatrol,
+            $"the claim is pressed to its limit by week {pressed}, but the dispute waits for the ship to reach Ceres in week {contact}" );
+
+        var player = new PlayerState( sim, new FleetCampaign( sim, 37 ), null, new RecordedCues( ), galaxy: false );
+        player.QueueCampaignBriefings( );
+        int dispute = player.Decisions.FindIndex( decision => decision.Key.StartsWith( "dispute:" ) ), energy = sim.Energy;
+        Require( dispute >= 0 && player.Decisions[dispute] is { Summary: "VESTA DISPUTE", Text.Title: "WHO HOLDS VESTA?" },
+            "the dispute waits in the decisions list with its full story" );
+        player.OpenDecision( dispute );
+        player.ResolveBriefing( accept: true );
+        player.QueueCampaignBriefings( );
+        Require( !sim.DisputeOpen && sim.Energy == energy - table.MediateCost && !player.Decisions.Exists( decision => decision.Key.StartsWith( "dispute:" ) ),
+            $"mediating from the list costs {table.MediateCost} energy, closes the dispute and is not offered again" );
+        Console.WriteLine( $"PASS: belt contact (seed 37: Vesta pressed to the limit in week {pressed}, a ship reached Ceres in week {contact}, dispute in week {opened}, mediated from the decisions list)." );
     }
 
     // An order the ships can't carry out says why: an out-of-reach target names the propellant it needs, the drive gate
@@ -2717,6 +2792,16 @@ internal static class FleetQualification {
             sim.ClaimOwner == -1 && sim.ClaimTension == 0 && sim.Standing( combine ) == Math.Min( 100, combineStanding + table.MediateGain ) &&
             sim.MediationBlock( ) == "NO DISPUTE",
             $"mediation costs {table.MediateCost} energy, leaves Vesta shared and lifts both standings" );
+        // Left alone, the next dispute runs its course and the side with the deeper accounts takes Vesta.
+        int reopened = 0, seizedIn = 0;
+        for ( int w = 1; w <= 80 && sim.ClaimsSeized == 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            if ( reopened == 0 && sim.DisputeOpen ) reopened = w;
+            seizedIn = w;
+        }
+        Require( reopened > 0 && sim.ClaimsSeized == 1 && sim.DisputesOpened == 2 && !sim.DisputeOpen && seizedIn - reopened == table.SettleWeeks &&
+            sim.ClaimOwner >= 0 && sim.OrganizationOwning( SolarCatalog.Vesta ) == sim.ClaimOwner,
+            $"a dispute nobody settles ends {table.SettleWeeks} weeks later with one side taking Vesta (opened week {reopened}, taken week {seizedIn})" );
         int helixStanding = twin.Standing( helix ), combineAgainst = twin.Standing( combine );
         Require( twin.BackClaim( helix ) && twin.ClaimOwner == helix && twin.OrganizationOwning( SolarCatalog.Vesta ) == helix && !twin.DisputeOpen &&
             twin.Standing( helix ) == Math.Min( 100, helixStanding + table.BackGain ) && twin.Standing( combine ) == Math.Max( 0, combineAgainst - table.BackGain ),
@@ -2733,7 +2818,7 @@ internal static class FleetQualification {
         Require( twin.PactBlock( helix ) is null && twin.ProposePact( helix ) && twin.HasPact( helix ) && twin.PactBlock( helix ) == "PACT SIGNED" &&
             twin.LotAsk( Commodity.Food, helix ) < wideAsk && twin.LotBid( Commodity.Food, helix ) > wideBid && !twin.HasPact( combine ),
             $"after {lots} more lots Helix signs a trade pact and quotes a narrower spread" );
-        Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
+        Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other, and left alone to {sim.OrganizationName( sim.ClaimOwner )} in a third; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
     }
 
     // economy.json raises campaign prices, makes research wait on lab output and caps science by the labs that hold it.
