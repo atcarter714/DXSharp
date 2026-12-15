@@ -1476,8 +1476,8 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 400, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Surface ) &&
             FleetHud.Hit( new( 470, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Orbit ),
             "the surface and orbit tabs each select their own layer" );
-        // Ten orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
-        // and a click finds each row in the order the list is built.
+        // Eleven orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them
+        // all, and a click finds each row in the order the list is built, the compute station last.
         Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         var listed = orbital[..fleet.CatalogSites( belt, SiteLayer.Orbit, orbital )].ToArray( );
         var clicked = new List<PlanetFacility>( );
@@ -1485,8 +1485,9 @@ internal static class FleetQualification {
             if ( FleetHud.Hit( new( 465, y ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) is { Action: HudAction.BuildSite } row &&
                  !clicked.Contains( (PlanetFacility)row.Index ) )
                 clicked.Add( (PlanetFacility)row.Index );
-        Require( listed.Length == 10 && listed[^1] == PlanetFacility.Hydroponics && clicked.SequenceEqual( listed ),
-            $"every orbital type, orbital hydroponics last, gets a row that a click finds ({string.Join( ",", clicked )})" );
+        Require( listed.Length == 11 && listed[^2] == PlanetFacility.Hydroponics && listed[^1] == PlanetFacility.ComputeStation &&
+            clicked.SequenceEqual( listed ),
+            $"every orbital type, the compute station last, gets a row that a click finds ({string.Join( ",", clicked )})" );
 
         // Sol's pilots fly true conics, so the scripted pass is refused there and in every true-scale system; a system on
         // the classic board still flies it.
