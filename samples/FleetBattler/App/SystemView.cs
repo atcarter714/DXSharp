@@ -5,10 +5,8 @@ using DXSharp.Graphics;
 
 namespace FleetBattler;
 
-// Draws the system the player is in. Each frame it updates the camera, works out the scene once (camera matrices,
-// interpolation, selection), then records the passes in order: backdrop, stations, ships, effects, HUD and the designer
-// preview. It writes what it drew into FrameView so input can pick against the same frame. It reads PlayerState and the
-// simulation and changes neither, apart from pruning selections of ships that no longer exist.
+// Prepares the system scene before recording. The map and ship feed share world-space body poses, then project
+// them independently. FrameView holds the map projection for input, and each observer owns its GPU uploads.
 internal sealed class SystemView {
     internal const int StationSlots = 1 + FleetSimulation.FacilityCount * (CelestialSystem.BodyCount - 1);
     internal const int EffectSlots = FleetSimulation.EffectCapacity + BattleDraw.RouteCapacity +
@@ -16,9 +14,11 @@ internal sealed class SystemView {
     // Stations use an exaggerated but fixed world size in Sol, measured in km per model unit.
     private const float SolStationScale = 300;
 
-    // Per-frame values every pass needs, computed once in Frame.
-    private readonly record struct Scene( FleetSimulation Fleet, CommandSelection Selection, Size Viewport, float Interpolation,
-        FleetSelection? Unit, FleetSelection Selected, float Radius, CameraFrame Camera, float VisualTime, WorldPoint Star ) {
+    // VisualBodies borrows preparation storage through synchronous recording of this frame.
+    internal readonly record struct Scene( FleetSimulation Fleet, CommandSelection Selection, Size Viewport, float Interpolation,
+        FleetSelection? Unit, FleetSelection Selected, float Radius, CameraFrame Camera, float VisualTime,
+        ReadOnlyMemory<BodyPose> VisualBodies, bool ShowResearchStation ) {
+        internal WorldPoint Star => VisualBodies.Span[0].Center;
         // Every pass draws relative to the camera's render origin, so positions stay exact far from the Sun.
         internal WorldPoint Origin => Camera.Origin;
         internal Vector3 StellarCenter {
@@ -37,7 +37,6 @@ internal sealed class SystemView {
     readonly int[] _roleCounts;
     int _activeCount;
     (Vector2? YardPixel, ShipInstance? Receiver) _stations;
-    bool _drawOverlays;
 
     private readonly SceneAssets _assets;
     private readonly FleetHud _hud;
@@ -46,6 +45,7 @@ internal sealed class SystemView {
     private readonly SystemCamera _camera;
     private readonly InputRouter _input;
     private readonly ShipInstance[] _instances;
+    readonly BodyPose[] _visualBodies = new BodyPose[CelestialSystem.BodyCount];
     private readonly ShipInstance[] _habitatInstances = new ShipInstance[CelestialSystem.BodyCount * 2];
     private readonly BattleEffect[] _effects = new BattleEffect[EffectSlots];
     private readonly SolarRoutePreview _solarRoute = new( );
@@ -82,34 +82,30 @@ internal sealed class SystemView {
                 .Write( traffic.Instances, ResourceState.UnorderedAccess )
                 .Write( traffic.Bodies, ResourceState.UnorderedAccess );
         }
-        var backdrop = graph.AddPass( "Backdrop", c => DrawBackdrop( c.Frame, c.Scene ) );
+        graph.AddPass( "Backdrop", c => DrawBackdrop( c.Frame, c.Scene ), layer: 100 );
         if ( computeActive ) {
-            backdrop.After( "Traffic.Compute" );
-            graph.AddPass( "Traffic.Draw", RecordTrafficDraw ).After( "Backdrop" )
+            graph.AddPass( "Traffic.Draw", RecordTrafficDraw, layer: 200 )
                 .Read( traffic.Instances, ResourceState.VertexAndConstantBuffer )
                 .Read( traffic.Bodies, ResourceState.NonPixelShaderResource );
         }
-        graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ) )
-            .After( computeActive ? "Traffic.Draw" : "Backdrop" );
-        graph.AddPass( "Instances", PrepareInstances ).After( "Bodies" );
-        graph.AddPass( "Stations", RecordStations ).After( "Instances" );
-        graph.AddPass( "Ships", RecordShips ).After( "Stations" );
-        graph.AddPass( "Effects", c => DrawEffects( c.Frame, c.Scene, _stations.Receiver ) ).After( "Ships" );
-        graph.AddPass( "HUD", RecordHud ).After( "Effects" );
-        graph.AddPass( "Designer", RecordDesigner ).After( "HUD" );
-        graph.AddPass( "Observation", RecordObservation ).After( "Designer" );
+        // Layers preserve the painter/depth order of the host target. Traffic also has a resource dependency.
+        graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ), layer: 300 );
+        graph.AddPass( "Stations", RecordStations, layer: 400 );
+        graph.AddPass( "Ships", RecordShips, layer: 500 );
+        graph.AddPass( "Effects", c => DrawEffects( c.Frame, c.Scene, _stations.Receiver ), layer: 600 ).After( "Stations" );
+        graph.AddPass( "Bloom", RecordBloom, layer: 700 );
+        graph.AddPass( "HUD", RecordHud, layer: 800 ).After( "Stations" );
+        graph.AddPass( "Designer", RecordDesigner, layer: 900 );
+        graph.AddPass( "Observation", RecordObservation, layer: 1000 );
         return graph.Compile();
     }
 
-    internal void Draw( DesktopFrame frame, float elapsed, float interpolation ) {
-        var scene = Frame( frame, interpolation );
+    internal void Draw( DesktopFrame frame, Scene scene, float elapsed ) =>
         _graph.Execute( frame.Commands, new( frame, scene, elapsed ) );
-    }
 
     GpuResource Upload( DesktopFrame frame ) => _assets.ShipUploads[frame.FrameSlotIndex];
 
-    void PrepareInstances( SceneFrame context ) {
-        var scene = context.Scene;
+    void PrepareInstances( Scene scene ) {
         var fleet = scene.Fleet;
         _activeCount = fleet.CanSeeContacts ? fleet.ActiveCount : 0;
         _roleCounts.AsSpan().Clear();
@@ -124,24 +120,28 @@ internal sealed class SystemView {
     void RecordShips( SceneFrame c ) =>
         DrawShips( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ), _roleCounts, Upload( c.Frame ) );
 
+    void RecordBloom( SceneFrame c ) {
+        if ( !c.Scene.ShowResearchStation ) _assets.Bloom.Apply( c.Frame, _view.ScreenBodies[0] );
+    }
+
     void RecordHud( SceneFrame c ) {
         var hover = Hover( c.Scene );
         _view.BodyLabels.AsSpan().Clear();
         _view.SiteBadges.AsSpan().Clear();
-        _drawOverlays = DrawHud( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ),
+        DrawHud( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ),
             Upload( c.Frame ), _stations.YardPixel, hover );
     }
 
     void RecordDesigner( SceneFrame c ) {
-        if ( _drawOverlays ) DrawDesignerPreview( c.Frame, c.Scene, Upload( c.Frame ) );
+        if ( !c.Scene.ShowResearchStation ) DrawDesignerPreview( c.Frame, c.Scene, Upload( c.Frame ) );
     }
 
     void RecordObservation( SceneFrame c ) {
         var scene = c.Scene;
-        if ( _drawOverlays && scene.Fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
+        if ( !scene.ShowResearchStation && scene.Fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
              _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
             _assets.Observation.Record( c.Frame, _assets, _hud, scene.Fleet, scene.Selected, scene.Interpolation,
-                FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ) );
+                FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ), scene.VisualBodies );
     }
 
     // These spheres share scene depth with the backdrop and ships. The HUD uses a separate depth pass.
@@ -156,7 +156,7 @@ internal sealed class SystemView {
     }
 
     // Moves the camera, publishes its matrices and the projected bodies to FrameView, and returns the scene for the passes.
-    private Scene Frame( DesktopFrame frame, float interpolation ) {
+    internal Scene Prepare( DesktopFrame frame, float interpolation ) {
         var fleet = _player.Fleet;
         var selection = _player.Selection;
         var viewport = _view.Viewport;
@@ -174,11 +174,17 @@ internal sealed class SystemView {
         _view.Origin = cameraFrame.Origin;
         _view.Navigator = fleet.Frontier && !fleet.ChartOnly && fleet.Bodies.Length > 1
             ? SystemNavigator.Resolve( fleet, _camera.TrackedBody, _camera.ViewFocus, interpolation ) : null;
-        for ( int i = 0; i < fleet.Bodies.Length; ++i )
-            _view.ScreenBodies[i] = CelestialSystem.Project( fleet.VisualBody( i, interpolation ), cameraFrame.Origin, radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
+        int bodyCount = fleet.Bodies.Length;
+        for ( int i = 0; i < bodyCount; ++i ) {
+            var pose = _visualBodies[i] = fleet.VisualBody( i, interpolation );
+            _view.ScreenBodies[i] = CelestialSystem.Project( pose, cameraFrame.Origin, radius, viewProjection, viewport.Width, viewport.Height, halfHeight,
                 minPixels: CelestialSystem.MinBodyPixels( fleet, i ) );
-        return new( fleet, selection, viewport, interpolation, unit, selected, radius, cameraFrame,
-            ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), fleet.VisualBody( 0, interpolation ).Center );
+        }
+        bool showResearch = _player.Panels.CommandTab == CommandTab.Research && _player.CurrentBriefing() is null;
+        Scene scene = new( fleet, selection, viewport, interpolation, unit, selected, radius, cameraFrame,
+            ComputeTraffic.RenderTime( fleet.WorldTick, interpolation ), _visualBodies.AsMemory( 0, bodyCount ), showResearch );
+        PrepareInstances( scene );
+        return scene;
     }
 
     // Starfield, sun and planets, plus the compute-driven debris and freighters when this system has them.
@@ -191,7 +197,7 @@ internal sealed class SystemView {
         SpaceDraw.Record( frame.Commands, _assets.Space, _assets.Moon, _assets.UseMoonMap, scene.Fleet,
             scene.Selected, scene.Camera.ViewProjection, scene.Camera.InverseViewProjection,
             scene.Viewport.Width, scene.Viewport.Height, scene.Camera.HalfHeight,
-            showSelection: scene.Unit is not null, interpolation: scene.Interpolation, origin: scene.Origin );
+            showSelection: scene.Unit is not null, interpolation: scene.Interpolation, origin: scene.Origin, visualBodies: scene.VisualBodies.Span );
     }
 
     void RecordTrafficDraw( SceneFrame c ) {
@@ -249,7 +255,7 @@ internal sealed class SystemView {
             int duration = fleet.ConstructionDuration( facility );
             int shipRemaining = yard ? fleet.ShipRemaining( body ) : 0;
             bool producing = shipRemaining > 0;
-            float orbitRadius = fleet.TrueScale ? WorldPoint.Distance( point, fleet.VisualBody( body, interpolation ).Center ) : 0;
+            float orbitRadius = fleet.TrueScale ? WorldPoint.Distance( point, scene.VisualBodies.Span[body].Center ) : 0;
             _view.ScreenSites[_view.SiteCount++] = new( pixel, body, facility, producing ? shipRemaining : remaining,
                 producing ? fleet.YardQueue( body )[0].Duration : duration, producing, orbitRadius );
             var (size, tint) = facility switch {
@@ -367,7 +373,7 @@ internal sealed class SystemView {
                     // The scanner's cone of light falls on the swath under the ship, and the footprint paints what is mapped.
                     var scanner = fleet.VisualCenter( scout, interpolation );
                     var from = scanner - origin;
-                    var target = fleet.VisualBody( body, interpolation );
+                    var target = scene.VisualBodies.Span[body];
                     var center = target.Center - origin;
                     float bodyHeight = scene.Camera.Height( target.Center );
                     var radial = WorldPoint.Delta( scanner, target.Center );
@@ -385,10 +391,10 @@ internal sealed class SystemView {
             // Supply links: a faint dashed line from every world tied into the supply chain to the homeworld, with dashes
             // running home. A blockaded world's link turns amber and stops.
             if ( (layers & HudLayers.Links) != 0 && !fleet.ChartOnly ) {
-                var home = fleet.VisualBody( FleetSimulation.Homeworld, interpolation ).Center;
+                var home = scene.VisualBodies.Span[FleetSimulation.Homeworld].Center;
                 for ( int body = 1; body < fleet.Bodies.Length; ++body )
                     if ( fleet.SuppliesHome( body ) )
-                        _effects[pulseCount++] = BattleEffect.Between( fleet.VisualBody( body, interpolation ).Center, home, origin,
+                        _effects[pulseCount++] = BattleEffect.Between( scene.VisualBodies.Span[body].Center, home, origin,
                             new( Environment.TickCount64 % 3_600_000 / 1000f, fleet.IsPirateControlled( body ) ? 1 : 0, 13, 0 ) );
             }
 
@@ -437,8 +443,8 @@ internal sealed class SystemView {
         return hover;
     }
 
-    // Bloom, selection markers and the HUD. Returns false when the research station covers the screen instead.
-    private bool DrawHud( DesktopFrame frame, Scene scene, Span<ShipInstance> active, GpuResource upload, Vector2? yardPixel, MapHover hover ) {
+    // Selection markers and the flight HUD, or the research station when its panel covers the screen.
+    void DrawHud( DesktopFrame frame, Scene scene, Span<ShipInstance> active, GpuResource upload, Vector2? yardPixel, MapHover hover ) {
         var fleet = scene.Fleet;
         var selection = scene.Selection;
         var viewport = scene.Viewport;
@@ -459,12 +465,11 @@ internal sealed class SystemView {
                     viewProjection, new( viewport.Width, viewport.Height ) );
             }
         }
-        if ( _player.Panels.CommandTab == CommandTab.Research && _player.CurrentBriefing() is null && !_player.Galaxy ) {
+        if ( scene.ShowResearchStation ) {
             if ( frame.Depth is { } depth ) frame.Commands.ClearDepthStencil( depth );
             _hud.ResearchStation( _player.ResearchDesk, fleet, viewport.Width, viewport.Height, frame.Commands, _assets.Hud, hudUpload );
-            return false;
+            return;
         }
-        _assets.Bloom.Apply( frame, _view.ScreenBodies[0] );
         if ( !active.IsEmpty )
             BattleDraw.Record( frame.Commands, _assets.Markers, upload, (uint)active.Length, viewProjection, viewport.Width, viewport.Height, halfHeight, effects: false );
         var hudFrame = new FlightHudFrame {
@@ -485,7 +490,6 @@ internal sealed class SystemView {
             Designer = _player.Designer, Briefing = _player.CurrentBriefing( )
         };
         _hud.Record( frame.Commands, _assets.Hud, hudUpload, hudFrame, _player.Panels, frame.Depth );
-        return true;
     }
 
     // The turning hull model in the ship designer's preview box.

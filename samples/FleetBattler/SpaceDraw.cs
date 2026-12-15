@@ -412,9 +412,12 @@ internal static class SpaceDraw {
 
     internal const float SelectionRingPixels = 11;
 
+    static BodyPose VisualPose( FleetSimulation fleet, ReadOnlySpan<BodyPose> prepared, int body, float interpolation ) =>
+        prepared.IsEmpty ? fleet.VisualBody( body, interpolation ) : prepared[body];
+
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, SampledTexture2D moon, bool useMoonMap, FleetSimulation fleet, FleetSelection selected,
         Matrix4x4 viewProjection, Matrix4x4 inverse, int width, int height, float halfHeight, bool showSelection = true, float interpolation = 1,
-        WorldPoint origin = default ) {
+        WorldPoint origin = default, ReadOnlySpan<BodyPose> visualBodies = default ) {
         // Every position the shader sees is relative to origin, the point the matrices were built around.
         float r = fleet.BoardRadius;
         float seconds = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
@@ -434,9 +437,9 @@ internal static class SpaceDraw {
         values[1].W = (float)origin.Y;
         values[4] = new( width, height, seconds, worldPerPixel );
         var towardEye = -Vector3.Normalize( Vector3.TransformNormal( Vector3.UnitZ, inverse ) );
-        var star = fleet.VisualBody( 0, interpolation ).Center;
+        var star = VisualPose( fleet, visualBodies, 0, interpolation ).Center;
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
-            var pose = fleet.VisualBody( i, interpolation );
+            var pose = VisualPose( fleet, visualBodies, i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
                 minPixels: CelestialSystem.MinBodyPixels( fleet, i ) );
             // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
@@ -458,7 +461,7 @@ internal static class SpaceDraw {
         }
         var sun = bodies[0].Center - origin;
         values[9] = new( sun.X, sun.Y, (fleet.IsSol ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.IsSol ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
-        var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
+        var earth = VisualPose( fleet, visualBodies, 1, interpolation ).Center - origin;
         values[10] = new( earth.X, earth.Y, (fleet.IsSol ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
         if ( fleet.TrueScale ) {
             // Sol draws tilted orbit tracks in ComputeOrbitTracks, so the backdrop's flat
@@ -470,7 +473,7 @@ internal static class SpaceDraw {
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
         if ( fleet.TrueScale ) values[11] = Vector4.Zero;
         else if ( fleet.Frontier ) {
-            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight );
+            var belt = CelestialSystem.Project( VisualPose( fleet, visualBodies, CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = CelestialSystem.BeltAxis * r };
         }

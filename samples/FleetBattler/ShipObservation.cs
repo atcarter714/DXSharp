@@ -24,7 +24,7 @@ internal sealed class ShipObservation : IDisposable {
     private FleetSimulation? _system;
     private int _ship = -1;
     readonly record struct ObservationFrame( DesktopFrame Frame, SceneAssets Assets, FleetHud Hud,
-        FleetSimulation Fleet, FleetSelection Unit, float Interpolation, Vector4 Box );
+        FleetSimulation Fleet, FleetSelection Unit, float Interpolation, Vector4 Box, ReadOnlyMemory<BodyPose> Bodies );
     readonly CompiledRenderGraph<ObservationFrame> _graph;
 
     private const string Shader = """
@@ -47,17 +47,22 @@ internal sealed class ShipObservation : IDisposable {
 
     internal ShipObservation( GraphicsDevice device, ShaderCompiler compiler ) {
         _descriptors = device.CreateDescriptorPool( 1 );
-        _targets = device.CreateRenderTargetHeap( 1 );
-        _image = device.CreateRenderTexture( new( Width, Height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ), _descriptors, ClearColor );
-        _target = device.CreateRenderTargetView( _image, _targets, 0 );
-        _depth = device.CreateDepthTarget( Width, Height );
-        using var root = device.CreateTextureRootSignature( 4, linearFiltering: true, wrap: false );
-        _composite = device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ), compiler.Compile( Shader, "PS", "ps_6_0" ) );
-        var graph = new RenderGraph<ObservationFrame>();
-        graph.Import( _image, ResourceState.CopyDestination, ResourceState.CopyDestination );
-        graph.AddPass( "Observation.Scene", RecordScene ).Write( _image, ResourceState.RenderTarget );
-        graph.AddPass( "Observation.Composite", Composite ).Read( _image, ResourceState.PixelShaderResource );
-        _graph = graph.Compile();
+        try {
+            _targets = device.CreateRenderTargetHeap( 1 );
+            _image = device.CreateRenderTexture( new( Width, Height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ), _descriptors, ClearColor );
+            _target = device.CreateRenderTargetView( _image, _targets, 0 );
+            _depth = device.CreateDepthTarget( Width, Height );
+            using var root = device.CreateTextureRootSignature( 4, linearFiltering: true, wrap: false );
+            _composite = device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ), compiler.Compile( Shader, "PS", "ps_6_0" ) );
+            var graph = new RenderGraph<ObservationFrame>();
+            graph.Import( _image, ResourceState.CopyDestination, ResourceState.CopyDestination );
+            graph.AddPass( "Observation.Scene", RecordScene ).Write( _image, ResourceState.RenderTarget );
+            graph.AddPass( "Observation.Composite", Composite ).Read( _image, ResourceState.PixelShaderResource );
+            _graph = graph.Compile();
+        } catch {
+            Dispose( );
+            throw;
+        }
     }
 
     // A small game camera on the ship's hull: stars, the Sun, the worlds and the ships, and none of the map's lines,
@@ -65,13 +70,14 @@ internal sealed class ShipObservation : IDisposable {
     // nearest first, over a cleared depth so they hide the sky and each other; the ships, over a cleared depth again,
     // with any a world stands in front of left out, since the worlds are flat sprites with no depth of their own.
     internal void Record( DesktopFrame frame, SceneAssets assets, FleetHud hud, FleetSimulation fleet, FleetSelection unit,
-        float interpolation, Vector4 box ) {
+        float interpolation, Vector4 box, ReadOnlyMemory<BodyPose> bodies ) {
         if ( !unit.IsShip || !fleet.Alive( unit.Ship ) || box.Z <= 0 || box.W <= 0 ) return;
-        _graph.Execute( frame.Commands, new( frame, assets, hud, fleet, unit, interpolation, box ) );
+        _graph.Execute( frame.Commands, new( frame, assets, hud, fleet, unit, interpolation, box, bodies ) );
     }
 
     void RecordScene( ObservationFrame context ) {
-        var (frame, assets, hud, fleet, unit, interpolation, _) = context;
+        var (frame, assets, hud, fleet, unit, interpolation, _, bodies) = context;
+        ReadOnlySpan<BodyPose> poses = bodies.Span;
         var commands = frame.Commands;
         if ( _system != fleet || _ship != unit.Ship ) {
             _camera = new ShipCamera( );
@@ -86,7 +92,7 @@ internal sealed class ShipObservation : IDisposable {
         commands.SetViewport( Width, Height );
 
         var hudUpload = assets.ObservationHudUploads[frame.FrameSlotIndex];
-        var sun = fleet.VisualBody( 0, interpolation );
+        var sun = poses[0];
         Span<Vector3> stars = stackalloc Vector3[ShipCamera.Stars.Length];
         int starCount = 0;
         foreach ( var (direction, brightness) in ShipCamera.Stars )
@@ -94,7 +100,7 @@ internal sealed class ShipObservation : IDisposable {
         var sunDisc = view.ProjectBody( sun.Center, sun.Radius, width, height, minPixels: 2.5f );
         hud.RecordFeedSky( commands, assets.Hud, hudUpload, width, height, stars[..starCount], sunDisc.W is < 0 or > 1 ? new( 0, 0, 0, -1 ) : sunDisc );
 
-        int count = fleet.Bodies.Length;
+        int count = poses.Length;
         Span<Vector4> discs = stackalloc Vector4[count];
         Span<float> kmPerPixel = stackalloc float[count];
         Span<float> distance = stackalloc float[count];
@@ -102,7 +108,7 @@ internal sealed class ShipObservation : IDisposable {
         int shown = 0;
         for ( int i = 1; i < count; ++i ) {
             if ( !ShipFeed.Shows( fleet, i ) ) continue;
-            var pose = fleet.VisualBody( i, interpolation );
+            var pose = poses[i];
             var disc = view.ProjectBody( pose.Center, pose.Radius, width, height );
             if ( disc.W is < 0 or > 1 ) continue;
             // Far moons and rocks are lost in the sky; the planets stay as points of light, as they would be.
@@ -166,10 +172,10 @@ internal sealed class ShipObservation : IDisposable {
         ShipFeed.Shot( fleet, unit, hulls.Bounds( (int)fleet.Role( unit.Squad ) ).Radius, interpolation );
 
     public void Dispose() {
-        _composite.Dispose();
-        _depth.Dispose();
-        _image.Dispose();
-        _targets.Dispose();
+        _composite?.Dispose();
+        _depth?.Dispose();
+        _image?.Dispose();
+        _targets?.Dispose();
         _descriptors.Dispose();
     }
 }

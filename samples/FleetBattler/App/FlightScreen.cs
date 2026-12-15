@@ -27,6 +27,7 @@ internal sealed class FlightScreen : IAppScreen {
     }
 
     float _elapsed;
+    SystemView.Scene _scene;
 
     public void Update( DesktopFrame frame ) {
         var fleet = _player.Fleet;
@@ -34,19 +35,24 @@ internal sealed class FlightScreen : IAppScreen {
             _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance, SimulationBudget );
         _player.QueueCampaignBriefings( );
         float interpolation = _view.Interpolation = _player.Clock.Interpolation;
-        if ( !_player.Galaxy ) SystemsVisited.Add( fleet.SystemIndex );
         _player.Alerts.Update( );
-        if ( !_player.Galaxy )
-            fleet.AdvanceDrawnAttitude( frame.Elapsed.TotalSeconds, _player.Paused || _player.Briefings.Count > 0 ? 0 : _player.Speed, interpolation );
+        if ( _player.Galaxy ) {
+            _player.UpdateGalaxyHulls( );
+            _player.Selection.Prune( fleet );
+            SawGalaxy = true;
+            return;
+        }
+        SystemsVisited.Add( fleet.SystemIndex );
+        fleet.AdvanceDrawnAttitude( frame.Elapsed.TotalSeconds, _player.Paused || _player.Briefings.Count > 0 ? 0 : _player.Speed, interpolation );
+        _scene = _system.Prepare( frame, interpolation );
     }
 
     public void Draw( DesktopFrame frame ) {
         if ( _player.Galaxy ) {
-            SawGalaxy = true;
             DrawGalaxy( frame );
             return;
         }
-        _system.Draw( frame, _elapsed, _view.Interpolation );
+        _system.Draw( frame, _scene, _elapsed );
     }
 
     private void DrawGalaxy( DesktopFrame frame ) {
@@ -55,8 +61,6 @@ internal sealed class FlightScreen : IAppScreen {
         var viewport = _view.Viewport;
         var hudUpload = _assets.HudUploads[frame.FrameSlotIndex];
         SpaceDraw.RecordGalaxy( frame.Commands, _assets.Space, _assets.Moon, viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyView );
-        _player.UpdateGalaxyHulls( );
-        selection.Prune( fleet );
         var route = _player.RouteView();
         var hoverHit = _input.Mouse is { } chartCursor && _player.CurrentBriefing() is null ? FleetHud.HitGalaxy( new( chartCursor.X, chartCursor.Y ),
             viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyHulls, route, _player.GalaxyRoster ? fleet : null, _player.RosterPage, _player.GalaxyView ) : default;
