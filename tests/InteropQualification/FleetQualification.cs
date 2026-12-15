@@ -137,6 +137,7 @@ internal static class FleetQualification {
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
         VerifyShipCamera( );
+        VerifyGlowTuning( );
         VerifyPlayerState( );
         VerifySimulationStores( );
         VerifyWorldPoints( );
@@ -4919,6 +4920,27 @@ internal static class FleetQualification {
 
     // The live camera aims at what a ship attends to: parked at Earth it rides behind the ship with Earth beyond it, it
     // eases to a new subject, it holds a steady view of a fast orbit, and worlds hide the ships behind them.
+
+    // Bloom, the Sun and drive plumes take their strengths from glow.json, turned up from the old look, and the plume
+    // strengths reach the thruster shader whatever the machine's number format.
+    private static void VerifyGlowTuning( ) {
+        var glow = GlowTuning.Current;
+        Require( glow.BloomNear > .34f && glow.BloomWide > .77f && glow.BloomSpill > .16f && glow.BloomStar > 1 && glow.SunGain > 1 &&
+                 glow.PlumeLength > 1 && glow.PlumeCore > 1 && glow.PlumeHalo > 1 && glow.PlumeSparks > 1,
+            $"glow.json turns bloom, the Sun and plumes up from the old look ({glow})" );
+        bool rejected = false;
+        try { GlowTuning.Parse( JsonDocument.Parse( """{"glow":[{"id":"bloom-near","value":0.5}]}""" ).RootElement ); }
+        catch ( InvalidDataException ) { rejected = true; }
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        string source;
+        try {
+            System.Globalization.CultureInfo.CurrentCulture = new( "de-DE" );
+            source = FleetDraw.ThrusterShader;
+        } finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        string plume = FormattableString.Invariant( $"float3({glow.PlumeLength:0.0###},{glow.PlumeCore:0.0###},{glow.PlumeHalo:0.0###})" );
+        Require( rejected && source.Contains( plume ) && source.Contains( "Plume.x" ),
+            $"glow.json needs every row, and the plume strengths compile into the thruster shader as {plume}" );
+    }
 
     private static void VerifyShipCamera( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );

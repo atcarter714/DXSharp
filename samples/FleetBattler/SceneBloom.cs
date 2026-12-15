@@ -27,7 +27,8 @@ internal sealed class SceneBloom : IDisposable {
         Texture2D NearGlow : register(t1);
         Texture2D WideGlow : register(t2);
         SamplerState LinearClamp : register(s0);
-        cbuffer Settings : register(b0) { float4 Filter; float4 Emitter; };
+        // Strength: near and wide glow shares, the Sun's feed and the feed from anything else bright (glow.json).
+        cbuffer Settings : register(b0) { float4 Strength; float4 Filter; float4 Emitter; };
         struct Surface { float4 position : SV_Position; float2 uv : TEXCOORD0; };
         Surface VS(uint vertex : SV_VertexID) {
             Surface result;
@@ -42,9 +43,9 @@ internal sealed class SceneBloom : IDisposable {
             float3 color = ReadLinear(uv);
             float peak = max(color.r,max(color.g,color.b));
             float2 starOffset = (uv - Emitter.xy) * Emitter.zw;
-            float star = 1 - smoothstep(.97,1.43,length(starOffset));
-            float prominence = smoothstep(.18,.72,peak) * star;
-            float spill = smoothstep(.49,.91,peak) * .16 * (1-star);
+            float star = 1 - smoothstep(.97,1.6,length(starOffset));
+            float prominence = smoothstep(.18,.72,peak) * star * Strength.z;
+            float spill = smoothstep(.42,.91,peak) * Strength.w * (1-star);
             return color * (prominence + spill);
         }
         float4 Extract(Surface input) : SV_Target {
@@ -75,11 +76,18 @@ internal sealed class SceneBloom : IDisposable {
             float3 color = ReadLinear(input.uv);
             float3 near = NearGlow.SampleLevel(LinearClamp,input.uv,0).rgb;
             float3 wide = WideGlow.SampleLevel(LinearClamp,input.uv,0).rgb;
-            float3 light = near*.34 + wide*.77;
+            float3 light = near*Strength.x + wide*Strength.y;
             color += light * (1-saturate(color));
             return float4(pow(max(color,0),1.0/2.2),1);
         }
         """;
+
+    private static Vector4 Strength {
+        get {
+            var glow = GlowTuning.Current;
+            return new( glow.BloomNear, glow.BloomWide, glow.BloomStar, glow.BloomSpill );
+        }
+    }
 
     internal SceneBloom( GraphicsDevice device, ShaderCompiler compiler ) {
         _device = device;
@@ -106,7 +114,7 @@ internal sealed class SceneBloom : IDisposable {
             .Read( l[0], ResourceState.PixelShaderResource ).Read( l[2], ResourceState.PixelShaderResource );
         _graph = graph.Compile();
 
-        using var root = device.CreateTextureRootSignature( 8, linearFiltering: true, wrap: false );
+        using var root = device.CreateTextureRootSignature( 12, linearFiltering: true, wrap: false );
         using var compositeRoot = device.CreateTextureRootSignature( 4, 3, linearFiltering: true, wrap: false );
         var vertex = compiler.Compile( Shader, "VS", "vs_6_0" );
         _descriptors = device.CreateDescriptorPool( 8 );
@@ -159,6 +167,8 @@ internal sealed class SceneBloom : IDisposable {
         else commands.SetRenderTarget( frame.Target );
         commands.SetViewport( (uint)frame.Size.Width, (uint)frame.Size.Height );
         commands.SetGraphicsPipeline( _composite );
+        ReadOnlySpan<Vector4> strength = [Strength];
+        commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( strength ) );
         commands.SetGraphicsTextureTables( 1, [_scene!, _levels[0].Texture, _levels[2].Texture] );
         commands.Draw( 3 );
     }
@@ -169,7 +179,7 @@ internal sealed class SceneBloom : IDisposable {
         commands.SetRenderTarget( output.Target );
         commands.SetViewport( size.Width, size.Height );
         commands.SetGraphicsPipeline( pipeline );
-        ReadOnlySpan<Vector4> values = [new( step, 0, 0 ), emitter];
+        ReadOnlySpan<Vector4> values = [Strength, new( step, 0, 0 ), emitter];
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( values ) );
         commands.SetGraphicsTexture( input, 1 );
         commands.Draw( 3 );

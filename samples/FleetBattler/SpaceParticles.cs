@@ -86,7 +86,7 @@ internal sealed class SpaceParticles : IDisposable {
 
     internal void Exhaust( ReadOnlySpan<ShipInstance> ships, ReadOnlySpan<ThrusterEmitter> emitters, Matrix4x4 view, Size size, float pixelsPerUnit, float time ) {
         foreach ( var ship in ships ) {
-            float throttle = ship.Motion.X;
+            float throttle = ship.Motion.X, sparkle = GlowTuning.Current.PlumeSparks;
             if ( throttle < .08f ) continue;
             var style = (ExhaustStyle)(int)ship.Motion.Y;
             Vector3 color = style switch {
@@ -104,8 +104,8 @@ internal sealed class SpaceParticles : IDisposable {
                     var right = new Vector2( -ship.Heading.Y, ship.Heading.X );
                     var world = ship.Center + (right * local.X - ship.Heading * local.Z) * ship.Motion.Z;
                     var (pixel, depth) = Project( world, local.Y * ship.Motion.Z + ship.Place.X, view, size );
-                    float radius = Math.Clamp( emitter.Width * ship.Motion.Z * pixelsPerUnit * (.62f + .85f * age), 1, 42 );
-                    Add( pixel, radius, depth, new( color, throttle * Fade( age ) * .9f ), i % 3 == 1 ? 10 : 11, seed + age );
+                    float radius = Math.Clamp( emitter.Width * ship.Motion.Z * pixelsPerUnit * (.62f + .85f * age) * sparkle, 1, 42 * sparkle );
+                    Add( pixel, radius, depth, new( color, MathF.Min( 1, throttle * Fade( age ) * .9f * sparkle ) ), i % 3 == 1 ? 10 : 11, seed + age );
                 }
             }
         }
