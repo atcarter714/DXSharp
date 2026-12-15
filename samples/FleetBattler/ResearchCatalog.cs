@@ -22,9 +22,12 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
 }
 
 // What opens an era of research in a campaign: a share of the era before it researched, worlds surveyed beyond the
-// homeworld, and worlds settled. The player learns Sol before the projects that reach past it, and the deep-space and
-// interstellar eras wait on a real foothold across the system. research.json's "eras" rows set the numbers.
-internal readonly record struct EraGate( int PreviousPercent, int Surveyed, int Settled );
+// homeworld, worlds settled, compute running in datacenters and stations, and colonists living off the homeworld. The
+// player learns Sol before the projects that reach past it, and the deep-space and interstellar eras wait on a real
+// empire across the system. WorkPercent scales the research work of every project in the era (its science price already
+// climbs with each discovery), so the far eras take long, steady research that compute shortens. research.json's "eras"
+// rows set the numbers.
+internal readonly record struct EraGate( int PreviousPercent, int Surveyed, int Settled, int Compute = 0, int Colonists = 0, int WorkPercent = 100 );
 
 internal sealed class ResearchCatalog {
     private static readonly Lazy<ResearchCatalog> Default = new( () => {
@@ -149,8 +152,15 @@ internal sealed class ResearchCatalog {
             foreach ( var row in merged.EnumerateArray( ) ) {
                 var era = Named<ResearchEra>( row, "id" );
                 if ( era == ResearchEra.Count ) throw new InvalidDataException( "Unknown research era." );
-                gates[(int)era] = new( Number( row, "previousPercent", 0, 100, 0 ), Number( row, "surveyed", 0, 200, 0 ), Number( row, "settled", 0, 100, 0 ) );
+                gates[(int)era] = new( Number( row, "previousPercent", 0, 100, 0 ), Number( row, "surveyed", 0, 200, 0 ), Number( row, "settled", 0, 100, 0 ),
+                    Number( row, "compute", 0, 1000, 0 ), Number( row, "colonists", 0, 10_000, 0 ), Number( row, "workPercent", 10, 1000, 100 ) );
             }
+        // Each project takes its era's share of work: a far era's projects run longer than the work they list.
+        for ( int i = 0; i < projects.Length; ++i ) {
+            var project = projects[i]!;
+            int percent = gates[(int)project.Era] is { WorkPercent: > 0 and var set } ? set : 100;
+            if ( percent != 100 ) projects[i] = project with { Duration = Math.Max( 1, (int)((long)project.Duration * percent / 100) ) };
+        }
         return new( projects, branches.Select( branch => branch.ToArray( ) ).ToArray( ), ids, gates );
 
         void Visit( ResearchTopic topic ) {

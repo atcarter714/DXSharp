@@ -130,12 +130,17 @@ internal sealed class HudCanvas {
             if ( Fits( text.Length, width, size, scale ) ) return text;
             text = text.Replace( from, to );
         }
+        // Still too long: keep the first needs that fit and count the rest, as "8 OUTER,13 SURV +3".
+        string[] parts = text.Split( ',' );
+        for ( int kept = parts.Length - 1; kept > 0 && !Fits( text.Length, width, size, scale ); --kept )
+            text = $"{string.Join( ',', parts[..kept] )} +{parts.Length - kept}";
         return text;
     }
 
     private static readonly (string From, string To)[] ShortSteps = [
         (" MORE ", " "), ("OPENS WITH ", "NEEDS "), ("SETTLED WORLD", "WORLD"), (" PROJECTS", " PROJ"), (" PROJECT", " PROJ"),
         ("RESEARCH ACTIVE IN ", "ACTIVE IN "), ("ANOTHER PROJECT ACTIVE", "ONE ACTIVE"), ("SURVEYS", "SURV"), ("SURVEY", "SURV"), (" PROJ", ""), ("NEEDS ", ""),
+        (" COMPUTE", " CPU"), (" COLONISTS", " POP"), (" COLONIST", " POP"), (", ", ","), ("WORLDS", "WLD"), ("WORLD", "WLD"),
     ];
 
     // Whether count characters at size fit width once fitted, at the HUD scale of a width by height screen.

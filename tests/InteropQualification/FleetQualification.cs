@@ -5717,6 +5717,27 @@ internal static class FleetQualification {
         foreach ( var topic in catalog.Era( ResearchEra.Cislunar ) ) settled.PlayerFaction.Unlock( topic );
         Require( settled.PlayerFaction.Milestones is { Surveyed: >= 2, Settled: >= 2 } && settled.EraLock( ResearchEra.Inner ) is null,
             $"two settled worlds open the inner system ({settled.PlayerFaction.Milestones})" );
+
+        // The giant planets and beyond wait on an empire, not only on footholds: compute running and colonists off Earth.
+        // Their projects take their era's share more research work than they list.
+        var jovian = catalog.Gate( ResearchEra.Jovian );
+        var interstellar = catalog.Gate( ResearchEra.Interstellar );
+        foreach ( var topic in catalog.Era( ResearchEra.Inner ) ) settled.PlayerFaction.Unlock( topic );
+        foreach ( var topic in catalog.Era( ResearchEra.Belt ) ) settled.PlayerFaction.Unlock( topic );
+        Require( jovian.Compute > 0 && jovian.Colonists > 0 && interstellar.Compute > jovian.Compute && interstellar.Colonists > jovian.Colonists &&
+            interstellar.WorkPercent > jovian.WorkPercent && jovian.WorkPercent > 100 &&
+            settled.EraLock( ResearchEra.Jovian ) is { } giants && giants.Contains( "COMPUTE", StringComparison.Ordinal ) && giants.Contains( "COLONIST", StringComparison.Ordinal ),
+            $"the giant planets wait for {jovian.Compute} compute and {jovian.Colonists} colonists ({settled.EraLock( ResearchEra.Jovian )})" );
+        using var listed = FleetContent.Read( "research", "projects" );
+        int stretched = 0;
+        foreach ( var row in listed.RootElement.GetProperty( "projects" ).EnumerateArray( ) ) {
+            var topic = catalog.Resolve( row.GetProperty( "id" ).GetString( )! );
+            int work = row.GetProperty( "work" ).GetInt32( ), percent = catalog.Gate( catalog[topic].Era ).WorkPercent;
+            Require( catalog[topic].Duration == Math.Max( 1, work * (percent == 0 ? 100 : percent) / 100 ),
+                $"{catalog[topic].Name} takes its era's share of the {work} work it lists ({catalog[topic].Duration})" );
+            if ( percent > 100 ) ++stretched;
+        }
+        Require( stretched > 0, $"{stretched} far-era projects take more work than they list" );
         var sandbox = new FleetSimulation( 3, 37, frontier: true );
         sandbox.StartScenario( scenario with { FrontierProgression = false } );
         bool open = true;
@@ -5738,11 +5759,13 @@ internal static class FleetQualification {
             catalog.Crossing.ToArray( ).Count( t => catalog[t].Surveys.Length > 0 ) == catalog.Crossing.Length,
             $"research.json sends {gated} projects, every crossing project among them, to survey named Sol bodies" );
 
-        // Eight settled worlds open the giant planets' era; Climate Engineering then waits only for a survey of Venus.
+        // Settled worlds and two compute stations open the giant planets' era; Climate Engineering then waits only for a
+        // survey of Venus.
         var scenario = ScenarioCatalog.Load( "lunar-larder" );
         ScenarioColony Colony( string id ) => scenario.Colonies[0] with { Body = SolarCatalog.Find( id ) };
+        ScenarioColony Station( string id ) => new( SolarCatalog.Find( id ), 1, 30, [PlanetFacility.ComputeStation] );
         ScenarioColony[] worlds = [scenario.Colonies[0], Colony( "mars" ), Colony( "ceres" ), Colony( "vesta" ), Colony( "pallas" ),
-            Colony( "psyche" ), Colony( "io" ), Colony( "europa" ), Colony( "callisto" )];
+            Colony( "psyche" ), Colony( "io" ), Colony( "europa" ), Colony( "callisto" ), Station( "miranda" ), Station( "ariel" )];
         FleetSimulation Campaign( ScenarioColony[] colonies ) {
             var sim = new FleetSimulation( 3, 37, frontier: true );
             sim.StartScenario( scenario with { Colonies = colonies } );
