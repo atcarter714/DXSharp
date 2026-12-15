@@ -257,12 +257,15 @@ internal sealed partial class FleetHud {
                     _canvas.Text( text[..Math.Min( length, fit )], x + 45, top + 13, 1, SpaceDraw.Amber );
                     continue;
                 }
+                else if ( upgrade > 0 && plan.UpgradeLevels > 1 )
+                    text.TryWrite( $"REFIT {fleet.NextUpgradeName( body, facility )} / {TimeLeft( upgrade, speed )}", out length );
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
                 else {
                     decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
-                    text.TryWrite( $"+{displayed:0.##} {kindText}{(upgrade == 0 ? " / II" : "")}", out length );
+                    int level = fleet.SiteUpgradeLevel( body, facility );
+                    text.TryWrite( $"+{displayed:0.##} {kindText}{(level > 0 ? LevelMarks[Math.Min( level, LevelMarks.Length - 1 )] : "")}", out length );
                 }
-                if ( upgrade < 0 && plan.UpgradeBonus > 0 )
+                if ( upgrade <= 0 && fleet.SiteUpgradeLevel( body, facility ) < plan.UpgradeLevels )
                     _canvas.Text( "UP", x + width - 26, top + 7, 1, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
             } else if ( block is not null && block.StartsWith( "NEED " ) ) {
                 // Short of the price: keep the price on the row and say what is missing beside it.
@@ -370,7 +373,8 @@ internal sealed partial class FleetHud {
             if ( fleet.PowerBlock( body, facility ) is null && point.X >= x + width - 57 && point.X < x + width - 31 )
                 return new( HudAction.SitePower, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) == 0 && FleetSimulation.Facility( facility ).UpgradeBonus > 0 &&
-                 fleet.SiteUpgradeRemaining( body, facility ) < 0 && point.X >= x + width - 29 )
+                 fleet.SiteUpgradeRemaining( body, facility ) <= 0 &&
+                 fleet.SiteUpgradeLevel( body, facility ) < FleetSimulation.Facility( facility ).UpgradeLevels && point.X >= x + width - 29 )
                 return new( HudAction.UpgradeSite, (int)facility );
             if ( facility == PlanetFacility.Yard && fleet.YardAt( body ) == 0 ) return new( HudAction.OpenYard, body );
             break;
@@ -400,4 +404,7 @@ internal sealed partial class FleetHud {
         FleetSimulation.SiteClimate.DeepCold => $"COMPUTE / {fleet.SiteKelvin( body )} K DEEP COLD",
         _ => $"COMPUTE / {fleet.SiteKelvin( body )} K"
     };
+
+    // The mark after a row's figure for each finished upgrade: II for the first, III for the second refit, and so on.
+    private static readonly string[] LevelMarks = ["", " / II", " / III", " / IV", " / V", " / VI", " / VII"];
 }

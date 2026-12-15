@@ -147,7 +147,7 @@ internal sealed partial class FleetSimulation {
                 for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                     if ( !SiteActive( body, facility ) ) continue;
                     ++online;
-                    draw += upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
+                    draw += upkeep + SiteUpgradeLevel( body, facility ) * table.UpgradeUpkeep;
                 }
                 listed += draw;
                 books.Add( LedgerSource.Structures, 0, facility, online, -ProductionRate( draw ) );

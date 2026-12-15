@@ -6,7 +6,15 @@ namespace FleetBattler;
 internal enum SiteLayer { Surface, Orbit }
 internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, int Duration, SiteLayer Layer = SiteLayer.Orbit,
     int Output = 0, int UpgradeBonus = 0, int UpgradeTicks = 0, ResourceCost UpgradeCost = default, ResearchTopic? Requirement = null,
-    ResearchTopic? BuildRequirement = null );
+    ResearchTopic? BuildRequirement = null, string[]? LevelNames = null, ResearchTopic?[]? LevelRequirements = null ) {
+    // How many times the structure can be upgraded: once for a plain upgrade package, once more for each structures.json
+    // refit, and none without a package.
+    internal int UpgradeLevels => UpgradeBonus == 0 ? 0 : LevelNames?.Length ?? 1;
+    // The research the next upgrade after `level` finished ones needs: its refit's own, or the structure's.
+    internal ResearchTopic? LevelRequirement( int level ) =>
+        LevelRequirements is { } list && level < list.Length && list[level] is { } own ? own : Requirement;
+    internal string LevelName( int level ) => LevelNames is { } names && level < names.Length ? names[level] : "UPGRADE";
+}
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
@@ -44,9 +52,28 @@ internal sealed partial class FleetSimulation {
 
     private ref int UpgradeDeadline( int body, PlanetFacility facility ) => ref _sites.Upgrades[SiteStore.Slot( body, facility )];
 
+    // Ticks until the latest ordered upgrade finishes: -1 when none was ever ordered, 0 once it is done.
     internal int SiteUpgradeRemaining( int body, PlanetFacility facility ) => Remaining( UpgradeDeadline( body, facility ) );
-    internal int SiteUpgradeBonus( int body, PlanetFacility facility ) =>
-        SiteUpgradeRemaining( body, facility ) == 0 ? Facility( facility ).UpgradeBonus : 0;
+    // Finished upgrades: the refits folded in when the next was ordered, and the latest if it is done.
+    internal int SiteUpgradeLevel( int body, PlanetFacility facility ) {
+        int slot = SiteStore.Slot( body, facility ), deadline = _sites.Upgrades[slot];
+        return _sites.Levels[slot] + (deadline > 0 && deadline <= Tick ? 1 : 0);
+    }
+    // Each finished upgrade adds the structure's upgrade bonus.
+    internal int SiteUpgradeBonus( int body, PlanetFacility facility ) => SiteUpgradeLevel( body, facility ) * Facility( facility ).UpgradeBonus;
+    // The next upgrade's price: the structure's upgrade price times the level it brings the structure to, so each refit
+    // costs more than the last.
+    internal ResourceCost NextUpgradeCost( int body, PlanetFacility facility ) {
+        var cost = SitePlan( facility ).UpgradeCost;
+        int next = SiteUpgradeLevel( body, facility ) + 1;
+        return new( cost.Ore * next, cost.Energy * next, cost.Science * next );
+    }
+    // The name of the upgrade under way, or of the next one when none is.
+    internal string NextUpgradeName( int body, PlanetFacility facility ) {
+        int level = SiteUpgradeLevel( body, facility );
+        // While one is under way its deadline is still ahead, so the level count has not taken it in yet.
+        return Facility( facility ).LevelName( level );
+    }
     internal int StructureOutput( PlanetFacility facility ) {
         int output = 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
@@ -83,16 +110,22 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length || SiteRemaining( body, facility ) != 0 ) return "NEEDS AN ONLINE SITE";
         var plan = SitePlan( facility );
         if ( plan.UpgradeBonus == 0 ) return "NO UPGRADE PACKAGE";
-        if ( SiteUpgradeRemaining( body, facility ) >= 0 ) return "UPGRADE ALREADY ORDERED";
-        if ( plan.Requirement is { } requirement && !Researched( requirement ) ) return $"REQUIRES {Tech( requirement ).Name}";
-        return Shortfall( plan.UpgradeCost );
+        int level = SiteUpgradeLevel( body, facility );
+        if ( SiteUpgradeRemaining( body, facility ) > 0 || level >= plan.UpgradeLevels && plan.UpgradeLevels == 1 ) return "UPGRADE ALREADY ORDERED";
+        if ( level >= plan.UpgradeLevels ) return "FULLY REFITTED";
+        if ( plan.LevelRequirement( level ) is { } requirement && !Researched( requirement ) ) return $"REQUIRES {Tech( requirement ).Name}";
+        return Shortfall( NextUpgradeCost( body, facility ) );
     }
 
     internal bool UpgradeSite( int body, PlanetFacility facility ) {
         if ( UpgradeBlock( body, facility ) is not null ) return false;
         var plan = SitePlan( facility );
-        UpgradeDeadline( body, facility ) = checked(Tick + Manufactured( plan.UpgradeTicks ));
-        Spend( plan.UpgradeCost );
+        var cost = NextUpgradeCost( body, facility );
+        // A finished upgrade is folded into the level count before the next one's deadline takes its place.
+        ref int deadline = ref UpgradeDeadline( body, facility );
+        if ( deadline > 0 && deadline <= Tick ) ++_sites.Levels[SiteStore.Slot( body, facility )];
+        deadline = checked(Tick + Manufactured( plan.UpgradeTicks ));
+        Spend( cost );
         return true;
     }
 

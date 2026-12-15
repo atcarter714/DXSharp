@@ -18,6 +18,8 @@ internal sealed class SiteStore {
     internal readonly ConstructionSite[] Construction;
     // Tick an upgrade finishes, and damage taken (0 to 100) per site.
     internal readonly int[] Upgrades;
+    // Upgrades finished before the one in Upgrades was ordered: a refittable structure climbs one level at a time.
+    internal readonly byte[] Levels;
     internal readonly byte[] Damage;
     // Built structures the player has powered down: they draw nothing and make nothing until powered up again.
     internal readonly bool[] Idle;
@@ -31,6 +33,7 @@ internal sealed class SiteStore {
         Finds = new byte[bodies];
         Construction = new ConstructionSite[bodies * FacilityCount];
         Upgrades = new int[bodies * FacilityCount];
+        Levels = new byte[bodies * FacilityCount];
         Damage = new byte[bodies * FacilityCount];
         Idle = new bool[bodies * FacilityCount];
     }

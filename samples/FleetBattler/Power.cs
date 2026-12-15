@@ -15,7 +15,7 @@ internal sealed partial class FleetSimulation {
             foreach ( var facility in Facilities ) {
                 int upkeep = StructureUpkeep( facility );
                 if ( upkeep == 0 || !SiteActive( body, facility ) ) continue;
-                draw += upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
+                draw += upkeep + SiteUpgradeLevel( body, facility ) * table.UpgradeUpkeep;
             }
         return draw;
     }
@@ -92,7 +92,7 @@ internal sealed partial class FleetSimulation {
         if ( !FrontierProgression || SiteRemaining( body, facility ) != 0 ) return 0;
         var table = Economy;
         int upkeep = StructureUpkeep( facility );
-        int saving = upkeep == 0 ? 0 : upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
+        int saving = upkeep == 0 ? 0 : upkeep + SiteUpgradeLevel( body, facility ) * table.UpgradeUpkeep;
         return saving + (IsFoodFacility( facility ) ? Food.Energy[(int)facility] : 0);
     }
 

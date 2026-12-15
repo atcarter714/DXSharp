@@ -109,6 +109,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyComputingModel );
+        AtDayWarp( VerifyDatacenterRefits );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -2664,6 +2665,50 @@ internal static class FleetQualification {
         Require( rejected, "a computing.json missing rows or out of order is rejected" );
         Console.WriteLine( $"PASS: computing ({raw} compute adds {worth} at {serial}% serial; Mercury {fleet.SiteKelvin( mercury )} K, Europa {fleet.SiteKelvin( europa )} K, " +
             $"Miranda {fleet.SiteKelvin( miranda )} K; Miranda's datacenter {cold} to {fleet.DatacenterCompute( miranda )} compute; draw {upkeep} to {fleet.StructureUpkeep( PlanetFacility.Datacenter )})." );
+    }
+
+    // A datacenter climbs four refits, each opened by its own computing research, dearer than the last and drawing more
+    // power, while a lab keeps its single upgrade.
+    private static void VerifyDatacenterRefits( ) {
+        var catalog = ResearchCatalog.Current;
+        var table = FleetSimulation.Economy;
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int europa = SolarCatalog.Find( "europa" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies, new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+        var plan = FleetSimulation.Facility( PlanetFacility.Datacenter );
+        Require( plan.UpgradeLevels == 4 && FleetSimulation.Facility( PlanetFacility.Lab ).UpgradeLevels == 1 &&
+            plan.LevelName( 1 ) == "PHOTONIC FABRIC", $"structures.json gives the datacenter four upgrade levels and the lab one ({plan.UpgradeLevels})" );
+        int compute = fleet.DatacenterCompute( europa ), price = fleet.NextUpgradeCost( europa, PlanetFacility.Datacenter ).Ore;
+        string[] research = ["", "sol.optical-interconnects", "sol.neuromorphic-cores", "sol.cryogenic-cmos"];
+        var levels = new List<string>( );
+        for ( int level = 0; level < plan.UpgradeLevels; ++level ) {
+            if ( research[level].Length > 0 ) {
+                var topic = catalog.Resolve( research[level] );
+                Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == $"REQUIRES {FleetSimulation.Tech( topic ).Name}",
+                    $"refit {level + 1} waits for {FleetSimulation.Tech( topic ).Name} ({fleet.UpgradeBlock( europa, PlanetFacility.Datacenter )})" );
+                fleet.PlayerFaction.Unlock( topic );
+            }
+            fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            var cost = fleet.NextUpgradeCost( europa, PlanetFacility.Datacenter );
+            int before = fleet.DatacenterCompute( europa ), drawing = fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw, ore = fleet.Ore;
+            string name = fleet.NextUpgradeName( europa, PlanetFacility.Datacenter ), block = fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) ?? "";
+            Require( cost.Ore == price * (level + 1) && block.Length == 0 && fleet.UpgradeSite( europa, PlanetFacility.Datacenter ) &&
+                fleet.Ore == ore - cost.Ore && fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "UPGRADE ALREADY ORDERED",
+                $"refit {level + 1} ({name}) costs {level + 1} times the first's ore ({cost.Ore}; {block})" );
+            AdvanceUntil( fleet, () => fleet.SiteUpgradeRemaining( europa, PlanetFacility.Datacenter ) == 0, $"refit {level + 1} finishes",
+                plan.UpgradeTicks + Pacing.Ticks( 30 ) );
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            int gained = fleet.DatacenterCompute( europa ) - before;
+            Require( fleet.SiteUpgradeLevel( europa, PlanetFacility.Datacenter ) == level + 1 && gained == plan.UpgradeBonus &&
+                fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw == drawing + table.UpgradeUpkeep,
+                $"refit {level + 1} adds {plan.UpgradeBonus} compute and {table.UpgradeUpkeep} weekly draw (gained {gained}, draw {drawing} to {fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw})" );
+            levels.Add( name );
+        }
+        Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "FULLY REFITTED", "a datacenter stops after its last refit" );
+        Console.WriteLine( $"PASS: datacenter refits ({string.Join( ", ", levels )}; compute {compute} to {fleet.DatacenterCompute( europa )}, first refit {price} ore)." );
     }
 
     // Food as a strategic resource: Earth's ports open with provisions, a colony ship loads its founders' food from the

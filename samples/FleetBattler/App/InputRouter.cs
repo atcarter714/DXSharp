@@ -346,7 +346,10 @@ internal sealed class InputRouter {
                     case HudAction.UpgradeSite:
                         var upgrade = (PlanetFacility)hit.Index;
                         if ( _player.Fleet.UpgradeBlock( _player.Planet, upgrade ) is { } block ) _player.Notify( block );
-                        else if ( _player.Fleet.UpgradeSite( _player.Planet, upgrade ) ) _player.Notify( $"{FleetHud.SiteName( upgrade )} UPGRADE QUEUED" );
+                        else if ( _player.Fleet.UpgradeSite( _player.Planet, upgrade ) )
+                            _player.Notify( FleetSimulation.Facility( upgrade ).UpgradeLevels > 1
+                                ? $"{FleetHud.SiteName( upgrade )} REFIT QUEUED: {_player.Fleet.NextUpgradeName( _player.Planet, upgrade )}"
+                                : $"{FleetHud.SiteName( upgrade )} UPGRADE QUEUED" );
                         break;
                     case HudAction.BuildSite: _player.BuildProject( _player.Planet, (PlanetFacility)hit.Index ); break;
                     case HudAction.CancelSite: _player.CancelOrder( _player.Fleet.CancelSite( _player.Planet, (PlanetFacility)hit.Index ) ); break;

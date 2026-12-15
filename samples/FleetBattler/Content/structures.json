@@ -243,7 +243,13 @@
       "requires": "ParallelComputing",
       "upgradeOre": 40,
       "upgradeEnergy": 30,
-      "upgradeTicks": 480
+      "upgradeTicks": 480,
+      "upgradeName": "Accelerator racks",
+      "refits": [
+        { "name": "Photonic fabric", "requires": "sol.optical-interconnects", "note": "Optical links between racks: the second refit." },
+        { "name": "Neuromorphic cores", "requires": "sol.neuromorphic-cores", "note": "Spiking processors beside the accelerators." },
+        { "name": "Cryogenic core", "requires": "sol.cryogenic-cmos", "note": "A cold logic core. Each refit adds upgradeBonus compute, costs the upgrade price times the level it reaches and draws the upgrade upkeep once more." }
+      ]
     }
   ]
 }
