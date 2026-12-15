@@ -100,6 +100,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyPower );
         AtDayWarp( VerifyOreUpkeep );
         AtDayWarp( VerifyScienceBurn );
+        AtDayWarp( VerifyResearchShelf );
         AtDayWarp( VerifyColonyOverview );
         AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
@@ -1514,7 +1515,7 @@ internal static class FleetQualification {
         Require( fleet.StartResearch( ResearchTopic.Industry ) && !fleet.IndustryUpgrade &&
             fleet.ResearchRemaining == FleetSimulation.Tech( ResearchTopic.Industry ).Duration &&
             !fleet.StartResearch( ResearchTopic.Weapons ) && fleet.CancelResearch( ) && fleet.Science == science &&
-            fleet.Energy == originalEnergy, "research is timed and exclusive, and cancellation releases its budget" );
+            fleet.Energy == originalEnergy, "research is timed, a locked project cannot start, and cancellation releases its budget" );
 
         fleet.SetPlating( true );
         Require( fleet.QueueShip( home, HullBlueprint.Corvette ), "armored order queued" );
@@ -2054,6 +2055,45 @@ internal static class FleetQualification {
 
     // A full science store speeds research up: each week the running project burns economy.json's share of the science its
     // funding no longer needs into research work. Earth's own grid is a starting bonus that tapers to its floor.
+    // Pausing or switching research keeps its progress, resuming costs nothing, and only abandoning a project refunds it.
+    private static void VerifyResearchShelf( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        Require( fleet.BuildFacility( FleetSimulation.Homeworld, PlanetFacility.Lab, new( 1 ) ), "a homeworld lab is ordered" );
+        AdvanceUntil( fleet, () => fleet.ScienceIncome > 0, "the lab comes online" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        fleet.PlayerFaction.Science = fleet.ResourceCapacity.Science;
+        Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+        ResearchTopic? other = ResearchTopic.Drive;
+        Require( fleet.CanResearch( ResearchTopic.Drive ) && fleet.ResearchBlock( ResearchTopic.Industry ) == "IN PROGRESS",
+            $"a second project can be started beside the running one ({fleet.ResearchBlock( ResearchTopic.Drive )})" );
+        fleet.PlayerFaction.Science = fleet.ResourceCapacity.Science;
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < week + 1; ++tick ) fleet.Step( );
+        int remaining = fleet.ResearchRemaining, funded = fleet.ResearchScienceFunded;
+        Require( remaining > 0 && remaining < FleetSimulation.Tech( ResearchTopic.Industry ).Duration * 4, "Industry makes progress" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        var before = (fleet.Ore, fleet.Energy);
+        var cost = fleet.ResearchStartCost( FleetSimulation.Tech( other!.Value ) );
+        Require( fleet.StartResearch( other.Value ) && fleet.ActiveResearch == other && fleet.ResearchShelved( ResearchTopic.Industry ) &&
+            fleet.PausedResearch == 1 && fleet.ShelvedProgress( ResearchTopic.Industry ) > 0 &&
+            fleet.Ore == before.Ore - cost.Ore && fleet.Energy == before.Energy - cost.Energy,
+            "switching focus sets the running project aside with its progress and pays only for the new one" );
+        before = (fleet.Ore, fleet.Energy);
+        Require( fleet.StartResearch( ResearchTopic.Industry ) && fleet.ResumedResearch == 1 && fleet.ResearchShelved( other.Value ) &&
+            fleet.ResearchRemaining == remaining && fleet.ResearchScienceFunded == funded && fleet.Ore == before.Ore && fleet.Energy == before.Energy,
+            $"switching back resumes Industry free, exactly where it stopped ({remaining} ticks left)" );
+        Require( fleet.PauseResearch( ) && fleet.ActiveResearch is null && fleet.ResearchDraw == 0 && fleet.ResearchShelved( ResearchTopic.Industry ) &&
+            !fleet.PauseResearch( ),
+            "pausing stops the draw and keeps the project on the shelf" );
+        before = (fleet.Ore, fleet.Energy);
+        Require( fleet.CancelResearch( other.Value ) && !fleet.ResearchShelved( other.Value ) &&
+            fleet.Ore == Math.Min( fleet.ResourceCapacity.Ore, before.Ore + cost.Ore ) && !fleet.CancelResearch( other.Value ),
+            "abandoning a shelved project refunds its start and forgets its progress" );
+        Console.WriteLine( $"PASS: research shelf ({other} switched in and out, Industry resumed at {remaining} ticks)." );
+    }
+
     private static void VerifyScienceBurn( ) {
         var table = FleetSimulation.Economy;
         Require( table.HomeworldEnergyOn( 0 ) == table.HomeworldEnergy && table.HomeworldEnergyOn( table.HomeworldTaperDays ) == table.HomeworldFloor &&

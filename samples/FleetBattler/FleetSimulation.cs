@@ -649,6 +649,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_ephemerisEpoch );
             Append( (uint)OreRoyalty );
             foreach ( var project in PlayerFaction.Projects ) Append( (uint)project );
+            foreach ( var (shelved, kept) in PlayerFaction.ShelvedResearch ) { Append( (uint)shelved ); Append( (uint)kept.Work ); Append( (uint)kept.Science ); }
             Append( (uint)_pirateControl ); Append( (uint)(_pirateControl >> 32) );
             foreach ( byte damage in _sites.Damage ) Append( damage );
             Append( (uint)_reservedTravelBerths ); Append( (uint)_nextShipName );

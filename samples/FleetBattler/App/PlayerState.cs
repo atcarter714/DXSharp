@@ -367,6 +367,12 @@ internal sealed class PlayerState {
             case CommandAction.Events: SelectTab( CommandTab.Events ); break;
             case CommandAction.Research: SelectTab( CommandTab.Research ); break;
             case CommandAction.CancelResearch: CancelOrder( Fleet.CancelResearch( ) ); break;
+            case CommandAction.PauseResearch:
+                if ( Fleet.ActiveResearch is { } paused && Fleet.PauseResearch( ) ) {
+                    Notify( $"{FleetSimulation.Tech( paused ).Name} PAUSED / PROGRESS KEPT" );
+                    _cues.Cue( SoundCue.Order );
+                }
+                break;
             case CommandAction.Earlier: Panels.Dispatch = Math.Max( 0, Panels.Dispatch - 1 ); break;
             case CommandAction.Later: Panels.Dispatch = Math.Clamp( Panels.Dispatch + 1, 0, Math.Max( 0, Fleet.DispatchCount - 1 ) ); break;
         }
@@ -518,6 +524,16 @@ internal sealed class PlayerState {
         Notify( off ? $"{FleetHud.SiteName( facility )} POWERED UP / -{Fleet.ProductionRate( saving ):0.#} EN/WK"
             : $"{FleetHud.SiteName( facility )} POWERED DOWN / +{Fleet.ProductionRate( saving ):0.#} EN/WK" );
         _cues.Cue( SoundCue.Order );
+    }
+
+    // Starts or resumes a project, naming any project it sets aside.
+    internal void StartResearch( ResearchTopic project ) {
+        var running = Fleet.ActiveResearch;
+        bool resume = Fleet.ResearchShelved( project );
+        if ( !Fleet.StartResearch( project ) ) return;
+        string name = FleetSimulation.Tech( project ).Name;
+        Notify( running is { } set ? $"{name} {(resume ? "RESUMED" : "STARTED")} / {FleetSimulation.Tech( set ).Name} PAUSED"
+            : $"{name} RESEARCH {(resume ? "RESUMED" : "STARTED")}" );
     }
 
     internal void Exchange( int org, int order ) {

@@ -4,7 +4,7 @@ namespace FleetBattler;
 
 internal enum CommandTab { Hidden, Economy, Research, Fleet, Orders, Events }
 internal enum CommandAction { Toggle, Economy, Research, Fleet, Orders, Events,
-    CancelResearch, Earlier, Later }
+    CancelResearch, Earlier, Later, PauseResearch }
 
 internal sealed partial class FleetHud {
     private const float OfficeWidth = 350;
@@ -165,7 +165,7 @@ internal sealed partial class FleetHud {
             for ( int i = 0; i < topics.Length; ++i ) {
                 var topic = topics[i];
                 if ( Contains( relative, 270, 137 + i * 54, 64, 21 ) ) {
-                    if ( fleet.ActiveResearch == topic ) return Action( CommandAction.CancelResearch );
+                    if ( fleet.ActiveResearch == topic ) return Action( CommandAction.PauseResearch );
                     if ( fleet.CanResearch( topic ) ) return new( HudAction.ResearchStart, (int)topic );
                 }
                 if ( Contains( relative, 10, 112 + i * 54, 330, 49 ) ) return new( HudAction.ResearchDetails, (int)topic );

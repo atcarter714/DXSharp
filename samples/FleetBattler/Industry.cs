@@ -183,10 +183,12 @@ internal sealed partial class FleetSimulation {
     internal string? ResearchBlock( ResearchTopic topic ) {
         if ( ResearchLock( topic ) is { } locked ) return locked;
         if ( Researched( topic ) ) return "COMPLETE";
-        if ( PlayerFaction.ResearchSystem is { } researchSystem )
-            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
+        if ( ActiveResearch == topic ) return "IN PROGRESS";
+        // Another project in this system is set aside when this one starts; one in another system has to finish there.
+        if ( PlayerFaction.ResearchSystem is { } researchSystem && researchSystem != this )
+            return $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
         if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return Shortfall( ResearchStartCost( Tech( topic ) ) );
+        return ResearchShelved( topic ) ? null : Shortfall( ResearchStartCost( Tech( topic ) ) );
     }
 
     // The research still between the player and a project: its unfinished prerequisites, however deep, prerequisites
@@ -259,15 +261,44 @@ internal sealed partial class FleetSimulation {
 
     internal bool CanResearch( ResearchTopic topic ) => ResearchBlock( topic ) is null;
 
+    // Starts a project, or resumes a shelved one where it stopped at no new cost. A project already running here is set
+    // aside with its progress, so switching focus loses nothing.
     internal bool StartResearch( ResearchTopic topic ) {
         if ( !CanResearch( topic ) ) return false;
         var tech = Tech( topic );
-        Spend( ResearchStartCost( tech ) );
+        PauseResearch( );
         PlayerFaction.ResearchSystem = this;
         ActiveResearch = topic;
+        if ( PlayerFaction.ShelvedResearch.Remove( topic, out var kept ) ) {
+            (_researchWork, _researchScience) = kept;
+            ++ResumedResearch;
+            return true;
+        }
+        Spend( ResearchStartCost( tech ) );
         _researchWork = ResearchWork( tech );
         _researchScience = 0;
         return true;
+    }
+
+    // Sets the running project aside with its work and funded science; it resumes from there, free, when started again.
+    internal bool PauseResearch( ) {
+        if ( ActiveResearch is not { } topic ) return false;
+        PlayerFaction.ShelvedResearch[topic] = (_researchWork, _researchScience);
+        ClearResearch( );
+        ++PausedResearch;
+        return true;
+    }
+
+    internal bool ResearchShelved( ResearchTopic topic ) => PlayerFaction.ShelvedResearch.ContainsKey( topic );
+    internal int PausedResearch { get; private set; }
+    internal int ResumedResearch { get; private set; }
+
+    // How far a shelved project had got, by the lesser of its work and its funding, as the running project's is measured.
+    internal float ShelvedProgress( ResearchTopic topic ) {
+        if ( !PlayerFaction.ShelvedResearch.TryGetValue( topic, out var kept ) ) return 0;
+        var tech = Tech( topic );
+        int science = FrontierProgression ? ResearchScience( tech ) : 0;
+        return Math.Clamp( Math.Min( 1 - (float)kept.Work / Math.Max( 1, ResearchWork( tech ) ), science == 0 ? 1 : (float)kept.Science / science ), 0, 1 );
     }
 
     internal ResourceCost ResearchStartCost( Technology tech ) => FrontierProgression ? tech.Cost with { Science = 0 } : tech.Cost;
@@ -279,10 +310,18 @@ internal sealed partial class FleetSimulation {
         return (ResearchWork( tech ) + rate - 1) / rate;
     }
 
+    // Abandons the running project, or a shelved one: its start cost comes back and its progress is lost.
     internal bool CancelResearch( ) {
         if ( ActiveResearch is not { } topic ) return false;
         Refund( ResearchStartCost( Tech( topic ) ) );
         ClearResearch( );
+        return true;
+    }
+
+    internal bool CancelResearch( ResearchTopic topic ) {
+        if ( ActiveResearch == topic ) return CancelResearch( );
+        if ( !PlayerFaction.ShelvedResearch.Remove( topic ) ) return false;
+        Refund( ResearchStartCost( Tech( topic ) ) );
         return true;
     }
 

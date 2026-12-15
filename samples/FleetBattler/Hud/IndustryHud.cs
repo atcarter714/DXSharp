@@ -208,7 +208,12 @@ internal sealed partial class FleetHud {
                 var status = ResearchStatus( fleet, speed );
                 _canvas.FitText( status, x + 17 + inset, row + 33, 175 - inset, 1, ScienceTint );
                 Progress( new( x + 197, row + 36 ), 60, fleet.ResearchProgress, ScienceTint );
-                Button( x + 270, row + 25, 64, "CANCEL", true );
+                Button( x + 270, row + 25, 64, "PAUSE", true );
+            } else if ( fleet.ResearchShelved( topic ) ) {
+                line.TryWrite( $"PAUSED / {fleet.ShelvedProgress( topic ):P0} DONE / RESUMES FREE", out int kept );
+                _canvas.FitText( line[..kept], x + 17 + inset, row + 34, 175 - inset, 1, ScienceTint );
+                Progress( new( x + 197, row + 36 ), 60, fleet.ShelvedProgress( topic ), Disabled );
+                Button( x + 270, row + 25, 64, "RESUME", fleet.CanResearch( topic ) );
             } else if ( !fleet.ResearchUnlocked( topic ) ) {
                 var block = fleet.ResearchBlock( topic );
                 line.TryWrite( $"{(block is not null && block.StartsWith( "SPECIALIZED" ) ? "" : "REQUIRES / ")}{block}", out int length );
@@ -223,7 +228,8 @@ internal sealed partial class FleetHud {
                     else line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out length );
                     _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
                 }
-                Button( x + 270, row + 25, 64, "START", fleet.CanResearch( topic ) );
+                Button( x + 270, row + 25, 64, fleet.ResearchShelved( topic ) ? "RESUME" : fleet.ActiveResearch is null ? "START" : "SWITCH",
+                    fleet.CanResearch( topic ) );
             }
         }
     }

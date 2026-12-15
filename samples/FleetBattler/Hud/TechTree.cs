@@ -335,10 +335,11 @@ internal sealed partial class FleetHud {
         // Progress along the bottom: the running project fills as it goes, finished ones stay full, others show what
         // the faction has put in toward them.
         if ( fleet is not null ) {
-            float done = complete ? 1 : fleet.ActiveResearch == topic ? Math.Clamp( fleet.ResearchProgress, 0, 1 ) : 0;
+            float done = complete ? 1 : fleet.ActiveResearch == topic ? Math.Clamp( fleet.ResearchProgress, 0, 1 ) : fleet.ShelvedProgress( topic );
             _canvas.Rect( x + 3, y + tall - 5, wide - 6, 2, LaneRule, 3 );
             if ( done > 0 ) _canvas.Rect( x + 3, y + tall - 5, (wide - 6) * done, 2, complete ? SpaceDraw.Cyan : ScienceTint, 3 );
-            string line = complete ? "DONE" : fleet.ActiveResearch == topic ? $"{fleet.ResearchProgress:P0}" : ready ? "READY" : locked ? "LOCKED" : "BLOCKED";
+            string line = complete ? "DONE" : fleet.ActiveResearch == topic ? $"{fleet.ResearchProgress:P0}" :
+                fleet.ResearchShelved( topic ) ? $"PAUSED {fleet.ShelvedProgress( topic ):P0}" : ready ? "READY" : locked ? "LOCKED" : "BLOCKED";
             _canvas.FitText( line, x + 6, y + 13, wide - 14 - tagWidth, .6f, complete ? SpaceDraw.Cyan : ready || fleet.ActiveResearch == topic ? ScienceTint : locked ? Disabled : EnergyTint );
         }
     }

@@ -330,8 +330,7 @@ internal sealed class InputRouter {
                     case HudAction.ResearchPage: _player.Panels.ResearchBranch = (ResearchBranch)hit.Index; break;
                     case HudAction.LedgerView: _player.Panels.LedgerView = Math.Clamp( hit.Index, 0, FleetHud.WorldsView ); break;
                     case HudAction.ResearchStart:
-                        var project = (ResearchTopic)hit.Index;
-                        if ( _player.Fleet.StartResearch( project ) ) _player.Notify( $"{FleetSimulation.Tech( project ).Name} RESEARCH STARTED" );
+                        _player.StartResearch( (ResearchTopic)hit.Index );
                         break;
                     case HudAction.MerchantDecision:
                         if ( _player.Fleet.AcceptContract( (MerchantDecision)hit.Index ) ) {

@@ -15,6 +15,8 @@ internal sealed class CampaignFaction {
     internal int Science { get; set; }
     internal string Name { get; set; } = Factions.Name( FactionId.Sol );
     internal FleetSimulation? ResearchSystem { get; set; }
+    // Projects set aside unfinished: the lab work still to do and the science already funded, kept until they resume.
+    internal readonly SortedDictionary<ResearchTopic, (int Work, int Science)> ShelvedResearch = [];
     internal IEnumerable<ResearchTopic> Projects => _projects;
     internal int Extraction { get; private set; }
     internal int Survey { get; private set; }
