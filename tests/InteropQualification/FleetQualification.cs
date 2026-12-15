@@ -4854,6 +4854,20 @@ internal static class FleetQualification {
         ReadOnlySpan<Vector4> tiles = [default, new( 400, 300, 26, 16 )];
         Require( FleetHud.TileAt( tiles, new( 410, 306 ) ) == 1 && FleetHud.TileAt( tiles, new( 600, 600 ) ) < 0 && FleetHud.TileAt( tiles, default ) < 0,
             "a click on a structure's tile beside its body picks it" );
+        // Zoomed out, the Moon folds into Earth: its two arrays become one tile at Earth that counts two, beside Earth's
+        // own lab; zoomed in, each world keeps its own.
+        ReadOnlySpan<MapSite> map = [new( default, 1, PlanetFacility.Lab, 0, 1 ), new( default, 2, PlanetFacility.Solar, 0, 1 ),
+            new( default, 2, PlanetFacility.Solar, 0, 1 ), new( default, 2, PlanetFacility.Skimmer, 30, 60 )];
+        int kinds = FleetSimulation.FacilityCount;
+        Span<int> first = stackalloc int[3 * kinds], count = stackalloc int[3 * kinds];
+        FleetHud.GroupSiteTiles( map, [0, 1, 1], first, count );
+        Require( count[kinds + (int)PlanetFacility.Solar] == 2 && first[kinds + (int)PlanetFacility.Solar] == 1 &&
+            count[kinds + (int)PlanetFacility.Lab] == 1 && count[2 * kinds + (int)PlanetFacility.Solar] == 0 &&
+            count[kinds + (int)PlanetFacility.Skimmer] == 0,
+            "a folded moon's structures join its planet's tiles by kind, and work in progress stays out of them" );
+        FleetHud.GroupSiteTiles( map, [0, 1, 2], first, count );
+        Require( count[2 * kinds + (int)PlanetFacility.Solar] == 2 && count[kinds + (int)PlanetFacility.Solar] == 0,
+            "a moon standing alone keeps its own tiles" );
     }
 
     // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each

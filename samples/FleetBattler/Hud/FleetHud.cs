@@ -244,7 +244,9 @@ internal sealed partial class FleetHud {
         foreach ( int i in order ) {
             if ( productionOwner[i] != i || fleet.TrueScale && frame.Bodies[i].W is < 0 or > 1 ) continue;
             var body = frame.Bodies[i] / _canvas.Scale;
-            var name = fleet.BodyName( i );
+            // A planet whose moons have folded into it at this zoom, with work of theirs folded in too, is named as the
+            // sub-system its readout and tiles now sum.
+            var name = fleet.TrueScale && FoldsWorkingMoons( fleet, frame, productionOwner, i ) ? $"{fleet.BodyName( i )} SYSTEM" : fleet.BodyName( i );
             float textWidth = _canvas.TextWidth( name.Length, 1 );
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             bool pinned = pinnedMoons[i];
@@ -283,7 +285,8 @@ internal sealed partial class FleetHud {
                 if ( !crowded && production )
                     ProductionReadout( x + textWidth / 2, labelBox.Y + labelBox.W + (blockade ? 12 : 1), mapOutput[i], includesMoons[i], layout, fleet,
                         frame.Planet, frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
-                if ( pinned ) continue;
+                // At true scale the tiles and readouts say what a world has; the old corner squares only crowd it.
+                if ( pinned || fleet.TrueScale ) continue;
                 var status = fleet.Planet( i );
                 if ( status.MineRemaining >= 0 ) FacilityMarker( body.X - body.Z - 6, body.Y - 4, status.MineRemaining, SpaceDraw.Amber );
                 if ( status.LabRemaining >= 0 ) FacilityMarker( body.X + body.Z + 1, body.Y - 4, status.LabRemaining, SpaceDraw.Cyan );
@@ -566,6 +569,19 @@ internal sealed partial class FleetHud {
         _canvas.Rect( x, y, width, 21, selected ? Active : Well );
         if ( selected ) _canvas.Rect( x, y, 2, 21, SpaceDraw.Cyan, 3 );
         _canvas.FitText( label, x + 6, y + 7, width - 12, 1.04f, selected ? White : enabled ? SpaceDraw.Cyan : Disabled );
+    }
+
+    // Whether a moon with structures or output folds into body at this zoom.
+    private static bool FoldsWorkingMoons( FleetSimulation fleet, in FlightHudFrame frame, ReadOnlySpan<int> owner, int body ) {
+        for ( int moon = 1; moon < owner.Length; ++moon ) {
+            if ( moon == body ) continue;
+            int root = moon;
+            while ( owner[root] != root ) root = owner[root];
+            if ( root != body ) continue;
+            if ( fleet.OutputAt( moon ).Any ) return true;
+            foreach ( var site in frame.Sites ) if ( site.Body == moon ) return true;
+        }
+        return false;
     }
 
     private void FacilityMarker( float x, float y, int remaining, Vector4 color ) {

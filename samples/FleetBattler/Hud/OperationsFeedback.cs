@@ -30,6 +30,23 @@ internal sealed partial class FleetHud {
         return -1;
     }
 
+    // Groups finished orbital structures by the body their tiles gather under (owner, resolved to its root) and their
+    // kind: tiles[key] is the first site of each group and count[key] its size, key = owner * FacilityCount + facility.
+    internal static void GroupSiteTiles( ReadOnlySpan<MapSite> sites, ReadOnlySpan<int> owner, Span<int> tiles, Span<int> count ) {
+        tiles.Fill( -1 );
+        count.Clear( );
+        for ( int index = 0; index < sites.Length; ++index ) {
+            var site = sites[index];
+            if ( site.Remaining > 0 || site.Facility == PlanetFacility.Yard || !SiteBadgeShown( site.Facility ) ) continue;
+            int key = owner[site.Body] * FleetSimulation.FacilityCount + (int)site.Facility;
+            if ( tiles[key] < 0 ) tiles[key] = index;
+            ++count[key];
+        }
+    }
+
+    // UI pixels under which a moon's tiles and work fold into its planet's column.
+    internal const float AnnotationFold = 110;
+
     internal static HudSprite? SiteProduct( PlanetFacility facility ) => HudSprites.Role( facility ) switch {
         SiteRole.Ore => HudSprite.Ore, SiteRole.Energy => HudSprite.Energy, SiteRole.Science => HudSprite.Science,
         SiteRole.Food => HudSprite.Food, SiteRole.People => HudSprite.Population, _ => null
@@ -38,16 +55,23 @@ internal sealed partial class FleetHud {
     // At true scale a finished orbital structure's tile stands still in a column on the left of its body, out of the way
     // of the moons and labels on the right, rather than riding the station round its orbit; a click on it opens the
     // body's site inventory. Off the true-scale map the station mesh is visible, so the badge sits just above it.
-    private void SiteBadge( int index, MapSite site, Layout layout, in FlightHudFrame frame, Span<int> pinned ) {
+    // When the map is zoomed out far enough that a moon's label folds into its planet's, its tiles fold in too: one tile
+    // for each kind of structure in the planet's sub-system, pinned beside the planet with how many there are, so the
+    // Earth and Luna (or Jupiter and its moons) read as one summary instead of tiles fighting over the same spot.
+    private void SiteBadge( int index, MapSite site, Layout layout, in FlightHudFrame frame, Span<int> pinned, int anchor = -1, int count = 1 ) {
         if ( !SiteBadgeShown( site.Facility ) ) return;
         var fleet = frame.Fleet;
         var point = site.Pixel / _canvas.Scale;
         var product = SiteProduct( site.Facility );
         float wide = product is null ? 16 : 26;
+        Span<char> tally = stackalloc char[6];
+        int tallyLength = 0;
+        if ( count > 1 && tally.TryWrite( $"x{count}", out tallyLength ) ) wide += _canvas.TextWidth( tallyLength, .85f ) + 3;
+        if ( anchor < 0 ) anchor = site.Body;
         if ( fleet.TrueScale ) {
-            var host = frame.Bodies[site.Body] / _canvas.Scale;
+            var host = frame.Bodies[anchor] / _canvas.Scale;
             if ( host.W is < 0 or > 1 ) return;
-            point = new( host.X - MathF.Max( host.Z + 12, 20 ) - wide + 8, host.Y + 18 * pinned[site.Body]++ );
+            point = new( host.X - MathF.Max( host.Z + 12, 20 ) - wide + 8, host.Y + 18 * pinned[anchor]++ );
         } else point.Y -= 16;
         float x = point.X - 8, y = point.Y - 8;
         if ( x < 20 || x + wide >= layout.Width - 20 || y < 60 || y + 16 >= layout.Bottom - 12 || layout.Blocks( point, fleet, frame.Planet ) ) return;
@@ -56,6 +80,7 @@ internal sealed partial class FleetHud {
         _canvas.Rect( x, y + 15, wide, 1, tint );
         _canvas.Sprite( HudSprites.For( site.Facility ), x + 1, y + 1, 14, tint );
         if ( product is { } made ) _canvas.Sprite( made, x + 16, y + 4, 9, tint );
+        if ( tallyLength > 0 ) _canvas.Text( tally[..tallyLength], x + (product is null ? 17 : 27), y + 5, .85f, tint );
         if ( (uint)index < (uint)frame.SiteBadges.Length ) frame.SiteBadges[index] = new Vector4( x, y, wide, 16 ) * _canvas.Scale;
     }
 
@@ -70,13 +95,47 @@ internal sealed partial class FleetHud {
         pinnedSites.Clear( );
         Span<int> pinnedBadges = stackalloc int[bodies.Length];
         pinnedBadges.Clear( );
+        // Which body each world's annotations gather under at this zoom: itself, or its planet when it sits too close
+        // to the planet on screen to stand alone.
+        Span<int> owner = stackalloc int[bodies.Length];
+        Span<bool> pinnedMoons = stackalloc bool[bodies.Length];
+        ResolveMapBodies( frame, _canvas.Scale, owner, pinnedMoons );
+        // Tiles and work labels stack in a column beside their world, so a moon folds in for them sooner than its name
+        // does: once it is close enough on screen that the two columns would overlap.
+        if ( fleet.TrueScale )
+            for ( int i = 1; i < owner.Length; ++i ) {
+                if ( owner[i] != i || i == frame.Planet || i == frame.TrackedBody || fleet.CatalogBody( i ).Parent is not (> 0 and var host) ) continue;
+                var gap = (bodies[i] - bodies[host]) / _canvas.Scale;
+                if ( gap.X * gap.X + gap.Y * gap.Y < AnnotationFold * AnnotationFold ) owner[i] = host;
+            }
+        for ( int i = 0; i < owner.Length; ++i ) while ( owner[owner[i]] != owner[i] ) owner[i] = owner[owner[i]];
+        // Finished structures: one tile per kind in each sub-system that has folded together, with its count.
+        Span<int> tiles = stackalloc int[bodies.Length * FleetSimulation.FacilityCount];
+        Span<int> tileCount = stackalloc int[bodies.Length * FleetSimulation.FacilityCount];
+        GroupSiteTiles( sites, owner, tiles, tileCount );
         for ( int index = 0; index < sites.Length; ++index ) {
             var site = sites[index];
-            if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) {
-                SiteBadge( index, site, layout, frame, pinnedBadges );
+            if ( site.Remaining > 0 || site.Facility == PlanetFacility.Yard || !SiteBadgeShown( site.Facility ) ) continue;
+            int key = owner[site.Body] * FleetSimulation.FacilityCount + (int)site.Facility;
+            // A folded group draws once, at its planet; a world standing alone keeps one tile per structure.
+            if ( owner[site.Body] == site.Body && tileCount[key] == 1 || !fleet.TrueScale ) SiteBadge( index, site, layout, frame, pinnedBadges );
+            else if ( tiles[key] == index ) SiteBadge( index, site, layout, frame, pinnedBadges, owner[site.Body], tileCount[key] );
+        }
+        // Work under way on worlds folded into their planet is summed into one line beside the planet.
+        Span<int> foldedWork = stackalloc int[bodies.Length];
+        foldedWork.Clear( );
+        Span<float> foldedProgress = stackalloc float[bodies.Length];
+        foldedProgress.Clear( );
+        for ( int index = 0; index < sites.Length; ++index ) {
+            var site = sites[index];
+            if ( site.Remaining <= 0 && site.Facility != PlanetFacility.Yard ) continue;
+            var point = site.Pixel / _canvas.Scale;
+            if ( fleet.TrueScale && site.Remaining > 0 && owner[site.Body] != site.Body ) {
+                int host = owner[site.Body];
+                ++foldedWork[host];
+                foldedProgress[host] = MathF.Max( foldedProgress[host], 1 - (float)site.Remaining / Math.Max( 1, site.Duration ) );
                 continue;
             }
-            var point = site.Pixel / _canvas.Scale;
             // Work in orbit stands still beside its body too, left of the finished structures' tiles.
             if ( fleet.TrueScale && site.OrbitRadius > 0 ) {
                 var host = bodies[site.Body] / _canvas.Scale;
@@ -96,6 +155,19 @@ internal sealed partial class FleetHud {
             SiteIcon( site.Facility, point.X - 35, point.Y + 8, 12, !enRoute );
             Progress( point + new Vector2( -19, 12 ), 38, 1 - (float)site.Remaining / site.Duration, enRoute ? Label : SpaceDraw.Amber );
             _canvas.Text( status, point.X - _canvas.TextWidth( status.Length, 1 ) / 2, point.Y + 18, 1, enRoute ? Label : SpaceDraw.Amber );
+        }
+        Span<char> line = stackalloc char[24];
+        for ( int body = 1; body < bodies.Length; ++body ) {
+            if ( foldedWork[body] == 0 ) continue;
+            var host = bodies[body] / _canvas.Scale;
+            if ( host.W is < 0 or > 1 ) continue;
+            var point = new Vector2( host.X - MathF.Max( host.Z + 84, 104 ), host.Y - 6 + 23 * pinnedSites[body]++ );
+            if ( !line.TryWrite( $"{foldedWork[body]} MOON BUILDS", out int lineLength ) ) continue;
+            float lineWidth = _canvas.TextWidth( lineLength, 1 );
+            if ( point.X < 28 || point.X >= layout.Width - 28 || point.Y < 70 || point.Y >= layout.Bottom - 17 || layout.Blocks( point, fleet, planet ) ||
+                 !_canvas.PlaceLabel( new( point.X - lineWidth / 2 - 2, point.Y + 10, lineWidth + 4, 18 ) ) ) continue;
+            Progress( point + new Vector2( -19, 12 ), 38, foldedProgress[body], SpaceDraw.Amber );
+            _canvas.Text( line[..lineLength], point.X - lineWidth / 2, point.Y + 18, 1, SpaceDraw.Amber );
         }
         for ( int body = 1; body < bodies.Length; ++body ) {
             var status = fleet.Planet( body );
