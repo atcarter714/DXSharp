@@ -8,6 +8,11 @@ static class RenderGraphQualification {
     internal static void Run( ) {
         VerifyHazardOrder( );
         VerifyFrontierEquivalence( );
+        // Physical bindings need a D3D12 device (WARP), so they run with the Windows qualification only.
+        if ( !OperatingSystem.IsWindows( ) ) {
+            Console.WriteLine( "PASS: render graph ordering (physical bindings run on Windows)." );
+            return;
+        }
         VerifyPhysicalBindings( );
         Console.WriteLine( "PASS: render graph ordering, buffer and texture bindings, preflight rejection, and resized texture reuse." );
     }
