@@ -91,17 +91,56 @@ internal sealed class HudCanvas {
         }
     }
 
-    // Text cut to the characters that fit width.
+    // Text that fits width: a size or two smaller when that is all it takes, kept on the same middle line, and cut to the
+    // characters that fit only when even that is too wide. On a large screen a glyph cell is several pixels, so rounding
+    // it up costs a label its last letters; one pixel less brings them back.
     internal void FitText( ReadOnlySpan<char> text, float x, float y, float width, float size, Vector4 tint ) {
-        int cells = Math.Max( 0, (int)(width / TextWidth( 1, size )) );
-        Text( text[..Math.Min( cells, text.Length )], x, y, size, tint );
+        float fitted = Fitted( text.Length, width, size );
+        float lift = 7 * (GlyphPitch( size ) - GlyphPitch( fitted )) / 2 / Scale;
+        int cells = Math.Max( 0, (int)(width / TextWidth( 1, fitted )) );
+        Text( text[..Math.Min( cells, text.Length )], x, y + lift, fitted, tint );
     }
 
-    // Text broken into lines at spaces and newlines to fit width, and cut at height.
-    internal void WrapText( ReadOnlySpan<char> text, float x, float y, float width, float height, float size, Vector4 tint ) {
+    // The largest text size, down to three quarters of size and snapped to whole screen pixels, at which count characters
+    // fit width; the smallest of those when none fits, so a cut label still shows as much as it can.
+    internal float Fitted( int count, float width, float size ) => Fitted( count, width, size, Scale );
+
+    internal static float Fitted( int count, float width, float size, float scale ) {
+        float pitch = MathF.Max( 1, MathF.Round( size * scale ) );
+        if ( count == 0 || count * 6 * pitch / scale <= width ) return size;
+        float floor = MathF.Max( 1, MathF.Ceiling( size * .75f * scale ) );
+        for ( float cell = pitch - 1; cell >= floor; --cell )
+            if ( count * 6 * cell / scale <= width ) return cell / scale;
+        return floor < pitch ? floor / scale : size;
+    }
+
+    // A lock or block reason worded shorter, a step at a time, until it fits width at size: "OPENS WITH 9 MORE INNER
+    // PROJECTS, 3 MORE SURVEYS" becomes "NEEDS 9 INNER PROJ, 3 SURVEYS" on a narrow banner rather than losing its end.
+    internal string ShortReason( string reason, float width, float size ) => ShortReason( reason, width, size, Scale );
+
+    internal static string ShortReason( string reason, float width, float size, float scale ) {
+        string text = reason;
+        foreach ( var (from, to) in ShortSteps ) {
+            if ( Fits( text.Length, width, size, scale ) ) return text;
+            text = text.Replace( from, to );
+        }
+        return text;
+    }
+
+    private static readonly (string From, string To)[] ShortSteps = [
+        (" MORE ", " "), ("OPENS WITH ", "NEEDS "), ("SETTLED WORLD", "WORLD"), (" PROJECTS", " PROJ"), (" PROJECT", " PROJ"),
+        ("RESEARCH ACTIVE IN ", "ACTIVE IN "), ("ANOTHER PROJECT ACTIVE", "ONE ACTIVE"), ("SURVEYS", "SURV"), ("SURVEY", "SURV"), (" PROJ", ""),
+    ];
+
+    // Whether count characters at size fit width once fitted, at the HUD scale of a width by height screen.
+    internal static bool Fits( int count, float width, float size, float scale ) =>
+        count * 6 * MathF.Max( 1, MathF.Round( Fitted( count, width, size, scale ) * scale ) ) / scale <= width;
+
+    // Text broken into lines at spaces and newlines to fit width, and cut at height; returns the height the lines took.
+    internal float WrapText( ReadOnlySpan<char> text, float x, float y, float width, float height, float size, Vector4 tint ) {
         int cells = Math.Max( 1, (int)(width / TextWidth( 1, size )) );
-        float line = 7 * GlyphPitch( size ) / Scale + 4;
-        for ( float row = 0; row + line <= height && !text.IsEmpty; row += line ) {
+        float line = 7 * GlyphPitch( size ) / Scale + 4, row = 0;
+        for ( ; row + line <= height && !text.IsEmpty; row += line ) {
             int hardBreak = text.IndexOf( '\n' );
             if ( hardBreak < 0 ) hardBreak = text.Length;
             int count = Math.Min( cells, hardBreak );
@@ -109,6 +148,7 @@ internal sealed class HudCanvas {
             Text( text[..count], x, y + row, size, tint );
             text = text[(count == hardBreak && count < text.Length ? count + 1 : count)..].TrimStart( ' ' );
         }
+        return row;
     }
 
     // A single bitmap glyph from seven rows of five bits, the leftmost pixel in the low bit.

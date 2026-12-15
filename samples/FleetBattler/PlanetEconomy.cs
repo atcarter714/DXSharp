@@ -280,8 +280,10 @@ internal sealed partial class FleetSimulation {
         }
         if ( !production ) return;
         // Belt harvests are exempt from extraction royalties.
-        int ore = AfterRoyalty( extraction ) + (Frontier ? BeltOreIncome() : 0);
-        Ore = Math.Min( ResourceCapacity.Ore, Ore + SettleProduction( ore, ref _oreCarry ) );
+        _lastBeltOre = Frontier ? BeltOreIncome() : 0;
+        int ore = AfterRoyalty( extraction ) + _lastBeltOre;
+        // Spare parts for the fleet and the off-world sites come out of the same settlement, so a lean week can draw stores down.
+        Ore = Math.Clamp( Ore + SettleProduction( ore - OreUpkeep, ref _oreCarry ), 0, ResourceCapacity.Ore );
         SettleScience( science );
     }
 

@@ -71,12 +71,13 @@ internal sealed class SystemView {
         DrawEffects( frame, scene, stations.Receiver );
         var hover = Hover( scene );
         _view.BodyLabels.AsSpan( ).Clear( );
+        _view.SiteBadges.AsSpan( ).Clear( );
         if ( DrawHud( frame, scene, active, upload, stations.YardPixel, hover ) ) {
             DrawDesignerPreview( frame, scene, upload );
             if ( fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
                  _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
-                _assets.Observation.Record( frame, _assets, fleet, scene.Selected, interpolation,
-                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels.ShipDetails ) );
+                _assets.Observation.Record( frame, _assets, _hud, fleet, scene.Selected, interpolation,
+                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ) );
         }
     }
 
@@ -369,7 +370,7 @@ internal sealed class SystemView {
             if ( ship >= 0 )
                 hover = new( HoverKind.Ship, ship, CommandSelection.Project( fleet.VisualPosition( ship, interpolation ), scene.Origin, viewProjection, dimensions ), pixel );
             else if ( _view.PickSite( pixel ) is >= 0 and var site )
-                hover = new( HoverKind.Site, site, _view.ScreenSites[site].Pixel, pixel );
+                hover = new( HoverKind.Site, site, _view.SitePoint( site ), pixel );
             else if ( _view.PickBody( fleet, pointer ) is >= 0 and var body )
                 hover = new( HoverKind.Body, body, new( _view.ScreenBodies[body].X, _view.ScreenBodies[body].Y ), pixel );
         }
@@ -409,7 +410,7 @@ internal sealed class SystemView {
         var hudFrame = new FlightHudFrame {
             Fleet = fleet, Width = viewport.Width, Height = viewport.Height,
             Selected = selected, SelectionCount = selection.Count, SelectedShips = selection.Ships, SurveyUnit = unit, Planet = _player.Planet,
-            Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ), BodyLabels = _view.BodyLabels,
+            Bodies = _view.ScreenBodies.AsSpan( 0, fleet.Bodies.Length ), BodyLabels = _view.BodyLabels, SiteBadges = _view.SiteBadges,
             WaitingDestination = fleet.Frontier && selection.Primary >= 0
                 ? _view.WaitingDestination( fleet, unit ?? new( fleet.SquadronOf( selection.Primary ), selection.Primary ) ) : null,
             WorldPerPixel = 2 * halfHeight / viewport.Height, TrackedBody = _camera.TrackedBody,

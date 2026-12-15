@@ -29,6 +29,13 @@ internal sealed class CampaignFaction {
     internal EffectStyle? PulseEffect { get; private set; }
 
     internal bool Knows( ResearchTopic topic ) => _projects.Contains( topic );
+    // Projects the faction has finished in its labs, not the ones it started the campaign knowing. Each makes the next
+    // dearer (economy.json's research-escalation).
+    internal int Discoveries { get; private set; }
+    internal void Discover( ResearchTopic topic ) {
+        if ( !Knows( topic ) ) ++Discoveries;
+        Unlock( topic );
+    }
 
     internal void Join( FleetSimulation system ) {
         if ( !_systems.Contains( system ) ) _systems.Add( system );

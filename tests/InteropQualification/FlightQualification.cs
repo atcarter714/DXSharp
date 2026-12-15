@@ -42,7 +42,7 @@ internal static class FlightQualification {
         for ( int i = 0; i < 60 * 60 * 10; ++i ) clock.Step( );
         Require( clock.Frames - before == 36_000L * (long)calendar.Warps[month] &&
             clock.Seconds - calendar.StartSeconds == Day + 8 * EconomySeconds + 36_000.0 * calendar.Warps[month] / CampaignClock.FramesPerSecond &&
-            clock.Date.Year == 2125,
+            clock.Date.Year == 2100,
             "the clock counts whole frames, so fifty years at a month a second land on the exact second" );
         clock.Warp = day;
         clock.Cap = 0;

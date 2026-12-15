@@ -246,7 +246,7 @@ internal sealed partial class FleetHud {
                 if ( era == (int)ResearchEra.Interstellar && fleet is not null && locked is null && catalog.Crossing.Length > 0 )
                     heading = $"{ResearchDesk.EraTitles[era]}  CROSSING {crossingDone}/{catalog.Crossing.Length}";
                 _canvas.FitText( heading, x + 23, headTop + 3, wide - 27, .9f, locked is null ? White : Disabled );
-                _canvas.FitText( locked ?? (done == topics.Length && topics.Length > 0 ? "COMPLETE" : "OPEN"), x + 23, headTop + 14, wide - 27, .72f,
+                _canvas.FitText( locked is not null ? _canvas.ShortReason( locked, wide - 27, .72f ) : (done == topics.Length && topics.Length > 0 ? "COMPLETE" : "OPEN"), x + 23, headTop + 14, wide - 27, .72f,
                     locked is null ? Label : EnergyTint );
                 if ( fleet is not null && topics.Length > 0 ) _canvas.Rect( x + 18, headTop + 22, (wide - 18) * done / topics.Length, 2,
                     done == topics.Length ? SpaceDraw.Cyan : ScienceTint, 3 );
@@ -327,10 +327,11 @@ internal sealed partial class FleetHud {
         // What the project opens, as a small icon at the right: a hull, a ship part or a structure.
         string? survey = fleet?.MissingSurvey( topic );
         string? tag = survey is not null ? "SURVEY" : ResearchUnlocks.Tag( topic ) is { } unlock ? unlock.Split( ' ' )[0] : null;
-        float tagWidth = tag is null ? 0 : _canvas.TextWidth( tag.Length, .62f ) + 4;
-        _canvas.FitText( FleetSimulation.Tech( topic ).Name, x + 6, y + 4, wide - 10 - tagWidth, .82f,
+        // The name has the card's whole width; the tag sits at the right of the status line below it.
+        float tagWidth = tag is null ? 0 : _canvas.TextWidth( tag.Length, .6f ) + 4;
+        _canvas.FitText( FleetSimulation.Tech( topic ).Name, x + 6, y + 4, wide - 9, .82f,
             locked ? Disabled : complete ? SpaceDraw.Cyan : White );
-        if ( tag is not null ) _canvas.Text( tag, x + wide - tagWidth, y + 5, .62f, survey is not null ? EnergyTint : locked ? Disabled : Label );
+        if ( tag is not null ) _canvas.Text( tag, x + wide - tagWidth, y + 13, .6f, survey is not null ? EnergyTint : locked ? Disabled : Label );
         // Progress along the bottom: the running project fills as it goes, finished ones stay full, others show what
         // the faction has put in toward them.
         if ( fleet is not null ) {
@@ -338,7 +339,7 @@ internal sealed partial class FleetHud {
             _canvas.Rect( x + 3, y + tall - 5, wide - 6, 2, LaneRule, 3 );
             if ( done > 0 ) _canvas.Rect( x + 3, y + tall - 5, (wide - 6) * done, 2, complete ? SpaceDraw.Cyan : ScienceTint, 3 );
             string line = complete ? "DONE" : fleet.ActiveResearch == topic ? $"{fleet.ResearchProgress:P0}" : ready ? "READY" : locked ? "LOCKED" : "BLOCKED";
-            _canvas.FitText( line, x + 6, y + 13, wide - 10, .6f, complete ? SpaceDraw.Cyan : ready || fleet.ActiveResearch == topic ? ScienceTint : locked ? Disabled : EnergyTint );
+            _canvas.FitText( line, x + 6, y + 13, wide - 14 - tagWidth, .6f, complete ? SpaceDraw.Cyan : ready || fleet.ActiveResearch == topic ? ScienceTint : locked ? Disabled : EnergyTint );
         }
     }
 

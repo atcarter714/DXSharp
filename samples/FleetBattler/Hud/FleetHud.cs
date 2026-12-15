@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -26,35 +26,80 @@ internal sealed partial class FleetHud {
         ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
         float worldPerPixel, float depthPerPixel ) {
         _canvas.Begin( width, height );
+        AddWorldBodies( fleet, bodies, star, width, height, interpolation, axes, worldPerPixel, depthPerPixel );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
+    }
+
+    // A ship camera's sky, drawn first: the fixed stars and the Sun as a bright disc with a soft glow. stars hold a
+    // pixel and a brightness each; sun is the Sun's pixel, its radius in pixels, and a negative W when it is out of view.
+    internal void RecordFeedSky( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, int width, int height,
+        ReadOnlySpan<Vector3> stars, Vector4 sun ) {
+        _canvas.Begin( width, height );
+        foreach ( var star in stars ) {
+            float size = star.Z > .55f ? 2 : 1;
+            _canvas.AddPixels( new( MathF.Floor( star.X ), MathF.Floor( star.Y ), size, size ),
+                new( star.Z * .86f, star.Z * .9f, star.Z, 1 ), uint.MaxValue, uint.MaxValue, GlyphKind.Fill );
+        }
+        if ( sun.W >= 0 ) {
+            // Equal depths keep the first glyph drawn, so the core goes down before the glow around it.
+            float core = MathF.Max( sun.Z, 2.5f );
+            ReadOnlySpan<(float Size, Vector4 Tint)> layers = [
+                (core, new( 1, .97f, .86f, 1 )), (core * 1.9f + 2, new( .42f, .36f, .24f, 1 )), (core * 3.4f + 4, new( .13f, .11f, .08f, 1 ))
+            ];
+            foreach ( var (size, tint) in layers ) {
+                float half = size / .73f;
+                _canvas.AddPixels( new( sun.X - half, sun.Y - half, half * 2, half * 2 ), tint, 0, 0, GlyphKind.Disc );
+            }
+        }
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons );
+    }
+
+    // A ship camera's planets and moons, after the sky with depth cleared. order lists them nearest first, because the
+    // sprites share one depth and the first drawn keeps a pixel; kmPerPixel is each disc's own scale, which a
+    // perspective lens gives every body.
+    internal void RecordFeedBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
+        ReadOnlySpan<Vector4> bodies, ReadOnlySpan<int> order, ReadOnlySpan<float> kmPerPixel, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes ) {
+        _canvas.Begin( width, height );
+        _canvas.DepthPerPixel = 0;
+        _canvas.View = axes;
+        foreach ( int i in order ) AddWorldBody( fleet, i, bodies[i], star, width, height, interpolation, axes, kmPerPixel[i] );
+        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
+    }
+
+    private void AddWorldBodies( FleetSimulation fleet, ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes, float worldPerPixel, float depthPerPixel ) {
         _canvas.DepthPerPixel = depthPerPixel;
         _canvas.View = axes;
-        for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i ) {
-            var center = bodies[i];
-            float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
-            if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
-                 center.Y + radius < 0 || center.Y - radius > height ) continue;
-            ref readonly var world = ref fleet.CatalogBody( i );
-            var position = fleet.VisualBody( i, interpolation ).Center;
-            float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
-            uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
-            // Pack the world-space ray to the Sun in the sphere shader's screen frame.
-            var toStar = Vector3.Normalize( axes.Project( WorldPoint.Delta( star, position ) ) );
-            uint light = (uint)Math.Clamp( (MathF.Atan2( -toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
-                | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
-            var occluder = Vector3.Zero;
-            uint occluderEighths = 0;
-            if ( world.Parent > 0 ) {
-                var parent = fleet.VisualBody( world.Parent, interpolation );
-                float unitKm = unit * worldPerPixel;
-                occluder = axes.Project( WorldPoint.Delta( parent.Center, position ) ) / unitKm;
-                occluder.Y = -occluder.Y;
-                occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
-            }
-            _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
-                new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
-                GlyphKind.Body );
+        for ( int i = CelestialSystem.OuterBelt; i < bodies.Length; ++i )
+            AddWorldBody( fleet, i, bodies[i], star, width, height, interpolation, axes, worldPerPixel );
+    }
+
+    private void AddWorldBody( FleetSimulation fleet, int i, Vector4 center, WorldPoint star, int width, int height,
+        float interpolation, ViewAxes axes, float worldPerPixel ) {
+        float unit = MathF.Max( center.Z, 2 ), radius = unit * 2.2f;
+        if ( center.W is < 0 or > 1 || center.X + radius < 0 || center.X - radius > width ||
+             center.Y + radius < 0 || center.Y - radius > height ) return;
+        ref readonly var world = ref fleet.CatalogBody( i );
+        var position = fleet.VisualBody( i, interpolation ).Center;
+        float spin = fleet.BodySpin( i, interpolation, world.RotationHours );
+        uint packedSpin = (uint)Math.Clamp( (spin / MathF.Tau + .5f) * 65535f, 0, 65535 ) << 7;
+        // Pack the world-space ray to the Sun in the sphere shader's screen frame.
+        var toStar = Vector3.Normalize( axes.Project( WorldPoint.Delta( star, position ) ) );
+        uint light = (uint)Math.Clamp( (MathF.Atan2( -toStar.Y, toStar.X ) / MathF.Tau + .5f) * 65535f, 0, 65535 )
+            | (uint)Math.Clamp( (toStar.Z * .5f + .5f) * 65535f, 0, 65535 ) << 16;
+        var occluder = Vector3.Zero;
+        uint occluderEighths = 0;
+        if ( world.Parent > 0 ) {
+            var parent = fleet.VisualBody( world.Parent, interpolation );
+            float unitKm = unit * worldPerPixel;
+            occluder = axes.Project( WorldPoint.Delta( parent.Center, position ) ) / unitKm;
+            occluder.Y = -occluder.Y;
+            occluderEighths = (uint)Math.Clamp( parent.Radius / unitKm * 8, 0, 511 );
         }
-        HudRenderer.Draw( commands, pipeline, upload, _canvas, width, height, _atlas, _icons, HudRenderer.WorldSpritesOffset );
+        _canvas.AddPixels( new( center.X - radius, center.Y - radius, radius * 2, radius * 2 ),
+            new( occluder, center.W ), packedSpin | ((uint)SurfaceCatalog.BodySlot( fleet, i ) << 1) | occluderEighths << 23, light,
+            GlyphKind.Body );
     }
 
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
@@ -67,6 +112,7 @@ internal sealed partial class FleetHud {
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
         var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale, panels );
+        panels.FeedsShown = fleet.TrueScale && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship );
         Span<char> text = stackalloc char[72];
         var siteTint = fleet.Contested || fleet.Owner == 1 ? SpaceDraw.Amber : fleet.Owner == 0 ? SpaceDraw.Cyan : Label;
         var site = fleet.Contested ? "CONTESTED" : fleet.Capturing == 0 ? "CYAN CAPTURING"
@@ -221,7 +267,9 @@ internal sealed partial class FleetHud {
         foreach ( int i in order ) {
             if ( productionOwner[i] != i || fleet.TrueScale && frame.Bodies[i].W is < 0 or > 1 ) continue;
             var body = frame.Bodies[i] / _canvas.Scale;
-            var name = fleet.BodyName( i );
+            // A planet whose moons have folded into it at this zoom, with work of theirs folded in too, is named as the
+            // sub-system its readout and tiles now sum.
+            var name = fleet.TrueScale && FoldsWorkingMoons( fleet, frame, productionOwner, i ) ? $"{fleet.BodyName( i )} SYSTEM" : fleet.BodyName( i );
             float textWidth = _canvas.TextWidth( name.Length, 1 );
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             bool pinned = pinnedMoons[i];
@@ -260,7 +308,8 @@ internal sealed partial class FleetHud {
                 if ( !crowded && production )
                     ProductionReadout( x + textWidth / 2, labelBox.Y + labelBox.W + (blockade ? 12 : 1), mapOutput[i], includesMoons[i], layout, fleet,
                         frame.Planet, frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
-                if ( pinned ) continue;
+                // At true scale the tiles and readouts say what a world has; the old corner squares only crowd it.
+                if ( pinned || fleet.TrueScale ) continue;
                 var status = fleet.Planet( i );
                 if ( status.MineRemaining >= 0 ) FacilityMarker( body.X - body.Z - 6, body.Y - 4, status.MineRemaining, SpaceDraw.Amber );
                 if ( status.LabRemaining >= 0 ) FacilityMarker( body.X + body.Z + 1, body.Y - 4, status.LabRemaining, SpaceDraw.Cyan );
@@ -344,8 +393,7 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( fleet.TrueScale && frame.Planet < 0 && frame.SelectionCount == 1 && frame.Selected.IsShip && fleet.Alive( frame.Selected.Ship ) )
-            DrawLocalSensors( layout, fleet, frame.Selected.Ship, panels.ShipDetails );
+        if ( panels.FeedsShown ) DrawLocalSensors( layout, fleet, frame.Selected.Ship );
 
         if ( layout.YardVisible && !fleet.Frontier ) YardPanel( fleet, right, layout.Bottom - 71, frame.Speed );
 
@@ -387,7 +435,7 @@ internal sealed partial class FleetHud {
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
         Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.IsSol ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
         if ( navigating ) DrawNavigator( layout, fleet, frame.NavigatorView!.Value );
-        if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch );
+        if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch, panels.LedgerView );
         if ( fleet.Frontier ) OperationsFeedback( layout, frame );
         if ( panels.YardInspector >= 0 && fleet.CanOpenYard( panels.YardInspector ) ) DrawShipyard( layout, fleet, panels.YardInspector, frame.Speed, panels.YardPage, panels.YardMilitary );
         if ( frame.HostileAlert is not null ) {
@@ -546,6 +594,19 @@ internal sealed partial class FleetHud {
         _canvas.FitText( label, x + 6, y + 7, width - 12, 1.04f, selected ? White : enabled ? SpaceDraw.Cyan : Disabled );
     }
 
+    // Whether a moon with structures or output folds into body at this zoom.
+    private static bool FoldsWorkingMoons( FleetSimulation fleet, in FlightHudFrame frame, ReadOnlySpan<int> owner, int body ) {
+        for ( int moon = 1; moon < owner.Length; ++moon ) {
+            if ( moon == body ) continue;
+            int root = moon;
+            while ( owner[root] != root ) root = owner[root];
+            if ( root != body ) continue;
+            if ( fleet.OutputAt( moon ).Any ) return true;
+            foreach ( var site in frame.Sites ) if ( site.Body == moon ) return true;
+        }
+        return false;
+    }
+
     private void FacilityMarker( float x, float y, int remaining, Vector4 color ) {
         _canvas.Rect( x, y, 7, 7, Panel, 1 );
         _canvas.Rect( x + 1, y + 1, 5, 5, remaining == 0 ? color : Label );
@@ -585,7 +646,7 @@ internal sealed partial class FleetHud {
                 var yard = HitShipyard( layout, p, fleet, panels.YardInspector, panels.YardPage, panels.YardMilitary );
                 if ( yard.Action != HudAction.None ) return yard;
             }
-            var command = HitCommand( layout, p, fleet, panels.CommandTab, panels.Dispatch, panels.ResearchBranch );
+            var command = HitCommand( layout, p, fleet, panels.CommandTab, panels.Dispatch, panels.ResearchBranch, panels.LedgerView );
             if ( command.Action != HudAction.None ) return command;
         }
         if ( fleet.Frontier && planet >= 0 && layout.PlanetVisible ) {
@@ -603,12 +664,7 @@ internal sealed partial class FleetHud {
         }
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
-            if ( fleet.TrueScale ) {
-                var scope = SensorArea( layout, panels.ShipDetails );
-                if ( scope.W >= 142 && Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
-                var camera = ObservationArea( layout, panels.ShipDetails );
-                if ( camera.W > 0 && Contains( p, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ) return new( HudAction.Panel );
-            }
+            if ( fleet.TrueScale && panels.FeedsShown && HitFeeds( layout, p ) is { Action: not HudAction.None } feed ) return feed;
             if ( panels.ShipDetails ) {
                 var panel = SelectionDetailsArea( layout );
                 if ( Contains( p, panel.X, panel.Y, panel.Z, panel.W ) ) return new( HudAction.Panel );
@@ -655,35 +711,66 @@ internal sealed partial class FleetHud {
         return new( HudAction.Panel );
     }
 
-    private static Vector4 ObservationArea( Layout layout, bool details ) {
-        var scope = SensorArea( layout, details );
-        float top = scope.Y + scope.W + 27;
-        return scope.W >= 142 && top + 91 < layout.Bottom - 6 ? new( layout.Right + 5, top, 161, 90.5625f ) : default;
+    // The camera's picture inside its panel, or zero when the panel is folded or has no room.
+    private static Vector4 ObservationArea( Layout layout ) {
+        var camera = FeedPanels( layout ).Camera;
+        return camera.W > FeedBar ? new( camera.X + 5, camera.Y + FeedBar, 161, CameraPicture ) : default;
     }
 
-    internal static Vector4 ObservationBox( int width, int height, bool details ) {
+    internal static Vector4 ObservationBox( int width, int height, HudPanels panels ) {
         float scale = HudCanvas.ScaleFor( width, height );
-        return ObservationArea( new Layout( width / scale, height / scale ), details ) * scale;
+        return ObservationArea( new Layout( width / scale, height / scale, panels ) ) * scale;
     }
 
-    private static Vector4 SensorArea( Layout layout, bool details ) {
-        float bottom = layout.Bottom - 6;
-        float top = details ? SelectionDetailsArea( layout ).Y + SelectionDetailsArea( layout ).W + 6 : 242;
-        return new( layout.Right, top, 171, Math.Min( 166, bottom - top ) );
+    private const float FeedWidth = 171, FeedBar = 21, CameraPicture = 90.5625f, ScopeFull = 166, ScopeLeast = 142, FeedTop = 242;
+
+    // The ship's live camera and local sensor scope stack in the bottom-right corner, camera lowest, out of the way of
+    // the panels above. Each folds to its title bar with the button at the bar's right end, and a panel with no room
+    // shows its bar alone. Rectangles are (x, y, width, height); the scope's height is 0 when not even its bar fits.
+    private static (Vector4 Camera, Vector4 Scope) FeedPanels( Layout layout ) {
+        float bottom = layout.Bottom - 6, x = layout.Right;
+        float cameraHeight = layout.Panels?.CameraCollapsed == true || bottom - (FeedBar + CameraPicture + 6) < FeedTop
+            ? FeedBar : FeedBar + CameraPicture + 6;
+        var camera = new Vector4( x, bottom - cameraHeight, FeedWidth, cameraHeight );
+        float room = camera.Y - 6 - FeedTop;
+        float scopeHeight = room < FeedBar ? 0 : layout.Panels?.ScopeCollapsed == true || room < ScopeLeast ? FeedBar : MathF.Min( ScopeFull, room );
+        return (camera, new( x, camera.Y - 6 - scopeHeight, FeedWidth, scopeHeight ));
+    }
+
+    internal static (Vector4 Camera, Vector4 Scope) FeedPanelsForTest( int width, int height, HudPanels panels ) {
+        float scale = HudCanvas.ScaleFor( width, height );
+        return FeedPanels( new Layout( width / scale, height / scale, panels ) );
+    }
+
+    // The top of the feed stack while it shows, or the HUD's bottom edge when it does not.
+    private static float FeedStackTop( Layout layout ) {
+        if ( layout.Panels?.FeedsShown != true ) return layout.Bottom;
+        var (camera, scope) = FeedPanels( layout );
+        return scope.W > 0 ? scope.Y : camera.Y;
+    }
+
+    private static HudHit HitFeeds( Layout layout, Vector2 p ) {
+        var (camera, scope) = FeedPanels( layout );
+        if ( Contains( p, camera.X + FeedWidth - 26, camera.Y, 26, FeedBar ) ) return new( HudAction.ToggleFeed, 0 );
+        if ( scope.W > 0 && Contains( p, scope.X + FeedWidth - 26, scope.Y, 26, FeedBar ) ) return new( HudAction.ToggleFeed, 1 );
+        if ( Contains( p, camera.X, camera.Y, camera.Z, camera.W ) || Contains( p, scope.X, scope.Y, scope.Z, scope.W ) ) return new( HudAction.Panel );
+        return default;
     }
 
     // Local geometric contact scope. This is not an omniscient galaxy map or a camera feed.
-    private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship, bool details ) {
-        var panel = SensorArea( layout, details );
-        if ( panel.W < 142 ) return;
-        var camera = ObservationArea( layout, details );
-        if ( camera.W > 0 ) {
-            PanelAt( camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26, SpaceDraw.Cyan );
-            _canvas.Text( "LIVE / EXTERNAL CAMERA", camera.X, camera.Y - 15, 1, White );
-        }
+    private void DrawLocalSensors( Layout layout, FleetSimulation fleet, int ship ) {
+        var (camera, panel) = FeedPanels( layout );
+        PanelAt( camera.X, camera.Y, camera.Z, camera.W, SpaceDraw.Cyan );
+        var (body, contact) = fleet.CameraSubject( ship );
+        string subject = contact >= 0 ? "HOSTILE CONTACT" : body > 0 ? fleet.BodyName( body ) : "EXTERNAL";
+        _canvas.FitText( $"LIVE CAMERA / {subject}", camera.X + 9, camera.Y + 7, FeedWidth - 40, 1, White );
+        Button( camera.X + FeedWidth - 26, camera.Y, 26, layout.Panels?.CameraCollapsed == true ? "+" : "-", true );
+        if ( panel.W <= 0 ) return;
         float x = panel.X, y = panel.Y;
         PanelAt( x, y, panel.Z, panel.W, SpaceDraw.Cyan );
-        _canvas.Text( "LOCAL SENSOR SCOPE", x + 9, y + 8, 1.1f, White );
+        _canvas.FitText( "LOCAL SENSOR SCOPE", x + 9, y + 7, FeedWidth - 40, 1.1f, White );
+        Button( x + FeedWidth - 26, y, 26, layout.Panels?.ScopeCollapsed == true || panel.W < ScopeLeast ? "+" : "-", panel.W >= ScopeLeast || layout.Panels?.ScopeCollapsed == true );
+        if ( panel.W < ScopeLeast ) return;
         const float range = 50000;
         float cx = x + 85, cy = y + 77, radius = 49;
         _canvas.Rect( cx - radius, cy - radius, radius * 2, radius * 2, Well, 1 );
@@ -779,8 +866,7 @@ internal sealed partial class FleetHud {
             YardVisible && (!fleet.Frontier || planet < 0) && Overlaps( label, Right, Bottom - 71, 171, 63 ) ||
             fleet.Frontier && selected && Overlaps( label, 14, FleetControls( fleet ), 157, flightPlan && FlightCardTop( fleet ) + 80 < Bottom ? FlightCardTop( fleet ) - FleetControls( fleet ) + 74 : fleet.TrueScale ? 122 : 97 ) ||
             fleet.Frontier && selected && details && planet < 0 && PlanetVisible && OverlapsDetails( label ) ||
-            fleet.TrueScale && selected && planet < 0 && SensorArea( this, details ) is { W: >= 142 } scope && Overlaps( label, scope.X, scope.Y, scope.Z, scope.W ) ||
-            fleet.TrueScale && selected && planet < 0 && ObservationArea( this, details ) is { W: > 0 } camera && Overlaps( label, camera.X - 5, camera.Y - 21, camera.Z + 10, camera.W + 26 ) ||
+            fleet.TrueScale && selected && planet < 0 && Panels?.FeedsShown == true && FeedStackTop( this ) is var feeds && Overlaps( label, Right, feeds, FeedWidth, Bottom - 6 - feeds ) ||
             Overlaps( label, 14, Bottom, Width - 28, 50 );
 
         private bool OverlapsDetails( Vector4 label ) {

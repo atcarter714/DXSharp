@@ -40,7 +40,7 @@ internal sealed partial class FleetHud {
         // Campaign blockade assessments have a separate cadence from weekly production.
         int blockadeOre = fleet.FrontierProgression ? 0 : fleet.BlockadeOrePerCycle;
         int blockadeEnergy = fleet.FrontierProgression ? 0 : fleet.BlockadeEnergyPerCycle;
-        Resource( HudIcon.Ore, fleet.Ore, fleet.ProductionRate( fleet.OreIncome - blockadeOre ), OreTint, x );
+        Resource( HudIcon.Ore, fleet.Ore, fleet.ProductionRate( fleet.OreIncome - fleet.OreUpkeep - blockadeOre ), fleet.OreShortage ? SpaceDraw.Amber : OreTint, x );
         Resource( HudIcon.Energy, fleet.Energy, fleet.ProductionRate( fleet.EnergyIncome - fleet.EnergyUpkeep - blockadeEnergy ),
             fleet.PowerShortage ? SpaceDraw.Amber : EnergyTint, x + (income ? 98 : 55) );
         Resource( HudIcon.Science, fleet.Science, fleet.ProductionRate( fleet.ScienceIncome ), ScienceTint, x + (income ? 196 : 110) );

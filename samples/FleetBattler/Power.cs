@@ -6,11 +6,11 @@ namespace FleetBattler;
 // them running, so they stand idle until the arrays catch up. Skirmish and sandbox scenarios keep the old flat upkeep.
 internal sealed partial class FleetSimulation {
     // The campaign's weekly draw before research reductions and farms: each online structure's economy.json upkeep, more
-    // for each finished upgrade of a structure that draws power, the fleet's naval weight, the running research project
-    // and the work in progress.
+    // for each finished upgrade of a structure that draws power, the fleet's naval weight, the running research project,
+    // the work in progress and each off-world colony's settlers.
     private int CampaignUpkeep( ) {
         var table = Economy;
-        int draw = NavalUsed * table.FleetUpkeep + ResearchDraw + ConstructionDraw;
+        int draw = NavalUsed * table.FleetUpkeep + ResearchDraw + ConstructionDraw + ColonyPowerDraw;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities ) {
                 int upkeep = table.StructureUpkeep[(int)facility];
@@ -19,6 +19,42 @@ internal sealed partial class FleetSimulation {
             }
         return draw;
     }
+
+    // What all off-world settlers draw each week.
+    internal int ColonyPowerDraw {
+        get {
+            int draw = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) draw += ColonyPower( body );
+            return draw;
+        }
+    }
+
+    // The weekly power an off-world colony's settlers draw: one unit for every economy.json colony-power settlers,
+    // rounded up, so even a new landing needs a little. Earth's people are on its own grid.
+    internal int ColonyPower( int body ) {
+        int per = Economy.SettlersPerPower, settlers = _population[body];
+        return per <= 0 || body == Homeworld || settlers <= 0 || !FrontierProgression ? 0 : (settlers + per - 1) / per;
+    }
+
+    // Weekly ore the campaign consumes in spare parts: economy.json's share per point of naval weight in service and per
+    // finished structure away from the homeworld, which Earth's own industry keeps up.
+    internal int OreUpkeep {
+        get {
+            if ( !FrontierProgression ) return 0;
+            var table = Economy;
+            int draw = NavalUsed * table.OreFleetUpkeep;
+            if ( table.OreSiteUpkeep == 0 ) return draw;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+                if ( body == Homeworld ) continue;
+                foreach ( var facility in Facilities )
+                    if ( SiteRemaining( body, facility ) == 0 ) draw += table.OreSiteUpkeep;
+            }
+            return draw;
+        }
+    }
+    // Stores are empty and the week's extraction can't cover the parts the fleet and outposts use.
+    internal bool OreShortage => FrontierProgression && Ore == 0 && OreIncome < OreUpkeep;
+    internal decimal WeeklyOreBalance => ProductionRate( OreIncome - OreUpkeep );
 
     // Weekly energy the running research project draws in a campaign: economy.json's share of its starting energy.
     internal int ResearchDraw => FrontierProgression && ActiveResearch is { } topic

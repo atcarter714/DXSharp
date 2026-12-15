@@ -286,7 +286,10 @@ internal sealed class InputRouter {
                     case HudAction.TradePact: _player.SignPact( hit.Index ); break;
                     case HudAction.Mediate: _player.Mediate( ); break;
                     case HudAction.BackClaim: _player.BackClaim( hit.Index ); break;
-                    case HudAction.BuildLayer: _player.Panels.CatalogLayer = _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
+                    case HudAction.BuildLayer:
+                        _player.Panels.CatalogLayer = hit.Index > 0 ? (SiteLayer)(hit.Index - 1)
+                            : _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit;
+                        break;
                     case HudAction.Colonize: _player.Settle( hit.Index ); break;
                     case HudAction.Climate:
                         if ( _player.Fleet.ClimateBlock( hit.Index ) is { } climateBlock ) _player.Notify( climateBlock );
@@ -310,6 +313,10 @@ internal sealed class InputRouter {
                         break;
                     case HudAction.ScrollFleet: _player.Panels.FleetScroll = hit.Index; break;
                     case HudAction.ToggleOutliner: _player.Panels.OutlinerCollapsed = !_player.Panels.OutlinerCollapsed; break;
+                    case HudAction.ToggleFeed:
+                        if ( hit.Index == 0 ) _player.Panels.CameraCollapsed = !_player.Panels.CameraCollapsed;
+                        else _player.Panels.ScopeCollapsed = !_player.Panels.ScopeCollapsed;
+                        break;
                     case HudAction.FilterOutliner:
                         _player.Panels.OutlinerFilter = _player.Panels.OutlinerFilter switch {
                             FleetFilter.All => FleetFilter.Civilian, FleetFilter.Civilian => FleetFilter.Naval, _ => FleetFilter.All
@@ -317,6 +324,7 @@ internal sealed class InputRouter {
                         _player.Panels.FleetScroll = 0;
                         break;
                     case HudAction.ResearchPage: _player.Panels.ResearchBranch = (ResearchBranch)hit.Index; break;
+                    case HudAction.LedgerView: _player.Panels.LedgerView = Math.Clamp( hit.Index, 0, FleetHud.WorldsView ); break;
                     case HudAction.ResearchStart:
                         var project = (ResearchTopic)hit.Index;
                         if ( _player.Fleet.StartResearch( project ) ) _player.Notify( $"{FleetSimulation.Tech( project ).Name} RESEARCH STARTED" );

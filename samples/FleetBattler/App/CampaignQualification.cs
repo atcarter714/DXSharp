@@ -205,9 +205,11 @@ private static void VerifyFundedResearch() {
         throw new InvalidOperationException( "Stockpiled science must not fund a project before the first lab payout." );
     fleet.Step();
     int firstOutput = (int)fleet.ProductionRate( fleet.ScienceIncome );
-    if ( fleet.ResearchScienceFunded != firstOutput * 2 || fleet.Science != reserves - firstOutput )
+    // Spare stored science beyond what the project still needs is also burned into its work each week.
+    int burned = fleet.ScienceBurned;
+    if ( fleet.ResearchScienceFunded != firstOutput * 2 || fleet.Science != reserves - firstOutput - burned )
         throw new InvalidOperationException( "New lab output must go to active research and draw a matching amount from reserves." );
-    if ( !fleet.CancelResearch() || fleet.Science != reserves - firstOutput || !fleet.StartResearch( topic ) )
+    if ( !fleet.CancelResearch() || fleet.Science != reserves - firstOutput - burned || !fleet.StartResearch( topic ) )
         throw new InvalidOperationException( "Cancelling research must not refund analysis already performed." );
     while ( !fleet.Researched( topic ) && fleet.Tick < Pacing.Ticks( 300 ) ) fleet.Step();
     if ( !fleet.Researched( topic ) || fleet.ResearchScienceFunded != 0 )

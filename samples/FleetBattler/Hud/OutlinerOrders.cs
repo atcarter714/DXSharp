@@ -6,7 +6,7 @@ namespace FleetBattler;
 internal enum QuickOrder { Home, Fuel, Repair, Duty, Count }
 
 internal sealed partial class FleetHud {
-    private const float StripWidth = 30;
+    internal const float StripWidth = 30;
 
     // What the unit is doing, in a few words: the order, where, and when it gets there.
     private string DutyCaption( FleetSimulation fleet, FleetSelection unit, FleetArrival arrival, float speed ) {
@@ -27,6 +27,7 @@ internal sealed partial class FleetHud {
             FleetDuty.FuelRun => "FUEL DELIVERY",
             FleetDuty.Orbiting => arrival.Body >= 0 ? $"ORBIT {fleet.BodyName( arrival.Body )}" : "PARKED",
             FleetDuty.Transfer when arrival.Status == ArrivalStatus.Settling => $"INSERTION AT {at}",
+            FleetDuty.Transfer when arrival.Status == ArrivalStatus.Approach => $"APPROACH {at} {TimeLeft( arrival.Ticks, speed ):c}",
             FleetDuty.Transfer => at.Length > 0 ? $"TO {at}{eta}" : $"TRANSFER{eta}",
             _ => "HOLDING / AWAITING ORDERS"
         };
@@ -58,14 +59,24 @@ internal sealed partial class FleetHud {
     // civilian hulls on AUTO or cycles a warship's stance.
     private void QuickOrderStrip( FleetSimulation fleet, int squad, float top ) {
         float x = 32;
-        Button( x, top, StripWidth, "HOME", fleet.YardCount > 0 || fleet.Established );
-        Button( x + StripWidth + 1, top, StripWidth, "FUEL", fleet.TrueScale );
-        Button( x + (StripWidth + 1) * 2, top, StripWidth, "FIX", fleet.YardCount > 0 );
-        string duty = fleet.CanAutomate( squad ) ? "AUTO" : fleet.Stance( squad ) switch {
+        StripButton( x, top, "HOME", fleet.YardCount > 0 || fleet.Established, false );
+        StripButton( x + StripWidth + 1, top, "FUEL", fleet.TrueScale, false );
+        StripButton( x + (StripWidth + 1) * 2, top, "FIX", fleet.YardCount > 0, false );
+        bool automates = fleet.CanAutomate( squad );
+        string duty = automates ? "AUTO" : fleet.Stance( squad ) switch {
             FleetStance.Aggressive => "AGGR", FleetStance.Passive => "PASV", _ => "NORM"
         };
-        Button( x + (StripWidth + 1) * 3, top, StripWidth, duty, true,
-            fleet.CanAutomate( squad ) ? fleet.Automated( squad ) : fleet.Stance( squad ) == FleetStance.Aggressive );
+        StripButton( x + (StripWidth + 1) * 3, top, duty, true, automates ? fleet.Automated( squad ) : fleet.Stance( squad ) == FleetStance.Aggressive );
+    }
+
+    // A strip button is narrower than a panel button, so its word is set smaller and centred to fit whole.
+    private void StripButton( float x, float top, string label, bool enabled, bool selected ) {
+        _canvas.Rect( x, top, StripWidth, 21, selected ? Active : Well );
+        if ( selected ) _canvas.Rect( x, top, 2, 21, SpaceDraw.Cyan, 3 );
+        float size = _canvas.Fitted( label.Length, StripWidth - 4, .8f );
+        float wide = _canvas.TextWidth( label.Length, size ) - _canvas.TextWidth( 1, size ) / 6;
+        _canvas.FitText( label, x + MathF.Max( 2, (StripWidth - wide) / 2 ), top + 7, StripWidth - 4, size,
+            selected ? White : enabled ? SpaceDraw.Cyan : Disabled );
     }
 
     internal static IEnumerable<(int Squad, int Ship)> OutlinerRowsForTest( FleetSimulation fleet, HudPanels panels ) =>

@@ -121,6 +121,8 @@ internal static class Program {
         using var second = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
         using var firstObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
         using var secondObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
+        using var firstObservationHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
+        using var secondObservationHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var firstHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var secondHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
         using var firstEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
@@ -152,7 +154,8 @@ internal static class Program {
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, icons, menuArt,
             traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
-            [first, second], [firstHud, secondHud], [firstEffects, secondEffects], observation, [firstObservation, secondObservation] );
+            [first, second], [firstHud, secondHud], [firstEffects, secondEffects], observation, [firstObservation, secondObservation],
+            [firstObservationHud, secondObservationHud] );
         var result = Present( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );
         foreach ( string message in diagnostics.Messages ) Console.WriteLine( message );

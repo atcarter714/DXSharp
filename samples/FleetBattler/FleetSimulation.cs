@@ -27,21 +27,42 @@ internal sealed class FleetClock {
     }
 
     private double _remaining;
+    // Ticks a frame the work budget has let through lately, while the simulation runs behind the clock; infinite while
+    // it keeps up. Capping each frame at this steady pace advances the world the same distance every frame, where
+    // stopping wherever the budget ran out moved it in uneven jumps that made routes and contacts shudder at high speed.
+    private double _pace = double.PositiveInfinity;
     internal float Interpolation => (float)Math.Clamp( _remaining / FleetSimulation.StepSeconds, 0, 1 );
-    internal void Reset( ) => _remaining = 0;
+    internal void Reset( ) {
+        _remaining = 0;
+        _pace = double.PositiveInfinity;
+    }
 
     internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null, TimeSpan workBudget = default ) {
         if ( paused ) return 0;
         double scaled = Math.Clamp( elapsed, 0, 0.125 ) * speed;
         _remaining = Math.Min( _remaining + scaled, 1536 * FleetSimulation.StepSeconds );
-        long started = workBudget > TimeSpan.Zero ? Stopwatch.GetTimestamp( ) : 0;
-        int steps = 0;
-        while ( steps < 768 && _remaining >= FleetSimulation.StepSeconds ) {
+        bool budgeted = workBudget > TimeSpan.Zero;
+        // Running behind, the clock gives up the time it cannot make up rather than banking it: a bank of a thousand
+        // ticks kept the world racing on for a second after the speed came down.
+        if ( budgeted && double.IsFinite( _pace ) ) _remaining = Math.Min( _remaining, Math.Max( 2 * scaled, 2 * FleetSimulation.StepSeconds ) );
+        long started = budgeted ? Stopwatch.GetTimestamp( ) : 0;
+        int steps = 0, cap = budgeted && double.IsFinite( _pace ) ? (int)Math.Clamp( Math.Ceiling( _pace ), 1, 768 ) : 768;
+        bool outOfTime = false;
+        while ( steps < cap && _remaining >= FleetSimulation.StepSeconds ) {
             fleet.Step( );
             afterStep?.Invoke( );
             ++steps;
             _remaining -= FleetSimulation.StepSeconds;
-            if ( started != 0 && Stopwatch.GetElapsedTime( started ) >= workBudget ) break;
+            if ( started != 0 && Stopwatch.GetElapsedTime( started ) >= workBudget ) {
+                outOfTime = true;
+                break;
+            }
+        }
+        if ( budgeted ) {
+            if ( outOfTime ) _pace = double.IsFinite( _pace ) ? .8 * _pace + .2 * steps : steps;
+            // A frame that ran its whole pace in time lets the pace grow, until the clock catches up and the cap lifts.
+            else if ( double.IsFinite( _pace ) )
+                _pace = _remaining < FleetSimulation.StepSeconds ? double.PositiveInfinity : _pace * 1.05 + 1;
         }
         return (float)(steps * FleetSimulation.StepSeconds);
     }
@@ -630,7 +651,7 @@ internal sealed partial class FleetSimulation {
                 Append( progress.PlayerCompleted ? 1u : 0u );
             }
             Append( account ? (uint)Energy : 0 ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
-            Append( (uint)_researchScience ); Append( (uint)_oreCarry ); Append( unchecked((uint)_energyCarry) ); Append( (uint)_scienceCarry );
+            Append( (uint)_researchScience ); Append( unchecked((uint)_oreCarry) ); Append( unchecked((uint)_energyCarry) ); Append( (uint)_scienceCarry );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );
                 foreach ( var order in YardQueue( body ) ) {

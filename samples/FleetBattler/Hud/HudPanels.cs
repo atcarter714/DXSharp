@@ -14,11 +14,18 @@ internal sealed class HudPanels {
     internal int OrderFleet = -1;
     internal FleetFilter OutlinerFilter;
     internal bool ShipDetails, BuildCatalog;
+    // Whether the ship's live camera and local sensor scope are folded to their title bars. Preferences, kept across systems.
+    internal bool CameraCollapsed, ScopeCollapsed;
+    // Whether this frame shows the camera and scope at all (one living ship picked at true scale, no world open). The HUD
+    // sets it as it draws, so ship details and clicks make room for the same stack.
+    internal bool FeedsShown;
     // Whether the shipyard lists warships rather than civilian hulls.
     internal bool YardMilitary;
     // Whether the planet inspector shows the colony supply page in place of the site list.
     internal bool ColonyView;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
+    // The colony overview's page: a stockpile's books (Stockpile) or the worlds list (FleetHud.WorldsView).
+    internal int LedgerView;
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;
     // The map overlays on show. A preference, so entering another system keeps it.
     internal HudLayers Layers = HudLayers.All;

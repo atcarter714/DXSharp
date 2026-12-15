@@ -218,9 +218,10 @@ internal sealed partial class FleetHud {
         // What the project opens up, and how far the player still is from it.
         if ( draw && linkY + 12 <= linksEnd ) {
             var unlocks = ResearchUnlocks.Of( desk.Project );
-            _canvas.FitText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
-                right, linkY + 2, detail, .9f, Label );
-            linkY += 14;
+            // Wrapped rather than cut, so every project it opens is named.
+            float used = _canvas.WrapText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
+                right, linkY + 2, detail, linksEnd - linkY - 2, .9f, Label );
+            linkY += Math.Max( 14, used + 2 );
         }
         int pathLength = 0;
         ResearchTopic? next = null;
@@ -238,10 +239,19 @@ internal sealed partial class FleetHud {
         bool stepOffer = fleet is not null && fleet.ActiveResearch != desk.Project && !fleet.CanResearch( desk.Project ) &&
             next is { } step && step != desk.Project && fleet.CanResearch( step );
         if ( draw ) {
-            Cost( fleet is null ? tech.Cost : fleet.ResearchStartCost( tech ), left, action );
+            var cost = fleet is null ? tech.Cost : fleet.ResearchStartCost( tech );
+            Cost( cost, left, action );
+            // The lab-science line shares the cost row, clear of the tree's footer hint above it.
+            float labLeft = left + 37 * ((cost.Ore > 0 ? 1 : 0) + (cost.Energy > 0 ? 1 : 0) + (cost.Science > 0 ? 1 : 0)) + 6;
+            float labWidth = split - labLeft - 12;
             if ( fleet is not null ) {
                 bool active = fleet.ActiveResearch == desk.Project;
-                if ( fleet.ResearchSuppliedByLabs && !fleet.Researched( desk.Project ) ) {
+                // A block reason too long for the button is worded shorter there and given whole above it.
+                string? block = active || stepOffer ? null : fleet.ResearchBlock( desk.Project );
+                string? label = block is null ? null : _canvas.ShortReason( block, detail - 12, 1.04f );
+                if ( block is not null && label != block )
+                    _canvas.WrapText( block, right, action - 35, detail, 25, .9f, EnergyTint );
+                else if ( fleet.ResearchSuppliedByLabs && !fleet.Researched( desk.Project ) ) {
                     decimal output = fleet.ProductionRate( fleet.ScienceIncome );
                     int funded = active ? fleet.ResearchScienceFunded : 0, required = fleet.ResearchScience( tech );
                     string funding = output > 0 ? $"{funded}/{required} SCI FUNDED / {output:0.##} LAB SCI/WEEK" : "NO LAB OUTPUT / BUILD A RESEARCH LAB";
@@ -250,11 +260,15 @@ internal sealed partial class FleetHud {
                 if ( active ) {
                     Progress( new( right, action - 7 ), detail, fleet.ResearchProgress, ScienceTint );
                     if ( fleet.ResearchSuppliedByLabs )
-                        _canvas.FitText( $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", left, action - 13, split - left - 12, 1, ScienceTint );
+                        _canvas.FitText( fleet.BurnSpeedPercent > 0
+                            ? $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI / RESERVE BURN +{fleet.BurnSpeedPercent}% SPEED"
+                            : $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 } else if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
-                    _canvas.FitText( $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", left, action - 13, split - left - 12, 1, ScienceTint );
+                    _canvas.FitText( fleet.ResearchEscalation > 100
+                        ? $"{fleet.ResearchScience( tech )} SCI / +{fleet.ResearchEscalation - 100}% FOR {fleet.PlayerFaction.Discoveries} FINISHED"
+                        : $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 Button( right, action, detail, active ? "CANCEL PROJECT" : stepOffer ? $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}"
-                    : fleet.ResearchBlock( desk.Project ) ?? "START PROJECT", active || stepOffer || fleet.CanResearch( desk.Project ) );
+                    : label ?? "START PROJECT", active || stepOffer || fleet.CanResearch( desk.Project ) );
             }
             Submit( commands!, pipeline!, upload!, width, height );
         }

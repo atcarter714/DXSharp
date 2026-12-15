@@ -49,6 +49,7 @@ internal static class FleetQualification {
         VerifyClock( );
         VerifyMarsConstruction( );
         VerifyScoutToMars( );
+        VerifyBurnsFaceThrust( );
         VerifyLunarRoute( );
         VerifySmallBodyArrivals( );
         OrbitQualification.Run( );
@@ -72,6 +73,10 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyPower );
+        AtDayWarp( VerifyOreUpkeep );
+        AtDayWarp( VerifyScienceBurn );
+        AtDayWarp( VerifyColonyOverview );
+        AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
@@ -100,6 +105,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyTacticalPicture );
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
+        VerifyShipCamera( );
         VerifyPlayerState( );
         VerifySimulationStores( );
         VerifyWorldPoints( );
@@ -617,6 +623,20 @@ internal static class FleetQualification {
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
         Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
+        // A world too busy to keep up at 256x is held to a steady pace and banks no backlog, so bringing the speed down
+        // takes hold on the next frame instead of racing on through a thousand banked ticks.
+        var busy = new FleetClock( );
+        int behind = 0;
+        for ( int frame = 0; frame < 30; ++frame ) {
+            before = fleet.Tick;
+            busy.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false, afterStep: () => Thread.SpinWait( 5000 ),
+                workBudget: TimeSpan.FromMilliseconds( .5 ) );
+            behind += fleet.Tick - before < 256 ? 1 : 0;
+        }
+        before = fleet.Tick;
+        busy.Advance( fleet, 1.0 / 60, FleetClock.DefaultSpeed, paused: false, workBudget: TimeSpan.FromMilliseconds( 6 ) );
+        Require( behind > 20 && fleet.Tick - before <= 2,
+            $"slowing down from a run behind the clock takes hold at once ({behind} of 30 frames behind, {fleet.Tick - before} ticks after)" );
     }
 
     private static void VerifyMarsConstruction( ) {
@@ -643,6 +663,61 @@ internal static class FleetQualification {
             "a constructor can assemble the site from its parking orbit without spending propellant" );
         Require( fleet.HasFieldwork( ResearchFieldwork.OffworldExtraction ), "an operating Mars rig qualifies industrial fieldwork" );
         Console.WriteLine( "PASS: parked Mars constructor commissions orbital extraction." );
+    }
+
+    // A ship turns to face a burn before it lights it. Departure and capture burns were already planned well ahead; the
+    // mid-course corrections were planned ten minutes out, so a scout fired them with its nose pointing the other way.
+    // Every burn of a Mars transfer now lights with the hull lined up on it.
+    private static void VerifyBurnsFaceThrust( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        FleetSelection scout = new( 0 );
+        int mars = SolarCatalog.Find( "mars" );
+        Require( fleet.BeginSurvey( scout, mars ), "the scout takes the Mars survey" );
+        var flight = fleet.SolFlight!;
+        int burns = 0, cruising = 0, misaligned = 0, limit = fleet.Tick + Pacing.Ticks( 900 );
+        float worst = 1;
+        // The unpowered fall in towards Mars reads as an approach with the capture burn counting down, and its drawn
+        // route swings smoothly past the planet into the orbit the burn makes, with no line on into the planet.
+        int approaches = 0;
+        double kink = 0, nearest = double.MaxValue;
+        var route = new WorldPoint[FleetSimulation.SolRoutePoints];
+        while ( fleet.Tick < limit && !fleet.Planet( mars ).Surveyed && fleet.RoutePhase( scout ) != NavigationPhase.Stranded ) {
+            fleet.Step( );
+            if ( fleet.Tick % 97 == 0 && fleet.SolBody( 0 ) == mars && fleet.RoutePhase( scout ) == NavigationPhase.Approach ) {
+                var arrival = fleet.ArrivalForShip( 0 );
+                Require( arrival.Status == ArrivalStatus.Approach && arrival.Ticks > 0 && arrival.Body == mars,
+                    $"an approach counts down to its capture burn ({arrival.Status}, {arrival.Ticks} ticks)" );
+                int count = fleet.SampleRoute( scout, route, out _, out _ );
+                var center = fleet.Bodies[mars].Center;
+                // The first segment joins the hull's drawn position to the forecast; the rest is the forecast itself.
+                for ( int k = 2; k + 1 < count; ++k ) {
+                    double ax = route[k].X - route[k - 1].X, ay = route[k].Y - route[k - 1].Y;
+                    double bx = route[k + 1].X - route[k].X, by = route[k + 1].Y - route[k].Y;
+                    double la = Math.Sqrt( ax * ax + ay * ay ), lb = Math.Sqrt( bx * bx + by * by );
+                    if ( la > 1e-6 && lb > 1e-6 ) kink = Math.Max( kink, Math.Acos( Math.Clamp( (ax * bx + ay * by) / (la * lb), -1, 1 ) ) * 180 / Math.PI );
+                }
+                for ( int k = 1; k < count; ++k ) nearest = Math.Min( nearest, WorldPoint.Distance( route[k], center ) );
+                ++approaches;
+            }
+            if ( flight.Mode[0] != FleetBattler.Orbits.FlightMode.Burn ) continue;
+            var velocity = flight.Velocity[0];
+            var aim = flight.BurnSteer[0] switch {
+                FleetBattler.Orbits.Steering.Prograde => velocity, FleetBattler.Orbits.Steering.Retrograde => -velocity, _ => flight.BurnAxis[0] };
+            var flat = new Vector2( (float)aim.X, (float)aim.Y );
+            if ( flat.LengthSquared( ) < 1e-12f ) continue;
+            float facing = Vector2.Dot( Vector2.Normalize( fleet.SimulatedHeadingForTest( 0 ) ), Vector2.Normalize( flat ) );
+            ++burns;
+            if ( fleet.SolPhase( 0 ) == PilotPhase.Cruising ) ++cruising;
+            if ( facing < .9f ) ++misaligned;
+            worst = MathF.Min( worst, facing );
+        }
+        Require( fleet.Planet( mars ).Surveyed && cruising > 0 && misaligned == 0,
+            $"every burn of the Mars transfer, corrections included, lights with the hull facing it ({misaligned} of {burns} off line, worst cosine {worst:F2})" );
+        double marsRadius = Ephemeris.Sol.Radius[mars];
+        Require( approaches > 3 && kink < 8 && nearest > marsRadius,
+            $"the Mars approach route swings smoothly into orbit and never into the planet ({approaches} looks, sharpest turn {kink:F1} degrees, closest {nearest:F0} km of {marsRadius:F0})" );
+        Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
     }
 
     private static void VerifyScoutToMars( ) {
@@ -1076,6 +1151,10 @@ internal static class FleetQualification {
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
             FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
             "only the separate catalog offers orbital extraction on the belt" );
+        // The catalog's two layers are tabs: a click on either picks that layer rather than flipping whichever is shown.
+        Require( FleetHud.Hit( new( 400, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Surface ) &&
+            FleetHud.Hit( new( 470, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Orbit ),
+            "the surface and orbit tabs each select their own layer" );
         // Ten orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
         // and a click finds each row in the order the list is built.
         Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
@@ -1683,6 +1762,17 @@ internal static class FleetQualification {
             ++row;
         }
         Require( strip >= 1, "the picked fleet's quick orders sit under its row" );
+        // Every quick-order word, and the longest panel button words, show whole from a laptop to a 4K screen.
+        foreach ( var (w, h) in new[] { (1280, 800), (1920, 1080), (2560, 1440), (3840, 2160) } ) {
+            float at = HudCanvas.ScaleFor( w, h );
+            foreach ( string word in new[] { "HOME", "FUEL", "FIX", "AUTO", "AGGR", "PASV", "NORM" } )
+                Require( HudCanvas.Fits( word.Length, FleetHud.StripWidth - 4, .8f, at ), $"the quick order {word} shows whole at {w}x{h}" );
+            Require( HudCanvas.Fits( "MORE FITTINGS".Length, 112 - 12, 1.04f, at ), $"the designer's MORE FITTINGS button shows whole at {w}x{h}" );
+            float detail = Math.Clamp( w / at * .27f, 170, 250 ) - 12;
+            string reason = HudCanvas.ShortReason( "OPENS WITH 2 MORE CISLUNAR PROJECTS, 1 MORE SURVEY", detail, 1.04f, at );
+            Require( HudCanvas.Fits( reason.Length, detail, 1.04f, at ) && reason.Contains( "2 CISLUNAR" ) && reason.Contains( "1 SURV" ),
+                $"a long research block reason is worded shorter to fit the detail button at {w}x{h} ({reason})" );
+        }
         float y = 106 + strip * 24 + 10;
         var home = FleetHud.Hit( new Vector2( 40, y ) * scale, width, height, fleet, -1, panels );
         var duty = FleetHud.Hit( new Vector2( 140, y ) * scale, width, height, fleet, -1, panels );
@@ -1865,6 +1955,158 @@ internal static class FleetQualification {
         Console.WriteLine( $"PASS: farms (greenhouse {greenhouse}, Mars light {fleet.Sunlight( mars )}%, Europa light {fleet.Sunlight( europa )}%, hydroponics {hydroponics}, bioreactor {bioreactor})." );
     }
 
+    // A full science store speeds research up: each week the running project burns economy.json's share of the science its
+    // funding no longer needs into research work. Earth's own grid is a starting bonus that tapers to its floor.
+    private static void VerifyScienceBurn( ) {
+        var table = FleetSimulation.Economy;
+        Require( table.HomeworldEnergyOn( 0 ) == table.HomeworldEnergy && table.HomeworldEnergyOn( table.HomeworldTaperDays ) == table.HomeworldFloor &&
+            table.HomeworldEnergyOn( table.HomeworldTaperDays / 2 ) is var middle && middle < table.HomeworldEnergy && middle > table.HomeworldFloor &&
+            table.HomeworldFloor < table.HomeworldEnergy,
+            $"Earth's grid share tapers from {table.HomeworldEnergy} to {table.HomeworldFloor} over {table.HomeworldTaperDays} days" );
+        FleetSimulation Start( int science ) {
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+            fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+            fleet.PlayerFaction.Science = science;
+            return fleet;
+        }
+        var full = Start( 0 );
+        full.PlayerFaction.Science = full.ResourceCapacity.Science;
+        var empty = Start( 0 );
+        Require( full.Science == full.ResourceCapacity.Science && full.BurnSpeedPercent > 0 && empty.BurnSpeedPercent == 0,
+            $"a full store offers a burn and an empty one doesn't (+{full.BurnSpeedPercent}%)" );
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < week + 1; ++tick ) { full.Step( ); empty.Step( ); }
+        Require( full.ScienceBurned > 0 && empty.ScienceBurned == 0 && full.ResearchRemaining < empty.ResearchRemaining &&
+            full.Science < full.ResourceCapacity.Science,
+            $"a week's burn spends {full.ScienceBurned} stored science and shortens the project ({full.ResearchRemaining} against {empty.ResearchRemaining} ticks left)" );
+        Console.WriteLine( $"PASS: science burn ({full.ScienceBurned} science a week, {full.ResearchRemaining} against {empty.ResearchRemaining} ticks; Earth grid {table.HomeworldEnergy} to {table.HomeworldFloor})." );
+    }
+
+    // The colony overview's books: every stockpile's lines add up to the week the settlement pays, the weekly history
+    // records each store as it settles, the cards pick a stockpile or the worlds list, and the panel fits the screen.
+    // Growth costs something besides ore: every finished project makes the next one dearer, so the labs a young frontier
+    // gets by on stop being enough, and each off-world colony's settlers draw power, so a growing colony needs arrays.
+    private static void VerifyExpansionPressure( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        var table = FleetSimulation.Economy;
+        int moon = SolarCatalog.Find( "moon" );
+        int settlers = fleet.Colony( moon ).Population;
+        int draw = (settlers + table.SettlersPerPower - 1) / table.SettlersPerPower;
+        Require( settlers == 3 && fleet.ColonyPower( moon ) == draw && draw > 0 && fleet.ColonyPower( FleetSimulation.Homeworld ) == 0,
+            $"the Moon's {settlers} settlers draw {fleet.ColonyPower( moon )} power a week and Earth's people draw none from the frontier" );
+        Span<LedgerLine> lines = stackalloc LedgerLine[FleetSimulation.LedgerLimit];
+        int count = fleet.Ledger( Stockpile.Energy, lines );
+        decimal listed = 0, net = 0;
+        for ( int i = 0; i < count; ++i ) {
+            if ( lines[i].Source == LedgerSource.Settlers && lines[i].Body == moon ) listed += lines[i].Amount;
+            if ( lines[i].Source != LedgerSource.Overflow ) net += lines[i].Amount;
+        }
+        Require( listed == -fleet.ProductionRate( draw ) && net == fleet.WeeklyPowerBalance,
+            $"the energy books list the settlers' draw ({listed}) and still add up to the week ({net} against {fleet.WeeklyPowerBalance})" );
+
+        var topic = Enum.GetValues<ResearchTopic>( ).First( t => t < ResearchTopic.Count && !fleet.Researched( t ) &&
+            FleetSimulation.Tech( t ).Cost.Science > 0 );
+        var tech = FleetSimulation.Tech( topic );
+        int listedPrice = fleet.ResearchScience( tech ), known = fleet.PlayerFaction.Discoveries;
+        Require( known == 0 && fleet.ResearchEscalation == 100, "a new campaign's research is at its listed price" );
+        var other = Enum.GetValues<ResearchTopic>( ).First( t => t < ResearchTopic.Count && t != topic && !fleet.Researched( t ) );
+        fleet.PlayerFaction.Discover( other );
+        fleet.PlayerFaction.Discover( other );
+        int dearer = fleet.ResearchScience( tech );
+        Require( fleet.PlayerFaction.Discoveries == 1 && fleet.ResearchEscalation == 100 + table.EscalationPercent &&
+                 dearer == EconomyTable.Percent( listedPrice, 100 + table.EscalationPercent ) && dearer > listedPrice,
+            $"one finished project raises the next one's price from {listedPrice} to {dearer} science, and learning it twice counts once" );
+    }
+
+    private static void VerifyColonyOverview( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+        fleet.Step( );
+        Span<LedgerLine> lines = stackalloc LedgerLine[FleetSimulation.LedgerLimit];
+        decimal Net( Stockpile kind, Span<LedgerLine> lines, bool overflow ) {
+            int count = fleet.Ledger( kind, lines );
+            decimal net = 0;
+            for ( int i = 0; i < count; ++i ) if ( overflow || lines[i].Source != LedgerSource.Overflow ) net += lines[i].Amount;
+            return net;
+        }
+        int incomes = 0, expenses = 0;
+        int energyLines = fleet.Ledger( Stockpile.Energy, lines );
+        for ( int i = 0; i < energyLines; ++i ) if ( FleetHud.Income( lines[i] ) ) ++incomes; else ++expenses;
+        Require( incomes > 0 && expenses > 0, $"the energy books list income and expenses ({incomes} and {expenses} lines)" );
+        Require( Net( Stockpile.Ore, lines, false ) == fleet.WeeklyOreBalance && Net( Stockpile.Energy, lines, false ) == fleet.WeeklyPowerBalance &&
+            Net( Stockpile.Food, lines, false ) == fleet.FoodNet,
+            $"each stockpile's lines add up to its weekly balance (ore {Net( Stockpile.Ore, lines, false )} against {fleet.WeeklyOreBalance}, " +
+            $"energy {Net( Stockpile.Energy, lines, false )} against {fleet.WeeklyPowerBalance}, food {Net( Stockpile.Food, lines, false )} against {fleet.FoodNet})" );
+        decimal science = 0;
+        int scienceLines = fleet.Ledger( Stockpile.Science, lines );
+        for ( int i = 0; i < scienceLines; ++i ) if ( lines[i].Source == LedgerSource.World ) science += lines[i].Amount;
+        Require( science == fleet.ProductionRate( fleet.ScienceIncome ), $"the labs' lines add up to the science income ({science})" );
+        // A full store shows the week's surplus as lost rather than as growth.
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        if ( fleet.WeeklyPowerBalance > 0 ) Require( Net( Stockpile.Energy, lines, true ) == 0, "a full energy store throws the week's surplus away" );
+
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < 3 * week; ++tick ) fleet.Step( );
+        var history = fleet.History;
+        Require( history.Count == 3 && history.Stock( Stockpile.Ore, 2 ) == fleet.Ore && history.Stock( Stockpile.Energy, 2 ) == fleet.Energy &&
+            history.Net( Stockpile.Ore, 2 ) == history.Stock( Stockpile.Ore, 2 ) - history.Stock( Stockpile.Ore, 1 ),
+            $"three weeks of stores recorded ({history.Count})" );
+
+        var panels = new HudPanels { CommandTab = CommandTab.Economy };
+        Require( FleetHud.Hit( new( 200, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, (int)Stockpile.Energy ) &&
+            FleetHud.Hit( new( 560, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, FleetHud.WorldsView ),
+            "the overview's cards pick the energy books and the worlds list" );
+        foreach ( var (w, h) in new[] { (660, 500), (1280, 720), (1920, 1080), (3840, 2160) } )
+            for ( int view = 0; view <= FleetHud.WorldsView; ++view ) {
+                float scale = HudCanvas.ScaleFor( w, h );
+                Require( 61 + FleetHud.OverviewHeight( w, h, fleet, view ) <= h / scale - 64,
+                    $"the overview's page {view} fits above the bottom bar at {w}x{h} ({FleetHud.OverviewHeight( w, h, fleet, view ):0})" );
+            }
+        Console.WriteLine( $"PASS: colony overview ({energyLines} energy lines, energy {fleet.WeeklyPowerBalance:+0.#;-0.#}/wk, {history.Count} weeks charted)." );
+    }
+
+    // Spare parts in a campaign: every warship and every finished structure away from Earth consumes economy.json's
+    // weekly ore, settled with production, so one extraction rig keeps a small outpost going instead of filling the stores,
+    // and an empty store with a weekly deficit reads as a shortage.
+    private static void VerifyOreUpkeep( ) {
+        var table = FleetSimulation.Economy;
+        const int home = FleetSimulation.Homeworld;
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        Require( table.OreFleetUpkeep > 0 && table.OreSiteUpkeep > 0, "economy.json charges ore for warships and off-world sites" );
+        int offworld = 0, earth = 0;
+        for ( int body = 1; body < fleet.Bodies.Length; ++body )
+            foreach ( var facility in Enum.GetValues<PlanetFacility>( ) )
+                if ( (int)facility < SiteStore.FacilityCount && fleet.SiteRemaining( body, facility ) == 0 ) {
+                    if ( body == home ) ++earth; else ++offworld;
+                }
+        Require( offworld > 0 && earth > 0 && fleet.OreUpkeep == fleet.NavalUsed * table.OreFleetUpkeep + offworld * table.OreSiteUpkeep,
+            $"the Moon's sites and the fleet draw parts and Earth's own structures don't ({fleet.OreUpkeep} ore: {offworld} off-world sites, naval {fleet.NavalUsed})" );
+        Require( fleet.WeeklyOreBalance == fleet.ProductionRate( fleet.OreIncome - fleet.OreUpkeep ), "the weekly ore balance nets parts from extraction" );
+        // A year of settlements moves the store by the weekly balance, whatever the sign.
+        fleet.PlayerFaction.Ore = 200;
+        int week = Pacing.Table.ProductionCycleTicks, start = fleet.Ore, net = fleet.OreIncome - fleet.OreUpkeep;
+        for ( int tick = 0; tick < week * 8; ++tick ) fleet.Step( );
+        int expected = Math.Clamp( start + net * 8 * Pacing.Table.ProductionPercent / 100, 0, fleet.ResourceCapacity.Ore );
+        Require( Math.Abs( fleet.Ore - expected ) <= 2 || fleet.OreIncome - fleet.OreUpkeep != net,
+            $"eight weeks of settlements move the store by the net balance ({start} to {fleet.Ore}, expected about {expected})" );
+        // Parts with no extraction at all: an empty store stays at zero and reads as a shortage.
+        fleet.PlayerFaction.Ore = 0;
+        for ( int tick = 0; tick < week * 2; ++tick ) fleet.Step( );
+        Require( fleet.Ore >= 0 && fleet.OreShortage == (fleet.Ore == 0 && fleet.OreIncome < fleet.OreUpkeep),
+            $"an empty store never goes negative and a deficit reads as a shortage ({fleet.Ore} ore, {fleet.OreIncome} in, {fleet.OreUpkeep} out)" );
+        var sandbox = new FleetSimulation( 12, 37 );
+        Require( sandbox.OreUpkeep == 0 && !sandbox.OreShortage, "a skirmish charges no parts" );
+        Console.WriteLine( $"PASS: ore upkeep ({offworld} off-world sites and naval {fleet.NavalUsed} draw {fleet.OreUpkeep} ore against {fleet.OreIncome} mined each week)." );
+    }
+
     // Power in a campaign: economy.json's homeworld grid and solar yield set the income, every online structure and the
     // fleet draw an upkeep, and a datacenter burns the most of it for compute and faster builds, until the grid browns out.
     private static void VerifyPower( ) {
@@ -1910,15 +2152,16 @@ internal static class FleetQualification {
         Require( fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null ) is { } locked && locked.StartsWith( "REQUIRES", StringComparison.Ordinal ),
             "a datacenter waits for Parallel Computing" );
         fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
-        // The running project may finish while the datacenter goes up, so its draw is set aside.
-        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep - fleet.ResearchDraw;
+        // The running project may finish and the Moon's settlers grow or go hungry while the datacenter goes up, so their
+        // draws are set aside.
+        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw;
         string? block = fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null );
         Require( block is null && fleet.BuildFacility( home, PlanetFacility.Datacenter ), $"Earth builds a datacenter ({block})" );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( home, PlanetFacility.Datacenter ) == 0, "the datacenter comes online",
             fleet.ConstructionDuration( PlanetFacility.Datacenter ) + Pacing.Ticks( 30 ) );
         fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
         int compute = FleetSimulation.Facility( PlanetFacility.Datacenter ).Output;
-        Require( fleet.EnergyUpkeep - fleet.ResearchDraw == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
+        Require( fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
             fleet.ComputeOutput == compute && fleet.DatacenterCompute( home ) == compute && fleet.ManufacturingPercent == table.ManufacturingPercent &&
             fleet.ConstructionDuration( PlanetFacility.Mine ) == Math.Max( 1, rigTime * (100 - table.ManufacturingPercent) / 100 ),
             $"a powered datacenter draws its upkeep, adds its compute and shortens construction ({upkeep} to {fleet.EnergyUpkeep}, rig {rigTime} to {fleet.ConstructionDuration( PlanetFacility.Mine )} ticks)" );
@@ -3218,7 +3461,7 @@ internal static class FleetQualification {
         SolarCatalog.Evaluate( SolarCatalog.EarthYearTicks, 100, oneYear );
         // The same relative tolerance at any earth-orbit: about three millionths of the orbit's radius.
         Require( WorldPoint.Distance( atEpoch[home].Center, oneYear[home].Center ) < 0.001f * SolarCatalog.Scale.EarthOrbit / SolarCatalog.PacingEarthOrbit &&
-            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2076, 1, 1 ),
+            FleetHud.StarDate( SolarCatalog.EarthYearTicks ) == new DateOnly( 2051, 4, 1 ),
             "Earth completes one orbit in one displayed sidereal year" );
         // On the start date each planet stands at its real ecliptic longitude, from the same J2000 elements the true-scale
         // orbit core uses.
@@ -4200,6 +4443,96 @@ internal static class FleetQualification {
             "steering, coasts and intercepts integrate to the same bits on the threaded scheduler, and dead ships stay put" );
     }
 
+    // The live camera aims at what a ship attends to: parked at Earth it rides behind the ship with Earth beyond it, it
+    // eases to a new subject, it holds a steady view of a fast orbit, and worlds hide the ships behind them.
+
+    private static void VerifyShipCamera( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        int squad = fleet.FirstPlayerSquad( ), ship = -1;
+        for ( int i = 0; i < fleet.Count && ship < 0; ++i ) if ( fleet.Alive( i ) && fleet.SquadronOf( i ) == squad ) ship = i;
+        Require( ship >= 0, "the scenario starts with a player ship" );
+        var (body, contact) = fleet.CameraSubject( ship );
+        Require( body == FleetSimulation.Homeworld && contact < 0, $"a ship parked at Earth points its camera at Earth ({body}, {contact})" );
+        var unit = new FleetSelection( squad, ship );
+        const int width = 320, height = 180;
+        const float frame = 1 / 60f, aspect = (float)width / height;
+        var camera = new ShipCamera( );
+        var shot = ShipFeed.Shot( fleet, unit, 1, 1 );
+        var view = camera.Update( shot, frame, aspect );
+        var pixel = view.ProjectBody( shot.Ship, 0, width, height );
+        var disc = view.ProjectBody( shot.Subject!.Value, shot.SubjectRadius, width, height );
+        float reach = MathF.Max( 0, MathF.Max( MathF.Abs( disc.X - width / 2f ) - width / 2f, MathF.Abs( disc.Y - height / 2f ) - height / 2f ) );
+        Require( view.Mode == ShipCameraMode.Chase && pixel.X is > 0 and < width && pixel.Y is > height / 2f and < height &&
+                 disc.Y < pixel.Y && reach < disc.Z && view.PixelsPerKm( 4.3f * shot.Radius, height ) * shot.Radius > 20,
+            $"the camera rides behind the ship, the hull low and large in frame with Earth beyond it (ship {pixel}, Earth {disc})" );
+
+        // Turning to Mars eases round over a second or so instead of cutting, and ends on Mars ahead.
+        int mars = SolarCatalog.Find( "mars" );
+        var marsPose = fleet.VisualBody( mars, 1 );
+        var toMars = shot with { Subject = marsPose.Center, SubjectRadius = marsPose.Radius, Key = mars };
+        float steepest = 0;
+        var forward = view.Forward;
+        int frames = 0;
+        do {
+            view = camera.Update( toMars, frame, aspect );
+            steepest = MathF.Max( steepest, MathF.Acos( Math.Clamp( Vector3.Dot( forward, view.Forward ), -1, 1 ) ) );
+            forward = view.Forward;
+        } while ( camera.Blending && ++frames < 600 );
+        disc = view.ProjectBody( marsPose.Center, marsPose.Radius, width, height );
+        Require( frames > 45 && steepest < 6 * MathF.PI / 180 && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2,
+            $"a new subject eases in over {frames} frames, at most {steepest * 180 / MathF.PI:0.0} degrees a frame, and ends centred ({disc})" );
+
+        // A ship whipping round Earth at warp no longer spins the view like a turntable: the camera stands off above the
+        // sunlit side and holds still while the ship circles.
+        var earth = fleet.VisualBody( FleetSimulation.Homeworld, 1 );
+        camera = new ShipCamera( );
+        float calmest = 0;
+        bool inFrame = true;
+        for ( int i = 0; i < 240; ++i ) {
+            float angle = i * .7f;
+            var place = earth.Center + new Vector3( MathF.Cos( angle ), MathF.Sin( angle ), .1f ) * (earth.Radius * 1.1f);
+            var orbiting = shot with { Ship = place, Subject = earth.Center, SubjectRadius = earth.Radius, Key = FleetSimulation.Homeworld };
+            var before = view.Forward;
+            view = camera.Update( orbiting, frame, aspect );
+            if ( i < 150 ) continue;
+            calmest = MathF.Max( calmest, MathF.Acos( Math.Clamp( Vector3.Dot( before, view.Forward ), -1, 1 ) ) );
+            var at = view.ProjectBody( place, 0, width, height );
+            inFrame &= at.X is > 0 and < width && at.Y is > 0 and < height;
+        }
+        disc = view.ProjectBody( earth.Center, earth.Radius, width, height );
+        Require( view.Mode == ShipCameraMode.Orbit && calmest < .002f && inFrame && MathF.Abs( disc.X - width / 2f ) < 2 &&
+                 disc.Z > height / 6f && disc.Z < height / 2f,
+            $"a fast orbit holds a steady whole-world view with the ship in frame (turn {calmest}, Earth {disc}, mode {view.Mode})" );
+
+        // Earth hides a ship on its far side and not one in front of it, so ships never show through a world.
+        var away = Vector3.Normalize( WorldPoint.Delta( earth.Center, view.Eye ) );
+        Require( ShipFeed.Hidden( fleet, view, earth.Center + away * (earth.Radius * 1.5f), 1 ) &&
+                 !ShipFeed.Hidden( fleet, view, earth.Center + away * (earth.Radius * -1.5f), 1 ),
+            "a world hides the ships behind it from the camera and not the ones before it" );
+
+        // The camera and the scope stack in the bottom-right corner and fold to their title bars from the button there.
+        var panels = new HudPanels { FeedsShown = true };
+        foreach ( var (w, h) in new[] { (1920, 1080), (3840, 2160) } ) {
+            float at = HudCanvas.ScaleFor( w, h );
+            panels.CameraCollapsed = panels.ScopeCollapsed = false;
+            var (cameraPanel, scopePanel) = FleetHud.FeedPanelsForTest( w, h, panels );
+            Require( cameraPanel.Y + cameraPanel.W <= h / at - 64 && scopePanel.Y + scopePanel.W <= cameraPanel.Y && cameraPanel.W > 100,
+                $"the camera sits at the bottom right with the scope above it at {w}x{h}" );
+            var fold = new Vector2( cameraPanel.X + cameraPanel.Z - 10, cameraPanel.Y + 10 ) * at;
+            Require( FleetHud.Hit( fold, w, h, fleet, -1, panels, hasSelection: true ) == new HudHit( HudAction.ToggleFeed, 0 ),
+                $"the camera's title bar button folds it at {w}x{h}" );
+            panels.CameraCollapsed = true;
+            var folded = FleetHud.FeedPanelsForTest( w, h, panels );
+            Require( folded.Camera.W == 21 && FleetHud.ObservationBox( w, h, panels ).Z == 0 && folded.Scope.W >= 142,
+                $"a folded camera keeps its bar only and gives the scope room at {w}x{h}" );
+            var scopeFold = new Vector2( folded.Scope.X + folded.Scope.Z - 10, folded.Scope.Y + 10 ) * at;
+            Require( FleetHud.Hit( scopeFold, w, h, fleet, -1, panels, hasSelection: true ) == new HudHit( HudAction.ToggleFeed, 1 ),
+                $"the scope's title bar button folds it at {w}x{h}" );
+        }
+    }
+
     private static void VerifySystemCamera( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         var camera = new SystemCamera( fleet );
@@ -4644,6 +4977,24 @@ internal static class FleetQualification {
         Require( FleetHud.SiteProduct( PlanetFacility.Skimmer ) == HudSprite.Ore && FleetHud.SiteProduct( PlanetFacility.Solar ) == HudSprite.Energy &&
             FleetHud.SiteProduct( PlanetFacility.Lab ) == HudSprite.Science && FleetHud.SiteProduct( PlanetFacility.Hydroponics ) == HudSprite.Food &&
             FleetHud.SiteProduct( PlanetFacility.Depot ) is null, "a producer's badge shows what it makes" );
+        // A tile drawn beside its body is where a click finds the structure, though the station flies elsewhere.
+        ReadOnlySpan<Vector4> tiles = [default, new( 400, 300, 26, 16 )];
+        Require( FleetHud.TileAt( tiles, new( 410, 306 ) ) == 1 && FleetHud.TileAt( tiles, new( 600, 600 ) ) < 0 && FleetHud.TileAt( tiles, default ) < 0,
+            "a click on a structure's tile beside its body picks it" );
+        // Zoomed out, the Moon folds into Earth: its two arrays become one tile at Earth that counts two, beside Earth's
+        // own lab; zoomed in, each world keeps its own.
+        ReadOnlySpan<MapSite> map = [new( default, 1, PlanetFacility.Lab, 0, 1 ), new( default, 2, PlanetFacility.Solar, 0, 1 ),
+            new( default, 2, PlanetFacility.Solar, 0, 1 ), new( default, 2, PlanetFacility.Skimmer, 30, 60 )];
+        int kinds = FleetSimulation.FacilityCount;
+        Span<int> first = stackalloc int[3 * kinds], count = stackalloc int[3 * kinds];
+        FleetHud.GroupSiteTiles( map, [0, 1, 1], first, count );
+        Require( count[kinds + (int)PlanetFacility.Solar] == 2 && first[kinds + (int)PlanetFacility.Solar] == 1 &&
+            count[kinds + (int)PlanetFacility.Lab] == 1 && count[2 * kinds + (int)PlanetFacility.Solar] == 0 &&
+            count[kinds + (int)PlanetFacility.Skimmer] == 0,
+            "a folded moon's structures join its planet's tiles by kind, and work in progress stays out of them" );
+        FleetHud.GroupSiteTiles( map, [0, 1, 2], first, count );
+        Require( count[2 * kinds + (int)PlanetFacility.Solar] == 2 && count[kinds + (int)PlanetFacility.Solar] == 0,
+            "a moon standing alone keeps its own tiles" );
     }
 
     // Each weapon family grows through research: later eras open heavier modules that need bigger reactors, and each

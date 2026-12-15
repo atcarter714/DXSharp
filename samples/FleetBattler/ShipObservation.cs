@@ -19,8 +19,9 @@ internal sealed class ShipObservation : IDisposable {
     private readonly DepthTarget _depth;
     private readonly PipelineState _composite;
     private ShipInstance[] _instances = [];
-    private SystemCamera? _camera;
+    private ShipCamera _camera = new( );
     private FleetSimulation? _system;
+    private int _ship = -1;
 
     private const string Shader = """
         Texture2D CameraImage : register(t0);
@@ -50,38 +51,85 @@ internal sealed class ShipObservation : IDisposable {
         _composite = device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ), compiler.Compile( Shader, "PS", "ps_6_0" ) );
     }
 
-    internal void Record( DesktopFrame frame, SceneAssets assets, FleetSimulation fleet, FleetSelection unit,
+    // A small game camera on the ship's hull: stars, the Sun, the worlds and the ships, and none of the map's lines,
+    // labels or panels. ShipCamera decides the shot; this only draws it. The passes, in order: the sky; the worlds,
+    // nearest first, over a cleared depth so they hide the sky and each other; the ships, over a cleared depth again,
+    // with any a world stands in front of left out, since the worlds are flat sprites with no depth of their own.
+    internal void Record( DesktopFrame frame, SceneAssets assets, FleetHud hud, FleetSimulation fleet, FleetSelection unit,
         float interpolation, Vector4 box ) {
         if ( !unit.IsShip || !fleet.Alive( unit.Ship ) || box.Z <= 0 || box.W <= 0 ) return;
         var commands = frame.Commands;
-        if ( _camera is null || _system != fleet ) {
-            _camera = new SystemCamera( fleet );
+        if ( _system != fleet || _ship != unit.Ship ) {
+            _camera = new ShipCamera( );
             _system = fleet;
+            _ship = unit.Ship;
         }
-        var camera = _camera;
-        camera.TrackUnit( fleet, unit, interpolation, inspect: true );
-        var view = camera.Frame( fleet, (float)Width / Height, interpolation );
+        var shot = Shot( fleet, unit, assets.Hulls, interpolation );
+        var view = _camera.Update( shot, (float)frame.Elapsed.TotalSeconds, (float)Width / Height );
+        const int width = (int)Width, height = (int)Height;
         commands.Transition( _image, ResourceState.CopyDestination, ResourceState.RenderTarget );
         commands.SetRenderTarget( _target, _depth, clearDepth: true );
         commands.Clear( _target, ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W );
         commands.SetViewport( Width, Height );
-        SpaceDraw.Record( commands, assets.Space, assets.Moon, assets.UseMoonMap, fleet, unit,
-            view.ViewProjection, view.InverseViewProjection, (int)Width, (int)Height, view.HalfHeight,
-            showSelection: false, interpolation: interpolation, origin: view.Origin );
+
+        var hudUpload = assets.ObservationHudUploads[frame.FrameSlotIndex];
+        var sun = fleet.VisualBody( 0, interpolation );
+        Span<Vector3> stars = stackalloc Vector3[ShipCamera.Stars.Length];
+        int starCount = 0;
+        foreach ( var (direction, brightness) in ShipCamera.Stars )
+            if ( view.ProjectDirection( direction, width, height ) is { } pixel ) stars[starCount++] = new( pixel, brightness );
+        var sunDisc = view.ProjectBody( sun.Center, sun.Radius, width, height, minPixels: 2.5f );
+        hud.RecordFeedSky( commands, assets.Hud, hudUpload, width, height, stars[..starCount], sunDisc.W is < 0 or > 1 ? new( 0, 0, 0, -1 ) : sunDisc );
+
+        int count = fleet.Bodies.Length;
+        Span<Vector4> discs = stackalloc Vector4[count];
+        Span<float> kmPerPixel = stackalloc float[count];
+        Span<float> distance = stackalloc float[count];
+        Span<int> order = stackalloc int[count];
+        int shown = 0;
+        for ( int i = 1; i < count; ++i ) {
+            if ( !ShipFeed.Shows( fleet, i ) ) continue;
+            var pose = fleet.VisualBody( i, interpolation );
+            var disc = view.ProjectBody( pose.Center, pose.Radius, width, height );
+            if ( disc.W is < 0 or > 1 ) continue;
+            // Far moons and rocks are lost in the sky; the planets stay as points of light, as they would be.
+            var kind = fleet.CatalogBody( i ).Class;
+            bool planet = kind is BodyClass.Terrestrial or BodyClass.SuperEarth or BodyClass.GasGiant or BodyClass.IceGiant;
+            if ( disc.Z < .5f && !planet && shot.Key != i ) continue;
+            discs[i] = disc;
+            kmPerPixel[i] = pose.Radius / MathF.Max( disc.Z, 2 );
+            distance[i] = view.Local( pose.Center ).Length( );
+            order[shown++] = i;
+        }
+        var nearest = order[..shown];
+        for ( int a = 1; a < nearest.Length; ++a )
+            for ( int b = a; b > 0 && distance[nearest[b]] < distance[nearest[b - 1]]; --b )
+                (nearest[b], nearest[b - 1]) = (nearest[b - 1], nearest[b]);
+        commands.ClearDepthStencil( _depth );
+        hud.RecordFeedBodies( commands, assets.Hud, hudUpload, fleet, discs, nearest, kmPerPixel, sun.Center, width, height,
+            interpolation, ViewAxes.Of( view.View ) );
+
         // Independent per-frame uploads keep both cameras' instances alive through submission.
         var upload = assets.ObservationUploads[frame.FrameSlotIndex];
         if ( _instances.Length < fleet.Capacity ) _instances = new ShipInstance[fleet.Capacity];
         var instances = _instances.AsSpan( 0, fleet.ActiveCount );
         Span<int> counts = stackalloc int[assets.Hulls.RoleCount];
-        fleet.FillInstances( instances, unit, interpolation: interpolation, roleCounts: counts, origin: view.Origin );
-        upload.Write<ShipInstance>( instances );
-        uint start = 0;
-        var star = WorldPoint.Delta( fleet.VisualBody( 0, interpolation ).Center, view.Origin );
-        for ( int role = 0; role < counts.Length; ++role ) {
-            uint count = (uint)counts[role];
-            FleetDraw.Record( commands, assets.Ships, assets.Hulls[role], upload, count, view.ViewProjection, start,
-                new Vector3( star.X, star.Z, star.Y ), viewToward: ViewAxes.Of( view.View ).Toward );
-            start += count;
+        fleet.FillInstances( instances, unit, interpolation: interpolation, roleCounts: counts, origin: view.Eye );
+        Span<float> meshRadii = stackalloc float[counts.Length];
+        for ( int role = 0; role < meshRadii.Length; ++role ) meshRadii[role] = assets.Hulls.Bounds( role ).Radius;
+        int kept = ShipFeed.KeepVisible( instances, counts, fleet, view, meshRadii, interpolation, height );
+        if ( kept > 0 ) {
+            commands.ClearDepthStencil( _depth );
+            upload.Write<ShipInstance>( instances[..kept] );
+            uint start = 0;
+            var star = WorldPoint.Delta( sun.Center, view.Eye );
+            var toward = ViewAxes.Of( view.View ).Toward;
+            for ( int role = 0; role < counts.Length; ++role ) {
+                uint drawn = (uint)counts[role];
+                FleetDraw.Record( commands, assets.Ships, assets.Hulls[role], upload, drawn, view.ViewProjection, start,
+                    new Vector3( star.X, star.Z, star.Y ), viewToward: toward );
+                start += drawn;
+            }
         }
         commands.Transition( _image, ResourceState.RenderTarget, ResourceState.PixelShaderResource );
         if ( frame.Depth is { } depth ) commands.SetRenderTarget( frame.Target, depth );
@@ -95,6 +143,10 @@ internal sealed class ShipObservation : IDisposable {
         commands.Draw( 3 );
         commands.Transition( _image, ResourceState.PixelShaderResource, ResourceState.CopyDestination );
     }
+
+    // What the camera on this ship watches this frame, and how big the hull is.
+    internal static ShipShot Shot( FleetSimulation fleet, FleetSelection unit, HullMeshes hulls, float interpolation ) =>
+        ShipFeed.Shot( fleet, unit, hulls.Bounds( (int)fleet.Role( unit.Squad ) ).Radius, interpolation );
 
     public void Dispose() {
         _composite.Dispose();

@@ -45,6 +45,7 @@ internal sealed partial class FleetHud {
         NavigationPhase.Brake => "BRAKING BURN", NavigationPhase.Correction => "COURSE CORRECTION",
         NavigationPhase.Intercept => "INTERCEPT", NavigationPhase.Turnover => "TURNOVER", NavigationPhase.Window => "AWAITING DEPARTURE",
         NavigationPhase.Settling => "SETTLING INTO ORBIT", NavigationPhase.Planning => "PLOTTING INTERCEPT",
+        NavigationPhase.Approach => "CAPTURE APPROACH",
         NavigationPhase.Stranded => "STRANDED", _ => "PARKED"
     };
 
@@ -71,13 +72,15 @@ internal sealed partial class FleetHud {
             Progress( new( 23, top + 69 ), 138, fuel.Fraction, EnergyTint );
             return;
         }
-        int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit );
-        if ( (remaining == 0 && departure == 0) || phase == NavigationPhase.Stranded ) return;
+        int remaining = fleet.ScheduledArrivalTicks( unit ), departure = fleet.DepartureTicks( unit ),
+            capture = phase == NavigationPhase.Approach ? fleet.CaptureBurnTicks( unit ) : 0;
+        if ( (remaining == 0 && departure == 0 && capture == 0) || phase == NavigationPhase.Stranded ) return;
         Progress( new( 23, top + 69 ), 138, fleet.RouteProgress( unit ),
             phase == NavigationPhase.Brake ? EnergyTint : SpaceDraw.Cyan );
         Span<char> text = stackalloc char[24];
         int length;
         if ( departure > 0 ) text.TryWrite( $"DEPART IN {TimeLeft( departure, speed )}", out length );
+        else if ( capture > 0 ) text.TryWrite( $"BURN IN {TimeLeft( capture, speed )}", out length );
         else text.TryWrite( $"ARRIVAL IN {TimeLeft( remaining, speed )}", out length );
         _canvas.FitText( text[..length], 23, top + 56, 138, 1, Label );
     }
@@ -144,19 +147,26 @@ internal sealed partial class FleetHud {
             text.TryWrite( $"{name ?? "SCOUT"} / {SurveyPhase( fleet, body, status )} {(int)(status.SurveyProgress * 100)} PCT", out length );
             Progress( new( x + 10, y + 56 ), width - 20, status.SurveyProgress, ScienceTint );
         } else length = CopyStatus( fleet.RequiresDrive( body ) && !fleet.DriveUpgrade ? "OUT OF RANGE / RESEARCH DRIVE" : "UNSURVEYED / ASSIGN SCOUT", text );
+        // The status line stops short of the scan or settle button beside it.
+        bool headButton = status.SurveyUnit is not null || !status.Surveyed && unit is { } scanner && fleet.CanSurvey( scanner, body ) ||
+            status.Surveyed && fleet.Colonizable( body ) && colony.Population == 0;
+        float statusWidth = headButton ? width - 91 : width - 20;
         if ( fleet.IsPirateControlled( body ) )
-            _canvas.FitText( "BLOCKADE / LOST ORE AND POWER / SITE DAMAGE", x + 10, y + 45, width - 20, 1, SpaceDraw.Amber );
-        else _canvas.FitText( text[..length], x + 10, y + 45, width - 20, 1, warn ? SpaceDraw.Amber : status.Surveyed ? SpaceDraw.Cyan : Label );
+            _canvas.FitText( "BLOCKADE / LOST ORE AND POWER / SITE DAMAGE", x + 10, y + 45, statusWidth, 1, SpaceDraw.Amber );
+        else _canvas.FitText( text[..length], x + 10, y + 45, statusWidth, 1, warn ? SpaceDraw.Amber : status.Surveyed ? SpaceDraw.Cyan : Label );
         if ( status.SurveyUnit is not null || !status.Surveyed && unit is { } selected && fleet.CanSurvey( selected, body ) )
-            Button( x + width - 66, y + 24, 57, status.SurveyUnit is null ? "SCAN" : "CANCEL", true );
+            Button( x + width - 66, y + 30, 57, status.SurveyUnit is null ? "SCAN" : "CANCEL", true );
         if ( status.Surveyed && fleet.Colonizable( body ) && colony.Population == 0 )
-            Button( x + width - 77, y + 24, 68, colony.Ship is null ? "SETTLE" : "CANCEL",
+            Button( x + width - 77, y + 30, 68, colony.Ship is null ? "SETTLE" : "CANCEL",
                 colony.Ship is not null || fleet.ColonyBlock( body, colonyUnit ) is null );
 
         var slots = fleet.Slots( body );
         int surface = fleet.OccupiedSlots( body, SiteLayer.Surface ), orbital = fleet.OccupiedSlots( body, SiteLayer.Orbit );
-        if ( catalog )
-            Button( x + 9, y + 61, 78, catalogLayer == SiteLayer.Orbit ? "SURFACE" : "ORBIT", true );
+        if ( catalog ) {
+            // The two construction layers as tabs, the one shown lit.
+            Button( x + 9, y + 61, 70, "SURFACE", true, catalogLayer == SiteLayer.Surface );
+            Button( x + 81, y + 61, 58, "ORBIT", true, catalogLayer == SiteLayer.Orbit );
+        }
         else if ( ShowClimate( fleet, body ) ) {
             int remaining = fleet.ClimateRemaining( body );
             Button( x + 9, y + 61, 104, remaining > 0 ? $"CLIMATE {TimeLeft( remaining, speed ):c}" :
@@ -196,7 +206,7 @@ internal sealed partial class FleetHud {
             _canvas.Rect( x + 8, top, width - 16, pitch - 2, available || online ? Active : Well );
             // The structure's icon on a dark tile, in the colour of what it makes.
             float tile = pitch - 4, icon = MathF.Min( 26, tile - 2 );
-            _canvas.Rect( x + 9, top + 1, 32, tile, Well, 3 );
+            _canvas.Rect( x + 9, top + 1, 32, tile, Panel, 3 );
             SiteIcon( facility, x + 25 - icon / 2, top + 1 + (tile - icon) / 2, icon, available || remaining >= 0 );
             _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? "EMERGENCY SOLAR ARRAY" : plan.Name,
                 x + 45, top + 3, width - 77, 1, White );
@@ -310,14 +320,15 @@ internal sealed partial class FleetHud {
         if ( Contains( point, x + width - 29, InspectorTop + 6, 21, 21 ) ) return Planet( PlanetAction.Close );
         if ( body == 0 ) return new( HudAction.Panel );
         var status = fleet.Planet( body );
-        if ( !status.Surveyed && Contains( point, x + width - 66, InspectorTop + 24, 57, 21 ) )
+        if ( !status.Surveyed && Contains( point, x + width - 66, InspectorTop + 30, 57, 21 ) )
             return Planet( status.SurveyUnit is null ? PlanetAction.Survey : PlanetAction.CancelSurvey );
         if ( status.Surveyed && fleet.Colonizable( body ) && fleet.Colony( body ) is { Population: 0 } colony &&
-             Contains( point, x + width - 77, InspectorTop + 24, 68, 21 ) )
+             Contains( point, x + width - 77, InspectorTop + 30, 68, 21 ) )
             return new( colony.Ship is null ? HudAction.Colonize : HudAction.CancelColony, body );
         if ( !catalog && ShowClimate( fleet, body ) && Contains( point, x + 9, InspectorTop + 61, 104, 21 ) )
             return new( HudAction.Climate, body );
-        if ( catalog && Contains( point, x + 9, InspectorTop + 61, 78, 21 ) ) return new( HudAction.BuildLayer );
+        if ( catalog && Contains( point, x + 9, InspectorTop + 61, 70, 21 ) ) return new( HudAction.BuildLayer, 1 + (int)SiteLayer.Surface );
+        if ( catalog && Contains( point, x + 81, InspectorTop + 61, 58, 21 ) ) return new( HudAction.BuildLayer, 1 + (int)SiteLayer.Orbit );
         if ( !catalog && FoodButton( layout, fleet, body ) is { } food && Contains( point, food, InspectorTop + 61, 52, 21 ) )
             return new( HudAction.ToggleColonyView, body );
         if ( Contains( point, x + width - 66, InspectorTop + 61, 57, 21 ) ) return new( HudAction.ToggleBuildCatalog );
