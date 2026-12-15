@@ -55,6 +55,7 @@ internal static class FleetQualification {
         VerifyRenderGraph( );
         RenderGraphQualification.Run( );
         VerifyFoodInventory( );
+        VerifyFreighterPolicy( );
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );
@@ -147,10 +148,22 @@ internal static class FleetQualification {
 
     internal static void VerifyFoodEconomy( ) {
         VerifyFoodInventory( );
+        VerifyFreighterPolicy( );
         AtDayWarp( VerifyFoodLoop );
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyOrganizations );
+    }
+
+    static void VerifyFreighterPolicy( ) {
+        FoodFreightObservation[] worlds = [
+            default, new( 200, 8, true, true ), new( 120, 5, true, true ), new( 100, 5, true, true ), new( 30, 1, true, false )
+        ];
+        Require( FreighterPolicy.Choose( worlds, -1, 26 ) is { Origin: 1, Destination: 2 },
+            "a freighter chooses the largest exporter, skips served or unreachable routes and keeps body order on ties" );
+        Require( FreighterPolicy.Choose( worlds, 3, 26 ) is { Origin: 3, Destination: 2 } &&
+            FreighterPolicy.Choose( worlds, 3, 4 ) is null, "a preferred exporter and shortage horizon constrain autonomous freight" );
+        Console.WriteLine( "PASS: deterministic autonomous freight decisions and shortage cutoff." );
     }
 
     static void VerifyFoodInventory( ) {
@@ -655,7 +668,7 @@ internal static class FleetQualification {
             flight.Tons[recipient] == 30 && flight.Tons[donor] == 19, "fuel transfer respects recipient capacity" );
     }
 
-    private static void VerifyClock( ) {
+    internal static void VerifyClock( ) {
         var fleet = new FleetSimulation( 12, 37 );
         var clock = new FleetClock( );
         fleet.Move( new FleetSelection( 0, 0 ), Vector2.Zero );
@@ -680,6 +693,8 @@ internal static class FleetQualification {
         clock.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false,
             afterStep: () => Thread.SpinWait( 100 ), workBudget: TimeSpan.FromTicks( 1 ) );
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
+        Require( clock.Sample is { AchievedWarp: 1, PendingTicks: >= 254, DiscardedTicks: 0, Behind: true },
+            "warp reporting distinguishes requested speed from the step completed and the pending work" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
         Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
         // A world too busy to keep up at 256x is held to a steady pace and banks no backlog, so bringing the speed down
@@ -696,6 +711,8 @@ internal static class FleetQualification {
         busy.Advance( fleet, 1.0 / 60, FleetClock.DefaultSpeed, paused: false, workBudget: TimeSpan.FromMilliseconds( 6 ) );
         Require( behind > 20 && fleet.Tick - before <= 2,
             $"slowing down from a run behind the clock takes hold at once ({behind} of 30 frames behind, {fleet.Tick - before} ticks after)" );
+        Require( busy.Sample.DiscardedTicks > 0, "dropping accumulated time reports work that was discarded rather than queued" );
+        Console.WriteLine( $"PASS: warp pacing through 256x; {behind} of 30 budgeted frames behind, then {busy.Sample.AchievedWarp:F1}x after slowing." );
     }
 
     private static void VerifyMarsConstruction( ) {

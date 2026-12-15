@@ -65,6 +65,6 @@ internal sealed class FlightScreen : IAppScreen {
         var hoverHit = _input.Mouse is { } chartCursor && _player.CurrentBriefing() is null ? FleetHud.HitGalaxy( new( chartCursor.X, chartCursor.Y ),
             viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyHulls, route, _player.GalaxyRoster ? fleet : null, _player.RosterPage, _player.GalaxyView ) : default;
         _hud.RecordGalaxy( frame.Commands, _assets.Hud, hudUpload, fleet.SystemIndex, viewport.Width, viewport.Height,
-            fleet.Frontier, _player.Home.AstrometryUpgrade, _player.GalaxyHulls, route, _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, _player.Speed, _player.Paused, _player.CurrentBriefing( ), _player.GalaxyRoster ? fleet : null, selection, _player.RosterPage, _player.Campaign.Transfers, _player.Notices, Environment.TickCount64, _player.Campaign, _player.GalaxyView, hoverHit.Action == GalaxyAction.Star ? hoverHit.System : -1 );
+            fleet.Frontier, _player.Home.AstrometryUpgrade, _player.GalaxyHulls, route, _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, _player.Speed, _player.Paused, _player.CurrentBriefing( ), _player.GalaxyRoster ? fleet : null, selection, _player.RosterPage, _player.Campaign.Transfers, _player.Notices, Environment.TickCount64, _player.Campaign, _player.GalaxyView, hoverHit.Action == GalaxyAction.Star ? hoverHit.System : -1, _player.Clock.Sample );
     }
 }

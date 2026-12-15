@@ -16,6 +16,9 @@ internal readonly record struct FleetSelection( int Squad, int Ship = -1 ) {
 
 internal enum FlightOrder { Idle, Move, Orbit, Survey, Attack }
 internal readonly record struct FlightPlan( FlightOrder Order, WorldPoint Destination, int Body, int Target );
+internal readonly record struct FleetClockSample( double AchievedWarp, int PendingTicks, double DiscardedTicks ) {
+    internal bool Behind => PendingTicks > 0 || DiscardedTicks >= 1;
+}
 
 internal sealed class FleetClock {
     internal const float DefaultSpeed = 1, MinSpeed = .125f, MaxSpeed = 256;
@@ -32,19 +35,26 @@ internal sealed class FleetClock {
     // stopping wherever the budget ran out moved it in uneven jumps that made routes and contacts shudder at high speed.
     private double _pace = double.PositiveInfinity;
     internal float Interpolation => (float)Math.Clamp( _remaining / FleetSimulation.StepSeconds, 0, 1 );
+    internal FleetClockSample Sample { get; private set; }
     internal void Reset( ) {
         _remaining = 0;
         _pace = double.PositiveInfinity;
+        Sample = default;
     }
 
     internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null, TimeSpan workBudget = default ) {
-        if ( paused ) return 0;
+        if ( paused ) {
+            Sample = new( 0, (int)(_remaining / FleetSimulation.StepSeconds), 0 );
+            return 0;
+        }
         double scaled = Math.Clamp( elapsed, 0, 0.125 ) * speed;
+        double requested = _remaining + Math.Max( elapsed, 0 ) * speed;
         _remaining = Math.Min( _remaining + scaled, 1536 * FleetSimulation.StepSeconds );
         bool budgeted = workBudget > TimeSpan.Zero;
         // Running behind, the clock gives up the time it cannot make up rather than banking it: a bank of a thousand
         // ticks kept the world racing on for a second after the speed came down.
         if ( budgeted && double.IsFinite( _pace ) ) _remaining = Math.Min( _remaining, Math.Max( 2 * scaled, 2 * FleetSimulation.StepSeconds ) );
+        double discardedTicks = Math.Max( 0, requested - _remaining ) / FleetSimulation.StepSeconds;
         long started = budgeted ? Stopwatch.GetTimestamp( ) : 0;
         int steps = 0, cap = budgeted && double.IsFinite( _pace ) ? (int)Math.Clamp( Math.Ceiling( _pace ), 1, 768 ) : 768;
         bool outOfTime = false;
@@ -64,7 +74,9 @@ internal sealed class FleetClock {
             else if ( double.IsFinite( _pace ) )
                 _pace = _remaining < FleetSimulation.StepSeconds ? double.PositiveInfinity : _pace * 1.05 + 1;
         }
-        return (float)(steps * FleetSimulation.StepSeconds);
+        double simulated = steps * FleetSimulation.StepSeconds;
+        Sample = new( elapsed > 0 ? simulated / elapsed : 0, (int)(_remaining / FleetSimulation.StepSeconds), discardedTicks );
+        return (float)simulated;
     }
 }
 

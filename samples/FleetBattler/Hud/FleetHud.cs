@@ -126,7 +126,7 @@ internal sealed partial class FleetHud {
             if ( fleet.Frontier ) Wallet( fleet, 23, 38, food: true );
             else _canvas.Text( text[..length], 23, 39, 1.05f, Label );
         }
-        ClockPanel( layout, frame.CampaignTick, frame.Speed, frame.Paused, "GALAXY" );
+        ClockPanel( layout, frame.CampaignTick, frame.Speed, frame.Paused, "GALAXY", frame.Clock );
         if ( fleet.ChartOnly ) {
             for ( int i = 0; i < Math.Min( frame.Bodies.Length, CelestialSystem.OuterBelt ); ++i ) {
                 var body = frame.Bodies[i];
@@ -416,14 +416,14 @@ internal sealed partial class FleetHud {
             : departure > 0 ? $"DEPART IN {TimeLeft( departure, frame.Speed )}"
             : routeTicks > 0 ? $"{PhaseName( phase )} / ETA {TimeLeft( routeTicks, frame.Speed )}"
             : phase != NavigationPhase.Parked ? PhaseName( phase ) : null;
-        string instruction = frame.Notice ?? (fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
+        string instruction = fleet.Recovering ? "FLEET LOST / REBUILD AT HOMEWORLD OR A YARD"
             : flightStatus ?? (fleet.Frontier ? fleet.Objective
             : fleet.Lost ? "DEFEAT / CYAN FLEET LOST"
             : fleet.Won ? fleet.AmberCount == 0 ? "VICTORY / AMBER DEFEATED" : "VICTORY / WING GOAL MET"
             : fleet.InBattle ? "ENGAGEMENT / RIGHT CLICK HOSTILE TO ATTACK"
             : frame.SelectionCount != 0 && fleet.Orbiting( frame.Selected ) ? "ORBIT ORDER ACTIVE"
             : frame.OreShort && fleet.Ore < fleet.CurrentWingCost ? "NEED ORE TO QUEUE A WING"
-            : fleet.Owner == 0 ? "HOLD THE RELAY TO MINE ORE" : "CAPTURE THE RELAY OR DEFEAT AMBER"));
+            : fleet.Owner == 0 ? "HOLD THE RELAY TO MINE ORE" : "CAPTURE THE RELAY OR DEFEAT AMBER");
         float instructionScale = layout.Width < 530 ? 1 : 1.16f;
         bool navigating = frame.NavigatorView is not null && Navigator( layout ) is not null;
         float instructionRight = navigating ? Navigator( layout )!.Value.X - 8 : layout.Width - 136;

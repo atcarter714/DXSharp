@@ -83,21 +83,6 @@ internal sealed class SceneBloom : IDisposable {
 
     internal SceneBloom( GraphicsDevice device, ShaderCompiler compiler ) {
         _device = device;
-        using var root = device.CreateTextureRootSignature( 8, linearFiltering: true, wrap: false );
-        using var compositeRoot = device.CreateTextureRootSignature( 4, 3, linearFiltering: true, wrap: false );
-        var vertex = compiler.Compile( Shader, "VS", "vs_6_0" );
-        _descriptors = device.CreateDescriptorPool( 8 );
-        try {
-            _targets = device.CreateRenderTargetHeap( 4 );
-            _extract = CreatePass( "Extract" );
-            _reduce = CreatePass( "Reduce" );
-            _blur = CreatePass( "Blur" );
-            _composite = device.CreateGraphicsPipeline( compositeRoot, vertex, compiler.Compile( Shader, "Composite", "ps_6_0" ) );
-        } catch {
-            Dispose();
-            throw;
-        }
-
         var graph = new RenderGraph<BloomFrame>();
         _sceneHandle = graph.Import( "SceneCopy", ResourceState.CopyDestination, ResourceState.CopyDestination );
         for ( int i = 0; i < _levelHandles.Length; ++i )
@@ -121,16 +106,31 @@ internal sealed class SceneBloom : IDisposable {
             .Read( l[0], ResourceState.PixelShaderResource ).Read( l[2], ResourceState.PixelShaderResource );
         _graph = graph.Compile();
 
+        using var root = device.CreateTextureRootSignature( 8, linearFiltering: true, wrap: false );
+        using var compositeRoot = device.CreateTextureRootSignature( 4, 3, linearFiltering: true, wrap: false );
+        var vertex = compiler.Compile( Shader, "VS", "vs_6_0" );
+        _descriptors = device.CreateDescriptorPool( 8 );
+        try {
+            _targets = device.CreateRenderTargetHeap( 4 );
+            _extract = CreatePass( "Extract" );
+            _reduce = CreatePass( "Reduce" );
+            _blur = CreatePass( "Blur" );
+            _composite = device.CreateGraphicsPipeline( compositeRoot, vertex, compiler.Compile( Shader, "Composite", "ps_6_0" ) );
+        } catch {
+            Dispose();
+            throw;
+        }
+
         PipelineState CreatePass( string entry ) => device.CreateGraphicsPipeline( root, vertex,
             compiler.Compile( Shader, entry, "ps_6_0" ), PixelFormat.Rgba16Float );
     }
 
+    // The host target enters and leaves this subgraph in RenderTarget state. CopyRenderTarget owns the temporary
+    // CopySource transition. The host has drained all submissions before a size change can replace the descriptors.
     internal void Apply( DesktopFrame frame, Vector4 star ) {
         uint width = (uint)frame.Size.Width, height = (uint)frame.Size.Height;
         var description = new Texture2DDescription( width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM );
         if ( _scene?.Description != description ) Resize( description );
-        _bindings.Set( _sceneHandle, _scene! );
-        for ( int i = 0; i < _levels.Length; ++i ) _bindings.Set( _levelHandles[i], _levels[i].Texture );
         _graph.Execute( frame.Commands, new( frame, star ), _bindings );
     }
 
@@ -186,6 +186,8 @@ internal sealed class SceneBloom : IDisposable {
                 _levels[i] = new( texture, default );
                 _levels[i] = new( texture, _device.CreateRenderTargetView( texture, _targets, (uint)i ) );
             }
+            _bindings.Set( _sceneHandle, _scene );
+            for ( int i = 0; i < _levels.Length; ++i ) _bindings.Set( _levelHandles[i], _levels[i].Texture );
         } catch {
             ReleaseSurfaces();
             throw;
@@ -201,11 +203,11 @@ internal sealed class SceneBloom : IDisposable {
 
     public void Dispose() {
         ReleaseSurfaces();
-        _targets?.Dispose();
-        _descriptors.Dispose();
         _composite?.Dispose();
         _blur?.Dispose();
         _reduce?.Dispose();
         _extract?.Dispose();
+        _targets?.Dispose();
+        _descriptors.Dispose();
     }
 }

@@ -83,7 +83,12 @@ static class RenderGraphQualification {
     }
 
     static void VerifyPhysicalBindings( ) {
-        using var device = GraphicsDevice.Create( new( ) { UseWarp = true, EnableDebugLayer = true } );
+#if DEBUG
+        const bool debug = true;
+#else
+        const bool debug = false;
+#endif
+        using var device = GraphicsDevice.Create( new( ) { UseWarp = true, EnableDebugLayer = debug } );
         using var pool = device.CreateDescriptorPool( 2 );
         using var targets = device.CreateRenderTargetHeap( 2 );
         using var buffer = device.CreateBuffer( 256, unorderedAccess: true );

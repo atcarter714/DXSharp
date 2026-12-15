@@ -115,18 +115,16 @@ internal sealed partial class FleetSimulation {
     // An idle freighter takes the colony that runs out of food soonest and has no route feeding it yet.
     private void FreighterDuty( int squad ) {
         if ( !FoodActive || FoodRouteOf( squad ) >= 0 ) return;
-        int origin = HomeworldExports( Homeworld ) ? Homeworld : -1;
-        if ( origin < 0 )
-            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
-                if ( FoodAccount( body ) && (origin < 0 || _food.StockAt( body ) > _food.StockAt( origin )) ) origin = body;
-        if ( origin < 0 ) return;
-        int destination = -1, runway = AutoFoodWeeks + 1;
-        for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-            if ( body == origin || _population[body] == 0 || HomeworldExports( body ) || FoodRouteTo( body ) >= 0 ) continue;
-            int weeks = FoodRunway( body );
-            if ( weeks < runway && FoodRouteBlock( squad, origin, body ) is null ) { runway = weeks; destination = body; }
+        var unit = new FleetSelection( squad );
+        Span<FoodFreightObservation> worlds = stackalloc FoodFreightObservation[_bodyStore.Poses.Length];
+        for ( int body = 1; body < worlds.Length; ++body ) {
+            bool needsRoute = _population[body] > 0 && !HomeworldExports( body ) && FoodRouteTo( body ) < 0 && CanReach( unit, body );
+            worlds[body] = new( FoodStock( body ), needsRoute ? FoodRunway( body ) : int.MaxValue, FoodAccount( body ), needsRoute );
         }
-        if ( destination >= 0 ) SetFoodRoute( squad, origin, destination );
+        int exporter = HomeworldExports( Homeworld ) ? Homeworld : -1;
+        // Dispatch is still sequential: validated execution claims the route before the next squad observes the world.
+        if ( FreighterPolicy.Choose( worlds, exporter, AutoFoodWeeks ) is { } mission )
+            SetFoodRoute( squad, mission.Origin, mission.Destination );
     }
 
     // Each tanker in the squad serves the nearest ship short of propellant away from port, or heads to the nearest port

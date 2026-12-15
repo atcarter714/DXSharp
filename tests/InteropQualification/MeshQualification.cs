@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using DXSharp;
@@ -420,7 +421,13 @@ internal static unsafe class MeshQualification {
     }
 
     // The GPU tactical solver must give exactly the CPU's counts: the AI reads whichever answers first.
-    private static void VerifyComputeTactics( GraphicsDevice device, ShaderCompiler compiler ) {
+    internal static void RunTacticsProfile( ) {
+        using var device = GraphicsDevice.Create( new( ) );
+        using var compiler = new ShaderCompiler( );
+        VerifyComputeTactics( device, compiler, profile: true );
+    }
+
+    private static void VerifyComputeTactics( GraphicsDevice device, ShaderCompiler compiler, bool profile = false ) {
         const int contacts = 3_001, probes = 257;
         var random = new Random( 5 );
         var gpu = new TacticalRequest( contacts, probes );
@@ -465,6 +472,54 @@ internal static unsafe class MeshQualification {
         foreach ( int power in expected ) total += power;
         if ( total == 0 ) throw new InvalidOperationException( "The tactical test request covered no contacts." );
         Console.WriteLine( $"PASS: GPU tactical picture matches the CPU across {probes} probes and {contacts} contacts." );
+        if ( profile ) ProfileTacticalReadback( device, queue, allocator, commands, tactics, cpu, gpu );
+    }
+
+    static void ProfileTacticalReadback( GraphicsDevice device, CommandQueue queue, CommandAllocator allocator,
+        GraphicsCommandList commands, ComputeTactics tactics, TacticalRequest cpu, TacticalRequest gpu ) {
+        D3D12_QUERY_HEAP_DESC description = new( ) { Type = D3D12_QUERY_HEAP_TYPE.D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count = 2 };
+        Guid id = typeof(ID3D12QueryHeap).GUID;
+        nint pointer = 0;
+        Results.Check( device.Native.Interface.CreateQueryHeap( &description, &id, (void**)&pointer ), "CreateQueryHeap(tactical profile)" );
+        using var timestamps = ComOwner<ID3D12QueryHeap>.Adopt( pointer );
+        using var readback = device.CreateBuffer( 2 * sizeof(ulong), BufferMemory.Readback );
+        Results.Check( queue.Native.Interface.GetTimestampFrequency( out ulong frequency ), "GetTimestampFrequency(tactical profile)" );
+        var scheduler = new ThreadPoolWorkScheduler( );
+        Span<ulong> marks = stackalloc ulong[2];
+        const int warmup = 8, samples = 40;
+        double cpuMicros = 0, gpuMicros = 0, wallMicros = 0;
+        for ( int sample = -warmup; sample < samples; ++sample ) {
+            long start = Stopwatch.GetTimestamp( );
+            CpuTacticalSolver.Solve( cpu, scheduler );
+            double cpuTime = Stopwatch.GetElapsedTime( start ).TotalMicroseconds;
+            allocator.Reset( );
+            commands.Reset( allocator );
+            gpu.Solved = false;
+            ++gpu.Generation;
+            start = Stopwatch.GetTimestamp( );
+            tactics.Submit( gpu );
+            const D3D12_QUERY_TYPE type = D3D12_QUERY_TYPE.D3D12_QUERY_TYPE_TIMESTAMP;
+            commands.Native.Interface.EndQuery( timestamps.Interface, type, 0 );
+            tactics.Record( commands, 0 );
+            commands.Native.Interface.EndQuery( timestamps.Interface, type, 1 );
+            commands.Native.Interface.ResolveQueryData( timestamps.Interface, type, 0, 2, readback.Native.Interface, 0 );
+            commands.Close( );
+            queue.Wait( queue.Submit( commands ) );
+            allocator.Reset( );
+            commands.Reset( allocator );
+            tactics.Record( commands, 0 );
+            double wall = Stopwatch.GetElapsedTime( start ).TotalMicroseconds;
+            commands.Close( );
+            readback.Read<ulong>( marks );
+            if ( !gpu.Solved || !MemoryMarshal.AsBytes( cpu.Readings.AsSpan( ) ).SequenceEqual( MemoryMarshal.AsBytes( gpu.Readings.AsSpan( ) ) ) )
+                throw new InvalidOperationException( "The profiled tactical workload differed from the CPU fallback." );
+            if ( sample < 0 ) continue;
+            cpuMicros += cpuTime;
+            gpuMicros += (marks[1] - marks[0]) * (1_000_000.0 / frequency);
+            wallMicros += wall;
+        }
+        Console.WriteLine( $"{device.AdapterName}: seed 5, {gpu.ContactCount:N0} contacts, {gpu.ProbeCount} probes, {samples} samples." );
+        Console.WriteLine( $"CPU scheduled solve {cpuMicros / samples:F2} µs, GPU copies and dispatch {gpuMicros / samples:F2} µs, serial GPU round trip {wallMicros / samples:F2} µs." );
     }
 
     private static void RenderSolarLighting( GraphicsDevice device, ShaderCompiler compiler ) {
