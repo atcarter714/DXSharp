@@ -26,21 +26,27 @@ internal sealed class FlightScreen : IAppScreen {
         _system = system;
     }
 
-    public void Draw( DesktopFrame frame ) {
+    float _elapsed;
+
+    public void Update( DesktopFrame frame ) {
         var fleet = _player.Fleet;
-        float elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed,
+        _elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed,
             _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance, SimulationBudget );
         _player.QueueCampaignBriefings( );
         float interpolation = _view.Interpolation = _player.Clock.Interpolation;
         if ( !_player.Galaxy ) SystemsVisited.Add( fleet.SystemIndex );
         _player.Alerts.Update( );
+        if ( !_player.Galaxy )
+            fleet.AdvanceDrawnAttitude( frame.Elapsed.TotalSeconds, _player.Paused || _player.Briefings.Count > 0 ? 0 : _player.Speed, interpolation );
+    }
+
+    public void Draw( DesktopFrame frame ) {
         if ( _player.Galaxy ) {
             SawGalaxy = true;
             DrawGalaxy( frame );
             return;
         }
-        fleet.AdvanceDrawnAttitude( frame.Elapsed.TotalSeconds, _player.Paused || _player.Briefings.Count > 0 ? 0 : _player.Speed, interpolation );
-        _system.Draw( frame, elapsed, interpolation );
+        _system.Draw( frame, _elapsed, _view.Interpolation );
     }
 
     private void DrawGalaxy( DesktopFrame frame ) {

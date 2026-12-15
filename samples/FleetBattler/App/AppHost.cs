@@ -4,6 +4,7 @@ namespace FleetBattler;
 
 // One object per top-level screen. Each draws a whole frame; none knows about the others.
 internal interface IAppScreen {
+    void Update( DesktopFrame frame ) { }
     void Draw( DesktopFrame frame );
 }
 
@@ -51,6 +52,7 @@ internal sealed class AppHost {
                 _archive.Draw( frame );
                 break;
             case GameScreen.Flight:
+                _flight.Update( frame );
                 _flight.Draw( frame );
                 break;
             default:

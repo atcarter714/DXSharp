@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using FleetBattler;
 using DXSharp.Framework.Workloads;
+using DXSharp.Framework.Rendering;
 using Ephemeris = FleetBattler.Orbits.Ephemeris;
 using PilotPhase = FleetBattler.Orbits.PilotPhase;
 
@@ -21,6 +22,26 @@ internal static class FleetQualification {
         check( );
     }
 
+    static void VerifyRenderGraph( ) {
+        var graph = new RenderGraph<int>();
+        graph.AddPass( "HUD", _ => { }, layer: 0 ).After( "Geometry" );
+        graph.AddPass( "Geometry", _ => { }, layer: 20 ).After( "Prepare" );
+        graph.AddPass( "Prepare", _ => { }, layer: 10 );
+        graph.AddPass( "Independent", _ => { }, layer: 5 );
+        var compiled = graph.Compile();
+        Require( compiled.Order.SequenceEqual( new[] { "Independent", "Prepare", "Geometry", "HUD" } ),
+            "render graph honors dependencies before ready-pass layers" );
+        graph.AddPass( "Later", _ => { } );
+        Require( compiled.Order.Count == 4, "compiled graph is a snapshot of its declarations" );
+
+        var cycle = new RenderGraph<int>();
+        cycle.AddPass( "A", _ => { } ).After( "B" );
+        cycle.AddPass( "B", _ => { } ).After( "A" );
+        bool rejected = false;
+        try { cycle.Compile(); } catch ( InvalidOperationException ) { rejected = true; }
+        Require( rejected, "render graph rejects dependency cycles" );
+    }
+
     internal static void Run( ) {
         Require( Pacing.CalendarMinutesPerTick == Pacing.GameMinutesPerTick && Pacing.TicksPerDay == SolarCatalog.TicksPerDay,
             "the game steps one calendar minute a tick" );
@@ -31,6 +52,7 @@ internal static class FleetQualification {
         Require( first.BeforeOrder == changed.BeforeOrder && first.AfterOrder != changed.AfterOrder,
             "a changed order first diverges after its tick" );
 
+        VerifyRenderGraph( );
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );

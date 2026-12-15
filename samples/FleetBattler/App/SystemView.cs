@@ -1,5 +1,6 @@
 using System.Numerics;
 using DXSharp.Framework.Desktop;
+using DXSharp.Framework.Rendering;
 using DXSharp.Graphics;
 
 namespace FleetBattler;
@@ -29,6 +30,15 @@ internal sealed class SystemView {
         internal Vector3 ViewToward => ViewAxes.Of( Camera.View ).Toward;
     }
 
+    readonly record struct SceneFrame( DesktopFrame Frame, Scene Scene, float Elapsed );
+
+    // Scratch belongs to this thread-affine renderer and is consumed during synchronous recording.
+    readonly CompiledRenderGraph<SceneFrame> _graph;
+    readonly int[] _roleCounts;
+    int _activeCount;
+    (Vector2? YardPixel, ShipInstance? Receiver) _stations;
+    bool _drawOverlays;
+
     private readonly SceneAssets _assets;
     private readonly FleetHud _hud;
     private readonly PlayerState _player;
@@ -52,33 +62,70 @@ internal sealed class SystemView {
         _camera = camera;
         _input = input;
         _instances = new ShipInstance[InstanceSlots( shipCapacity )];
+        _roleCounts = new int[assets.Hulls.RoleCount];
+        _graph = BuildGraph( );
     }
 
     // Ships, then stations, then one slot for the designer preview.
     internal static int InstanceSlots( int shipCapacity ) => Math.Max( shipCapacity, 320 ) + StationSlots + 1;
 
+    // The host owns the back buffer and depth states. The existing pass implementations still own
+    // their internal resource transitions; migrate those to graph declarations one resource at a time.
+    CompiledRenderGraph<SceneFrame> BuildGraph( ) {
+        var graph = new RenderGraph<SceneFrame>();
+        graph.AddPass( "Backdrop", c => DrawBackdrop( c.Frame, c.Scene, c.Elapsed ) );
+        graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ) ).After( "Backdrop" );
+        graph.AddPass( "Instances", PrepareInstances ).After( "Bodies" );
+        graph.AddPass( "Stations", RecordStations ).After( "Instances" );
+        graph.AddPass( "Ships", RecordShips ).After( "Stations" );
+        graph.AddPass( "Effects", c => DrawEffects( c.Frame, c.Scene, _stations.Receiver ) ).After( "Ships" );
+        graph.AddPass( "HUD", RecordHud ).After( "Effects" );
+        graph.AddPass( "Designer", RecordDesigner ).After( "HUD" );
+        graph.AddPass( "Observation", RecordObservation ).After( "Designer" );
+        return graph.Compile();
+    }
+
     internal void Draw( DesktopFrame frame, float elapsed, float interpolation ) {
         var scene = Frame( frame, interpolation );
-        var upload = _assets.ShipUploads[frame.FrameSlotIndex];
-        DrawBackdrop( frame, scene, elapsed );
-        DrawWorldBodies( frame, scene );
+        _graph.Execute( frame.Commands, new( frame, scene, elapsed ) );
+    }
+
+    GpuResource Upload( DesktopFrame frame ) => _assets.ShipUploads[frame.FrameSlotIndex];
+
+    void PrepareInstances( SceneFrame context ) {
+        var scene = context.Scene;
         var fleet = scene.Fleet;
-        var active = _instances.AsSpan( 0, fleet.CanSeeContacts ? fleet.ActiveCount : 0 );
-        Span<int> roleCounts = stackalloc int[_assets.Hulls.RoleCount];
-        if ( !active.IsEmpty ) fleet.FillInstances( active, scene.Selected, scene.Selection.Ships, interpolation: interpolation, roleCounts: roleCounts, origin: scene.Origin );
-        var stations = DrawStations( frame, scene, active.Length, upload );
-        DrawShips( frame, scene, active, roleCounts, upload );
-        DrawEffects( frame, scene, stations.Receiver );
-        var hover = Hover( scene );
-        _view.BodyLabels.AsSpan( ).Clear( );
-        _view.SiteBadges.AsSpan( ).Clear( );
-        if ( DrawHud( frame, scene, active, upload, stations.YardPixel, hover ) ) {
-            DrawDesignerPreview( frame, scene, upload );
-            if ( fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
-                 _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
-                _assets.Observation.Record( frame, _assets, _hud, fleet, scene.Selected, interpolation,
-                    FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ) );
-        }
+        _activeCount = fleet.CanSeeContacts ? fleet.ActiveCount : 0;
+        _roleCounts.AsSpan().Clear();
+        if ( _activeCount != 0 )
+            fleet.FillInstances( _instances.AsSpan( 0, _activeCount ), scene.Selected, scene.Selection.Ships,
+                interpolation: scene.Interpolation, roleCounts: _roleCounts, origin: scene.Origin );
+    }
+
+    void RecordStations( SceneFrame c ) =>
+        _stations = DrawStations( c.Frame, c.Scene, _activeCount, Upload( c.Frame ) );
+
+    void RecordShips( SceneFrame c ) =>
+        DrawShips( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ), _roleCounts, Upload( c.Frame ) );
+
+    void RecordHud( SceneFrame c ) {
+        var hover = Hover( c.Scene );
+        _view.BodyLabels.AsSpan().Clear();
+        _view.SiteBadges.AsSpan().Clear();
+        _drawOverlays = DrawHud( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ),
+            Upload( c.Frame ), _stations.YardPixel, hover );
+    }
+
+    void RecordDesigner( SceneFrame c ) {
+        if ( _drawOverlays ) DrawDesignerPreview( c.Frame, c.Scene, Upload( c.Frame ) );
+    }
+
+    void RecordObservation( SceneFrame c ) {
+        var scene = c.Scene;
+        if ( _drawOverlays && scene.Fleet.TrueScale && scene.Selection.Count == 1 && scene.Selected.IsShip && _player.Planet < 0 &&
+             _player.Panels.CommandTab == CommandTab.Hidden && _player.Panels.Menu is null && _player.CurrentBriefing() is null )
+            _assets.Observation.Record( c.Frame, _assets, _hud, scene.Fleet, scene.Selected, scene.Interpolation,
+                FleetHud.ObservationBox( scene.Viewport.Width, scene.Viewport.Height, _player.Panels ) );
     }
 
     // These spheres share scene depth with the backdrop and ships. The HUD uses a separate depth pass.
