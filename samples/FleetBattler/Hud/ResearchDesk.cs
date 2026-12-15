@@ -264,7 +264,9 @@ internal sealed partial class FleetHud {
                             ? $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI / RESERVE BURN +{fleet.BurnSpeedPercent}% SPEED"
                             : $"{fleet.ResearchScienceFunded}/{fleet.ResearchScienceRequired} LAB SCI", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 } else if ( fleet.ResearchSuppliedByLabs && fleet.ResearchScience( tech ) > 0 )
-                    _canvas.FitText( $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", labLeft, action + 1, labWidth, .9f, ScienceTint );
+                    _canvas.FitText( fleet.ResearchEscalation > 100
+                        ? $"{fleet.ResearchScience( tech )} SCI / +{fleet.ResearchEscalation - 100}% FOR {fleet.PlayerFaction.Discoveries} FINISHED"
+                        : $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", labLeft, action + 1, labWidth, .9f, ScienceTint );
                 Button( right, action, detail, active ? "CANCEL PROJECT" : stepOffer ? $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}"
                     : label ?? "START PROJECT", active || stepOffer || fleet.CanResearch( desk.Project ) );
             }

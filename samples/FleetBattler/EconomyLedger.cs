@@ -8,7 +8,7 @@ internal enum Stockpile : byte { Ore, Energy, Science, Food, Count }
 internal enum LedgerSource : byte {
     World, HomeworldGrid, EarthSurplus, Charter, BeltMining, Royalty,
     Structures, Fleet, Research, Construction, Farms, Savings,
-    FleetParts, SiteParts, Funding, ReserveMatch, Burn, Rations, Overflow
+    FleetParts, SiteParts, Funding, ReserveMatch, Burn, Rations, Overflow, Settlers
 }
 
 // One line of the books: a source, the world and structure it belongs to where it has one, how many structures it counts,
@@ -151,6 +151,12 @@ internal sealed partial class FleetSimulation {
                 }
                 listed += draw;
                 books.Add( LedgerSource.Structures, 0, facility, online, -ProductionRate( draw ) );
+            }
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
+                int settlers = ColonyPower( body );
+                if ( settlers == 0 ) continue;
+                listed += settlers;
+                books.Add( LedgerSource.Settlers, body, null, _population[body], -ProductionRate( settlers ) );
             }
             int fleet = NavalUsed * table.FleetUpkeep;
             listed += fleet + ResearchDraw + ConstructionDraw;

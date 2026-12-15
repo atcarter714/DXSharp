@@ -6,13 +6,14 @@ namespace FleetBattler;
 // into research work, how much stored science can join it, how much science the faction can hold and what share of
 // event and survey science it receives, and what power costs: each structure's and warship's weekly energy upkeep, the
 // homeworld's own output, the share of their rating that solar arrays deliver and how much brighter sunlight can raise it,
-// what a running research project and work in progress draw each week, and how much a powered datacenter speeds up
+// what a running research project and work in progress draw each week, how much dearer each finished project makes
+// the next, how many settlers of an off-world colony draw one unit of power, and how much a powered datacenter speeds up
 // shipyards and construction, and the ore warships and off-world structures consume each week. Scenarios without frontier progression ignore the table.
 internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent, int RateDivisor, int RateMax, int ReserveMatchPercent,
     int ScienceBase, int LabStore, int ObservatoryStore, int UpgradeStore, int GrantPercent,
     int[] StructureUpkeep, int UpgradeUpkeep, int FleetUpkeep, int HomeworldEnergy, int SolarYieldPercent,
     int ManufacturingPercent, int ManufacturingMax, int ResearchDrawPercent, int SiteDraw, int HullDraw, int SunlightMaxPercent,
-    int OreFleetUpkeep, int OreSiteUpkeep, int HomeworldFloor, int HomeworldTaperDays, int BurnPercent, int BurnWork ) {
+    int OreFleetUpkeep, int OreSiteUpkeep, int HomeworldFloor, int HomeworldTaperDays, int BurnPercent, int BurnWork, int EscalationPercent, int SettlersPerPower ) {
 
     internal static EconomyTable Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -36,7 +37,8 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
             Int( "solar-yield", "maxSunlight", 100, 1000 ),
             Int( "ore-upkeep", "naval", 0, 100 ), Int( "ore-upkeep", "offworld", 0, 100 ),
             Int( "homeworld-energy", "floor", 0, 1000 ), Int( "homeworld-energy", "taperDays", 0, 100_000 ),
-            Int( "science-burn", "percent", 0, 100 ), Int( "science-burn", "work", 0, 10_000 ) );
+            Int( "science-burn", "percent", 0, 100 ), Int( "science-burn", "work", 0, 10_000 ),
+            Int( "research-escalation", "percent", 0, 100 ), Int( "colony-power", "settlers", 0, 1000 ) );
 
         // Weekly energy each online structure draws, by structure id. A structure the row leaves out draws nothing; farms
         // draw what food.json gives them on top.

@@ -76,6 +76,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyOreUpkeep );
         AtDayWarp( VerifyScienceBurn );
         AtDayWarp( VerifyColonyOverview );
+        AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
@@ -1986,6 +1987,42 @@ internal static class FleetQualification {
 
     // The colony overview's books: every stockpile's lines add up to the week the settlement pays, the weekly history
     // records each store as it settles, the cards pick a stockpile or the worlds list, and the panel fits the screen.
+    // Growth costs something besides ore: every finished project makes the next one dearer, so the labs a young frontier
+    // gets by on stop being enough, and each off-world colony's settlers draw power, so a growing colony needs arrays.
+    private static void VerifyExpansionPressure( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        fleet.Step( );
+        var table = FleetSimulation.Economy;
+        int moon = SolarCatalog.Find( "moon" );
+        int settlers = fleet.Colony( moon ).Population;
+        int draw = (settlers + table.SettlersPerPower - 1) / table.SettlersPerPower;
+        Require( settlers == 3 && fleet.ColonyPower( moon ) == draw && draw > 0 && fleet.ColonyPower( FleetSimulation.Homeworld ) == 0,
+            $"the Moon's {settlers} settlers draw {fleet.ColonyPower( moon )} power a week and Earth's people draw none from the frontier" );
+        Span<LedgerLine> lines = stackalloc LedgerLine[FleetSimulation.LedgerLimit];
+        int count = fleet.Ledger( Stockpile.Energy, lines );
+        decimal listed = 0, net = 0;
+        for ( int i = 0; i < count; ++i ) {
+            if ( lines[i].Source == LedgerSource.Settlers && lines[i].Body == moon ) listed += lines[i].Amount;
+            if ( lines[i].Source != LedgerSource.Overflow ) net += lines[i].Amount;
+        }
+        Require( listed == -fleet.ProductionRate( draw ) && net == fleet.WeeklyPowerBalance,
+            $"the energy books list the settlers' draw ({listed}) and still add up to the week ({net} against {fleet.WeeklyPowerBalance})" );
+
+        var topic = Enum.GetValues<ResearchTopic>( ).First( t => t < ResearchTopic.Count && !fleet.Researched( t ) &&
+            FleetSimulation.Tech( t ).Cost.Science > 0 );
+        var tech = FleetSimulation.Tech( topic );
+        int listedPrice = fleet.ResearchScience( tech ), known = fleet.PlayerFaction.Discoveries;
+        Require( known == 0 && fleet.ResearchEscalation == 100, "a new campaign's research is at its listed price" );
+        var other = Enum.GetValues<ResearchTopic>( ).First( t => t < ResearchTopic.Count && t != topic && !fleet.Researched( t ) );
+        fleet.PlayerFaction.Discover( other );
+        fleet.PlayerFaction.Discover( other );
+        int dearer = fleet.ResearchScience( tech );
+        Require( fleet.PlayerFaction.Discoveries == 1 && fleet.ResearchEscalation == 100 + table.EscalationPercent &&
+                 dearer == EconomyTable.Percent( listedPrice, 100 + table.EscalationPercent ) && dearer > listedPrice,
+            $"one finished project raises the next one's price from {listedPrice} to {dearer} science, and learning it twice counts once" );
+    }
+
     private static void VerifyColonyOverview( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
@@ -2115,15 +2152,16 @@ internal static class FleetQualification {
         Require( fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null ) is { } locked && locked.StartsWith( "REQUIRES", StringComparison.Ordinal ),
             "a datacenter waits for Parallel Computing" );
         fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
-        // The running project may finish while the datacenter goes up, so its draw is set aside.
-        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep - fleet.ResearchDraw;
+        // The running project may finish and the Moon's settlers grow or go hungry while the datacenter goes up, so their
+        // draws are set aside.
+        int rigTime = fleet.ConstructionDuration( PlanetFacility.Mine ), upkeep = fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw;
         string? block = fleet.ConstructionBlock( home, PlanetFacility.Datacenter, null );
         Require( block is null && fleet.BuildFacility( home, PlanetFacility.Datacenter ), $"Earth builds a datacenter ({block})" );
         AdvanceUntil( fleet, () => fleet.SiteRemaining( home, PlanetFacility.Datacenter ) == 0, "the datacenter comes online",
             fleet.ConstructionDuration( PlanetFacility.Datacenter ) + Pacing.Ticks( 30 ) );
         fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
         int compute = FleetSimulation.Facility( PlanetFacility.Datacenter ).Output;
-        Require( fleet.EnergyUpkeep - fleet.ResearchDraw == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
+        Require( fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw == upkeep + table.StructureUpkeep[(int)PlanetFacility.Datacenter] && fleet.DatacentersOnline == 1 &&
             fleet.ComputeOutput == compute && fleet.DatacenterCompute( home ) == compute && fleet.ManufacturingPercent == table.ManufacturingPercent &&
             fleet.ConstructionDuration( PlanetFacility.Mine ) == Math.Max( 1, rigTime * (100 - table.ManufacturingPercent) / 100 ),
             $"a powered datacenter draws its upkeep, adds its compute and shortens construction ({upkeep} to {fleet.EnergyUpkeep}, rig {rigTime} to {fleet.ConstructionDuration( PlanetFacility.Mine )} ticks)" );

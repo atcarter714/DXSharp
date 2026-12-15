@@ -220,6 +220,7 @@ internal sealed partial class FleetHud {
                 text.TryWrite( $"{body} CREW RATIONS", out length ); break;
             case LedgerSource.Rations: text.TryWrite( $"{body} / {line.Count} COLONISTS", out length ); break;
             case LedgerSource.Overflow: text.TryWrite( $"STORE FULL / LOST", out length ); break;
+            case LedgerSource.Settlers: text.TryWrite( $"{body} / {line.Count} SETTLERS", out length ); break;
             default: length = 0; break;
         }
         return length;

@@ -333,7 +333,7 @@ internal sealed partial class FleetSimulation {
         if ( ActiveResearch is { } topic ) {
             _researchWork = Math.Max( 0, _researchWork - ResearchRate );
             if ( _researchWork == 0 && _researchScience >= ResearchScienceRequired ) {
-                PlayerFaction.Unlock( topic );
+                PlayerFaction.Discover( topic );
                 ClearResearch( );
                 LastTechnology = topic;
                 ++CompletedResearch;

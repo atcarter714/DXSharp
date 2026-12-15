@@ -8,9 +8,14 @@ internal sealed partial class FleetSimulation {
     // A catalogue cost at this scenario's prices.
     internal ResourceCost Priced( ResourceCost cost ) => FrontierProgression ? EconomyTable.Percent( cost, Economy.PricePercent ) : cost;
 
-    // The lab science a project needs before it completes.
+    // The lab science a project needs before it completes: the campaign's research price, raised by each project the
+    // faction has already finished.
     internal int ResearchScience( Technology tech ) =>
-        FrontierProgression ? EconomyTable.Percent( tech.Cost.Science, Economy.ResearchPricePercent ) : tech.Cost.Science;
+        FrontierProgression ? EconomyTable.Percent( EconomyTable.Percent( tech.Cost.Science, Economy.ResearchPricePercent ), ResearchEscalation )
+            : tech.Cost.Science;
+
+    // The percent of its listed price research costs now: 100 plus research-escalation for each finished project.
+    internal int ResearchEscalation => 100 + Economy.EscalationPercent * PlayerFaction.Discoveries;
 
     // What an event or survey find pays out: a campaign receives economy.json's share of its science.
     internal ResourceCost Granted( ResourceCost reward ) =>
