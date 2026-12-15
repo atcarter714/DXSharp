@@ -20,6 +20,9 @@ internal sealed partial class FleetHud {
             FleetDuty.Auto => fleet.DutyText( unit.Squad ) ?? "AUTO",
             FleetDuty.Voyage or FleetDuty.Stranded => ArrivalCaption( arrival, fleet, speed ),
             FleetDuty.Attack => "ATTACKING",
+            FleetDuty.Construct when fleet.AssignedSite( unit.Squad ) is { } site => fleet.SiteEnRoute( site.Body, site.Facility )
+                ? $"BUILD {SiteName( site.Facility )} AT {fleet.BodyName( site.Body )}{eta}"
+                : $"BUILDING {SiteName( site.Facility )} {TimeLeft( fleet.SiteRemaining( site.Body, site.Facility ), speed ):c}",
             FleetDuty.Survey => $"SURVEY {at}{eta}",
             FleetDuty.Repair => $"REPAIR AT {at}{eta}",
             FleetDuty.Refit => $"REFIT AT {at}{eta}",
@@ -36,6 +39,7 @@ internal sealed partial class FleetHud {
     private void DutyLine( FleetSimulation fleet, FleetSelection unit, FleetArrival arrival, float speed, float x, float y, float width ) {
         var duty = fleet.Duty( unit );
         var tint = duty is FleetDuty.Stranded ? HungryTint : duty is FleetDuty.Attack or FleetDuty.Return ? SpaceDraw.Amber
+            : duty is FleetDuty.Construct ? EnergyTint
             : duty is FleetDuty.Holding ? Label : SpaceDraw.Cyan;
         _canvas.FitText( DutyCaption( fleet, unit, arrival, speed ), x, y, width, .8f, tint );
     }

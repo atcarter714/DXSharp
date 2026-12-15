@@ -1478,10 +1478,19 @@ internal static class FleetQualification {
         fleet.Step( );
         Require( fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) == FleetSimulation.FacilityDuration,
             "travel does not consume orbital construction time" );
+        Require( fleet.Duty( miner ) == FleetDuty.Construct && fleet.AssignedSite( miner.Squad ) == new SiteOrder( moon, PlanetFacility.Skimmer ),
+            "the outliner shows a constructor on its way to a site as busy building" );
         Require( fleet.Orbit( miner, home ), "the constructor is called back to Earth" );
         fleet.Step( );
-        Require( fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) < 0 && fleet.Ore == originalOre &&
-            fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "reassigning a constructor refunds unfinished orbital construction" );
+        int paidOre = fleet.Ore;
+        for ( int i = 0; i < 30; ++i ) fleet.Step( );
+        Require( fleet.SitePaused( moon, PlanetFacility.Skimmer ) && fleet.PausedConstruction == 1 &&
+            fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) == FleetSimulation.FacilityDuration &&
+            paidOre < originalOre && fleet.Ore == paidOre && fleet.Duty( miner ) != FleetDuty.Construct,
+            "a new order pauses unfinished orbital construction: the site keeps its progress and payment" );
+        Require( fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ) && fleet.Ore == paidOre &&
+            !fleet.SitePaused( moon, PlanetFacility.Skimmer ) && fleet.Duty( miner ) == FleetDuty.Construct,
+            "a paused site resumes at no new cost" );
         // The Moon sits sixty Earth radii out, so the constructor's trip sets how long to wait.
         AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site",
             fleet.RouteTicks( miner ) + Pacing.Ticks( 2 ) );

@@ -682,7 +682,7 @@ internal sealed partial class FleetSimulation {
                 foreach ( var facility in Facilities ) {
                     var site = Construction( body, facility );
                     Append( (uint)(site.Worker?.Squad ?? -1) ); Append( (uint)(site.Worker?.Ship ?? -1) );
-                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u );
+                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u ); Append( site.Paused ? 1u : 0u );
                     if ( SiteRemaining( body, facility ) > 0 && site.Paid is { } cost ) {
                         Append( (uint)cost.Ore ); Append( (uint)cost.Energy ); Append( (uint)cost.Science );
                     }

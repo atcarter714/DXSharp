@@ -214,7 +214,9 @@ internal sealed partial class FleetHud {
                 var worker = fleet.SiteWorker( body, facility );
                 bool enRoute = fleet.SiteEnRoute( body, facility );
                 int id = worker is { IsShip: true } assigned ? assigned.Ship + 1 : (worker?.Squad ?? -1) + 1;
+                bool paused = fleet.SitePaused( body, facility );
                 if ( plan.Layer == SiteLayer.Surface ) text.TryWrite( $"LOCAL CREW / {TimeLeft( remaining, speed )}", out length );
+                else if ( paused ) text.TryWrite( $"PAUSED / {TimeLeft( remaining, speed )} LEFT / CLICK TO RESUME", out length );
                 else if ( enRoute && worker is { } builder && fleet.RoutePhase( builder ) == NavigationPhase.Stranded )
                     length = CopyStatus( fleet.StrandedStatus( builder ), text );
                 else if ( enRoute ) text.TryWrite( $"EN ROUTE / UNIT {id:D2}", out length );
@@ -222,7 +224,8 @@ internal sealed partial class FleetHud {
                 _canvas.Rect( x + width - 28, top + 3, 18, pitch - 7, Well );
                 _canvas.Text( "X", x + width - 23, top + 7, 1, SpaceDraw.Amber );
                 if ( !enRoute )
-                    Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ), SpaceDraw.Amber );
+                    Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ),
+                        paused ? Disabled : SpaceDraw.Amber );
             } else if ( online ) {
                 int upgrade = fleet.SiteUpgradeRemaining( body, facility );
                 var (amount, kindText) = facility switch {
@@ -352,6 +355,8 @@ internal sealed partial class FleetHud {
             if ( catalog && fleet.SiteRemaining( body, facility ) < 0 ) return new( HudAction.BuildSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) > 0 && point.X >= x + width - 28 )
                 return new( HudAction.CancelSite, (int)facility );
+            // A paused site's row sends the selected constructor back to finish it.
+            if ( fleet.SitePaused( body, facility ) ) return new( HudAction.BuildSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) == 0 && FleetSimulation.Facility( facility ).UpgradeBonus > 0 &&
                  fleet.SiteUpgradeRemaining( body, facility ) < 0 && point.X >= x + width - 29 )
                 return new( HudAction.UpgradeSite, (int)facility );

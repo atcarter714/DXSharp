@@ -7,7 +7,7 @@ internal sealed class SystemAlerts {
     private readonly PlayerState _player;
     private readonly IAudioCues _cues;
     private int _shotsHeard, _lossesHeard, _nextCue, _previousOwner = -1, _surveysHeard, _wingsHeard, _yardState = -1;
-    private int _sitesHeard, _buildsHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
+    private int _sitesHeard, _buildsHeard, _pausesHeard, _dispatchesSeen, _raidersSeen, _launchesSeen, _servicesSeen, _scansHeard;
     private int _piracySeen, _coloniesSeen, _foodWarningsSeen, _departuresSeen, _disputesSeen;
     private int _awaitingRescue, _rescueCheck, _abandonedSeen;
     private string? _hostileAlert;
@@ -49,6 +49,7 @@ internal sealed class SystemAlerts {
         _surveysHeard = fleet.CompletedSurveys;
         _sitesHeard = fleet.CompletedSites;
         _buildsHeard = fleet.StartedConstruction;
+        _pausesHeard = fleet.PausedConstruction;
         _wingsHeard = fleet.WingsBuilt;
         _yardState = fleet.YardRemaining;
     }
@@ -90,6 +91,11 @@ internal sealed class SystemAlerts {
             _cues.Cue( SoundCue.Launch );
         }
         _yardState = fleet.YardRemaining;
+        if ( _pausesHeard != fleet.PausedConstruction ) {
+            _pausesHeard = fleet.PausedConstruction;
+            var site = fleet.LastPausedSite;
+            _player.Notify( $"{FleetHud.SiteName( site.Facility )} AT {fleet.BodyName( site.Body )} PAUSED / PROGRESS KEPT" );
+        }
         if ( _buildsHeard != fleet.StartedConstruction ) {
             _buildsHeard = fleet.StartedConstruction;
             _player.Notify( $"CONSTRUCTOR ON SITE / ASSEMBLING {FleetHud.SiteName( fleet.LastStartedSite.Facility )}" );

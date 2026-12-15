@@ -468,8 +468,14 @@ internal sealed class PlayerState {
     internal void BuildProject( int body, PlanetFacility facility ) {
         var builder = Selection.SurveyUnit( Fleet );
         if ( Fleet.ConstructionBlock( body, facility, builder ) is { } reason ) { Notify( reason ); return; }
+        bool resuming = Fleet.SitePaused( body, facility );
         if ( Fleet.BuildFacility( body, facility, builder ) ) {
             Panels.BuildCatalog = false;
+            if ( resuming ) {
+                Notify( $"{UnitName( builder!.Value )} RESUMING / {FleetHud.SiteName( facility )}" );
+                _cues.Cue( SoundCue.Order );
+                return;
+            }
             string crew = FleetSimulation.Facility( facility ).Layer == SiteLayer.Surface ? "LOCAL CREW WORKING"
                 : $"{UnitName( builder!.Value )} DISPATCHED";
             Notify( $"{crew} / {FleetHud.SiteName( facility )}" );

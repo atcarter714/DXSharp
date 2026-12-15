@@ -10,7 +10,10 @@ internal readonly record struct FacilityPlan( string Name, ResourceCost Cost, in
 internal readonly record struct SiteSlots( int Surface, int Orbit ) {
     internal int For( SiteLayer layer ) => layer == SiteLayer.Surface ? Surface : Orbit;
 }
-internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working, OrbitalElements? LocalOrbit = null, ResourceCost? Paid = null );
+// A site whose constructor was called away keeps its progress and its paid price, Paused, until a constructor is sent
+// back to it or the player cancels it.
+internal record struct ConstructionSite( FleetSelection? Worker, Vector2 Orbit, bool Working, OrbitalElements? LocalOrbit = null, ResourceCost? Paid = null,
+    bool Paused = false );
 
 internal sealed partial class FleetSimulation {
     internal const int FacilityCount = SiteStore.FacilityCount;
@@ -21,6 +24,9 @@ internal sealed partial class FleetSimulation {
         PlanetFacility.Hydroponics, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter
     ];
     internal SiteOrder LastStartedSite { get; private set; }
+    // Sites set aside when their constructor took another order or was lost, for the alert feed.
+    internal int PausedConstruction { get; private set; }
+    internal SiteOrder LastPausedSite { get; private set; }
 
     internal static FacilityPlan Facility( PlanetFacility facility ) => GameCatalog.Facility( facility );
     // The catalogue plan at this scenario's prices: a campaign scales build and upgrade costs (see economy.json).
@@ -135,7 +141,7 @@ internal sealed partial class FleetSimulation {
     internal string? ConstructionBlock( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
-        if ( SiteRemaining( body, facility ) >= 0 ) return "SITE ALREADY ASSIGNED";
+        if ( SiteRemaining( body, facility ) >= 0 ) return SitePaused( body, facility ) ? ResumeBlock( body, unit ) : "SITE ALREADY ASSIGNED";
         var plan = SitePlan( facility );
         int used = OccupiedSlots( body, plan.Layer );
         if ( !SharesRigSite( facility ) && used >= Slots( body ).For( plan.Layer ) ) return "NO FREE SITE SLOTS";
@@ -162,13 +168,40 @@ internal sealed partial class FleetSimulation {
             if ( SiteRemaining( body, PlanetFacility.Habitat ) != 0 || SiteRemaining( body, PlanetFacility.Solar ) != 0 )
                 return "NEEDS AN ORBITAL HABITAT AND SOLAR ARRAY";
         }
-        if ( plan.Layer == SiteLayer.Orbit ) {
-            if ( unit is not { } worker || !ValidConstructor( worker ) ) return "SELECT A CONSTRUCTOR";
-            if ( !CanReach( worker, body ) ) return "OUTSIDE CONSTRUCTOR RANGE";
-            foreach ( var assignment in _sites.Construction )
-                if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
-        }
+        if ( plan.Layer == SiteLayer.Orbit && ConstructorBlock( body, unit ) is { } constructor ) return constructor;
         return Shortfall( ConstructionCost( facility ) );
+    }
+
+    // Resuming a paused site costs nothing more: it only needs a free constructor that can reach it.
+    private string? ResumeBlock( int body, FleetSelection? unit ) => ConstructorBlock( body, unit );
+
+    private string? ConstructorBlock( int body, FleetSelection? unit ) {
+        if ( unit is not { } worker || !ValidConstructor( worker ) ) return "SELECT A CONSTRUCTOR";
+        if ( !CanReach( worker, body ) ) return "OUTSIDE CONSTRUCTOR RANGE";
+        foreach ( var assignment in _sites.Construction )
+            if ( assignment.Worker?.Squad == worker.Squad ) return "CONSTRUCTOR ALREADY ASSIGNED";
+        return null;
+    }
+
+    // The site a fleet's constructor is assigned to, en route or at work, if any.
+    internal SiteOrder? AssignedSite( int squad ) {
+        if ( !Frontier ) return null;
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+            foreach ( var facility in Facilities )
+                if ( Construction( body, facility ).Worker?.Squad == squad && SiteRemaining( body, facility ) > 0 ) return new( body, facility );
+        return null;
+    }
+
+    internal bool SitePaused( int body, PlanetFacility facility ) =>
+        body > 0 && body < _bodyStore.Poses.Length && SiteRemaining( body, facility ) > 0 && Construction( body, facility ).Paused;
+
+    // Sets a site aside with its progress and price kept; it stops advancing until a constructor returns.
+    private void PauseSite( int body, PlanetFacility facility ) {
+        ref var site = ref Construction( body, facility );
+        if ( site.Worker is { } worker ) ReleaseConstructor( body, facility, worker );
+        site = site with { Worker = null, Working = false, Paused = true };
+        LastPausedSite = new( body, facility );
+        ++PausedConstruction;
     }
 
     private bool ValidConstructor( FleetSelection worker ) => (uint)worker.Squad < (uint)SquadCount &&
@@ -177,20 +210,15 @@ internal sealed partial class FleetSimulation {
 
     private bool StartConstruction( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( ConstructionBlock( body, facility, unit ) is not null ) return false;
+        if ( SitePaused( body, facility ) ) {
+            var paid = Construction( body, facility ).Paid;
+            DispatchConstructor( body, facility, unit!.Value );
+            Construction( body, facility ).Paid = paid;
+            return true;
+        }
         var plan = SitePlan( facility );
         var cost = ConstructionCost( facility );
-        if ( plan.Layer == SiteLayer.Orbit ) {
-            var worker = unit!.Value;
-            var localOrbit = TrueScale ? LocalConstructionOrbit( worker, body ) : null;
-            var berth = TrueScale ? FacilityOrbit( body, facility ) : default;
-            if ( localOrbit is { } parked ) berth.X = (float)parked.SemiMajorAxis;
-            var orbit = TrueScale ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
-            orbit.Construction = (byte)((int)facility + 1);
-            orbit.Service = ServiceOrder.None;
-            orbit.ServiceTicks = 0;
-            Construction( body, facility ) = new( worker, TrueScale ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
-            SetOrder( worker, orbit );
-        }
+        if ( plan.Layer == SiteLayer.Orbit ) DispatchConstructor( body, facility, unit!.Value );
         Construction( body, facility ).Paid = cost;
         Spend( cost );
         // A constructor's assembly gear shortens an orbital build.
@@ -198,6 +226,18 @@ internal sealed partial class FleetSimulation {
         if ( plan.Layer == SiteLayer.Orbit ) duration = Math.Max( 1, duration * 100 / WorkPercent( unit!.Value.Squad ) );
         _sites[facility][body] = Tick + duration;
         return true;
+    }
+
+    private void DispatchConstructor( int body, PlanetFacility facility, FleetSelection worker ) {
+        var localOrbit = TrueScale ? LocalConstructionOrbit( worker, body ) : null;
+        var berth = TrueScale ? FacilityOrbit( body, facility ) : default;
+        if ( localOrbit is { } parked ) berth.X = (float)parked.SemiMajorAxis;
+        var orbit = TrueScale ? PlotTransfer( worker, body, false, fixedBerth: berth ) : OrbitalOrder( worker, body, survey: false );
+        orbit.Construction = (byte)((int)facility + 1);
+        orbit.Service = ServiceOrder.None;
+        orbit.ServiceTicks = 0;
+        Construction( body, facility ) = new( worker, TrueScale ? berth : new( orbit.Radius, orbit.Phase + 0.24f ), false, localOrbit );
+        SetOrder( worker, orbit );
     }
 
     // How long a structure takes to build here, after any powered datacenters' speed-up (see Power).
@@ -248,13 +288,18 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceConstruction( int body, PlanetFacility facility ) {
         ref var site = ref Construction( body, facility );
-        if ( site.Worker is not { } worker ) return;
-        var order = EffectiveOrder( worker );
-        if ( !ValidConstructor( worker ) || order.Body != body + 1 || order.Construction != (int)facility + 1 ) {
-            CancelSite( body, facility );
+        var deadlines = _sites[facility];
+        if ( site.Worker is not { } worker ) {
+            // A paused site holds its remaining work by moving its finish a tick later each tick.
+            if ( site.Paused && deadlines[body] > Tick ) ++deadlines[body];
             return;
         }
-        var deadlines = _sites[facility];
+        var order = EffectiveOrder( worker );
+        if ( !ValidConstructor( worker ) || order.Body != body + 1 || order.Construction != (int)facility + 1 ) {
+            PauseSite( body, facility );
+            ++deadlines[body];
+            return;
+        }
         if ( !AtConstructionSite( worker, body, facility, SolSeconds( WorldTick + 1 ) ) ) {
             ++deadlines[body];
             return;

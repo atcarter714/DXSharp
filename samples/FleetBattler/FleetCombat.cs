@@ -174,7 +174,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
         RefreshSurveys( );
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities )
-                if ( SiteWorker( body, facility )?.Squad == squad ) CancelSite( body, facility );
+                if ( SiteWorker( body, facility )?.Squad == squad ) PauseSite( body, facility );
         for ( int i = 0; i < SquadCount; ++i ) {
             ref var unit = ref _squads[i];
             if ( Retired( unit.Order.Pursuit ) ) unit.Order = EndPursuit( new( i ), unit.Order, unit.Center );

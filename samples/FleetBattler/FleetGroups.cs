@@ -3,7 +3,7 @@ namespace FleetBattler;
 internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking, Settling, OutOfRange, Approach }
 internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
 // What a fleet or ship is doing right now, for the outliner's order line.
-internal enum FleetDuty { Holding, Orbiting, Transfer, Survey, Attack, Repair, Refit, Return, FuelRun, Auto, Stranded, Voyage }
+internal enum FleetDuty { Holding, Orbiting, Transfer, Survey, Attack, Repair, Refit, Return, FuelRun, Auto, Stranded, Voyage, Construct }
 // The outliner's gauges: the fleet's share of hull left, and the propellant share of its limiting ship, which sets the
 // whole fleet's range. Fuelled is false for hulls that fly without the solar flight model's propellant.
 internal readonly record struct FleetReadiness( float Hull, float Propellant, bool Fuelled, int LimitingShip );
@@ -166,6 +166,7 @@ internal sealed partial class FleetSimulation {
             case ServiceOrder.Retreat: return FleetDuty.Return;
         }
         if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
+        if ( AssignedSite( unit.Squad ) is not null ) return FleetDuty.Construct;
         var plan = Plan( unit );
         return plan.Order switch {
             FlightOrder.Attack => FleetDuty.Attack,
