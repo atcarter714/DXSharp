@@ -584,7 +584,10 @@ internal sealed class PlayerState {
         }
         if ( action == PlanetAction.Orbit ) {
             if ( Selection.Count == 0 ) { Notify( "SELECT SHIPS TO ORBIT" ); return; }
-            if ( !Selection.Issue( Fleet, default, orbit: body ) ) { Notify( "OUTER BELT REQUIRES LONG BURN DRIVE" ); return; }
+            if ( !Selection.Issue( Fleet, default, orbit: body ) ) {
+                Notify( "ORBIT ORDER UNAVAILABLE / CHECK RANGE OR WAIT FOR BURN END" );
+                return;
+            }
             Notify( $"{SelectionName( )} TRANSFER TO {Fleet.BodyName( body )}" );
             _cues.Cue( SoundCue.Order );
             return;

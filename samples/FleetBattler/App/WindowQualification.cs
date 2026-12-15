@@ -230,9 +230,9 @@ internal sealed class WindowQualification {
     }
 
     // Checks that the run as a whole covered what the script set out to cover.
-    internal void Finish( int frameSlotsUsed, FlightScreen flight ) {
-        if ( _resizeTest && frameSlotsUsed != 3 )
-            throw new InvalidOperationException( "Resize qualification did not exercise both frame slots." );
+    internal void Finish( int frameSlotsUsed, int frameSlotCount, FlightScreen flight ) {
+        if ( _resizeTest && frameSlotsUsed != (1 << frameSlotCount) - 1 )
+            throw new InvalidOperationException( "Resize qualification did not exercise every frame slot." );
         if ( _viewTest && (!flight.SawGalaxy || !flight.SystemsVisited.SetEquals( [0, 2] ) || _display.Active) )
             throw new InvalidOperationException( "View qualification did not exercise the galaxy, both systems, and fullscreen restoration." );
     }

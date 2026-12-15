@@ -142,7 +142,7 @@ internal sealed partial class FleetSimulation {
         if ( CrewsHungry ) return "CREWS HUNGRY";
         int rations = (HomeworldCrewDeployed + Food.HomeworldCrewPerPopulation) * Food.Consumption;
         int net = FoodProduction( Homeworld ) - CrewRations;
-        return net >= Food.HomeworldCrewPerPopulation * Food.Consumption || _food.Stock[Homeworld] >= rations * Food.ReliableCover
+        return net >= Food.HomeworldCrewPerPopulation * Food.Consumption || _food.StockAt( Homeworld ) >= rations * Food.ReliableCover
             ? null : "NEEDS FOOD FOR NEW CREWS";
     }
 }

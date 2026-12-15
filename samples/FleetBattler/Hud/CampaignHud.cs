@@ -52,7 +52,7 @@ internal sealed partial class FleetHud {
     internal static DateOnly StarDate( int calendarMinutes ) =>
         DateOnly.FromDateTime( Orbits.CampaignCalendar.Current.Start ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
 
-    private void ClockPanel( Layout layout, int campaignTick, float speed, bool paused, string mapButton ) {
+    private void ClockPanel( Layout layout, int campaignTick, float speed, bool paused, string mapButton, FleetClockSample clock ) {
         float x = layout.ClockX;
         _canvas.Rect( x, 16, 184, 34, Well );
         int tick = Pacing.CalendarMinutes( campaignTick, _calendar );
@@ -68,7 +68,10 @@ internal sealed partial class FleetHud {
         text.TryWrite( $"{speed:0.###}X", out length );
         _canvas.FitText( text[..length], x + 132, 36, 29, .85f, paused ? EnergyTint : SpaceDraw.Cyan );
         Button( x + 163, 28, 18, "+", speed < FleetClock.MaxSpeed );
-        _canvas.Text( paused ? "PAUSED" : "CAMPAIGN DATE", x + 42, 37, 0.9f, paused ? EnergyTint : Label );
+        if ( !paused && clock.Behind ) {
+            text.TryWrite( $"{clock.AchievedWarp:0.#}X / {clock.PendingTicks} WAIT", out length );
+            _canvas.FitText( text[..length], x + 42, 37, 67, .9f, EnergyTint );
+        } else _canvas.Text( paused ? "PAUSED" : "CAMPAIGN DATE", x + 42, 37, .9f, paused ? EnergyTint : Label );
         Button( layout.Width - 82, 22, 66, mapButton, true );
     }
 

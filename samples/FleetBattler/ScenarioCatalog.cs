@@ -131,7 +131,7 @@ internal sealed partial class FleetSimulation {
             _sites.Survey[colony.Body] = SurveyRequired;
             foreach ( var site in colony.Sites ) _sites[site][colony.Body] = 1;
             FoundColony( colony.Body, colony.Population );
-            if ( colony.Food is { } food ) _food.Stock[colony.Body] = food;
+            if ( colony.Food is { } food ) _food.InitializeStock( colony.Body, food );
         }
         StockHomeworld( );
         WorldPoint home = _bodyStore.Poses[Homeworld].Center + new Vector2( -OrbitRadius( Homeworld, 1 ), 0 );

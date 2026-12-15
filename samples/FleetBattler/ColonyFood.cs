@@ -19,10 +19,10 @@ internal sealed partial class FleetSimulation {
 
     // Whether body keeps a food account: a colony, a former colony still holding food, or Earth's export store.
     internal bool FoodAccount( int body ) => body > 0 && body < _bodyStore.Poses.Length &&
-        (HomeworldExports( body ) || _population[body] > 0 || _food.Stock[body] > 0);
+        (HomeworldExports( body ) || _population[body] > 0 || _food.StockAt( body ) > 0);
 
-    internal int FoodStock( int body ) => _food.Stock[body];
-    internal FoodLedger FoodWeek( int body ) => _food.Last[body];
+    internal int FoodStock( int body ) => _food.StockAt( body );
+    internal FoodLedger FoodWeek( int body ) => _food.LastWeek( body );
     internal int FoodShortageWeeks( int body ) => _food.Shortage[body];
     internal bool Rationing( int body ) => _food.Rationing[body];
     internal int FoodLostInTransit => _food.Lost;
@@ -40,7 +40,7 @@ internal sealed partial class FleetSimulation {
         return capacity;
     }
 
-    internal int FoodFreeSpace( int body ) => Math.Max( 0, FoodCapacity( body ) - _food.Stock[body] );
+    internal int FoodFreeSpace( int body ) => _food.FreeSpace( body, FoodCapacity( body ) );
 
     // What body's colonists eat in a week, after rations.
     // Earth's own billions eat off the ledger; its export store feeds the crews it has sent up (see Crews).
@@ -88,13 +88,13 @@ internal sealed partial class FleetSimulation {
     // the farms keep up.
     internal int FoodRunway( int body ) {
         int net = FoodProduction( body ) - FoodDemand( body );
-        return net >= 0 ? int.MaxValue : _food.Stock[body] / -net;
+        return net >= 0 ? int.MaxValue : _food.StockAt( body ) / -net;
     }
 
     // Weeks of cover at the current demand, in tenths, or -1 when nothing is eaten.
     internal int FoodCoverTenths( int body ) {
         int demand = FoodDemand( body );
-        return demand == 0 ? -1 : _food.Stock[body] * 10 / demand;
+        return demand == 0 ? -1 : _food.StockAt( body ) * 10 / demand;
     }
 
     // Advance notice: a colony that is already short, or whose own farms would empty its stores within the warning
@@ -131,7 +131,7 @@ internal sealed partial class FleetSimulation {
 
     // A colony holding food.json's abundance weeks after its meals grows sooner.
     internal bool WellFed( int body ) => FoodActive && !HomeworldExports( body ) && _population[body] > 0 && _food.Shortage[body] == 0 &&
-        !_food.Rationing[body] && _food.Stock[body] >= FoodDemand( body ) * Food.AbundanceWeeks;
+        !_food.Rationing[body] && _food.StockAt( body ) >= FoodDemand( body ) * Food.AbundanceWeeks;
 
     // ---- The system's food at a glance, for the top bar ----
 
@@ -140,7 +140,7 @@ internal sealed partial class FleetSimulation {
         get {
             int sum = 0;
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
-                if ( FoodAccount( body ) ) sum += _food.Stock[body];
+                if ( FoodAccount( body ) ) sum += _food.StockAt( body );
             return sum;
         }
     }
@@ -177,19 +177,20 @@ internal sealed partial class FleetSimulation {
     }
 
     // A colony ship carries its founders' provisions, loaded from the yard's store when the hull is ordered.
-    internal int ProvisionsShortfall( int yard ) => FoodActive ? Math.Max( 0, Food.FoundingProvisions - _food.Stock[yard] ) : 0;
+    internal int ProvisionsShortfall( int yard ) => FoodActive ? Math.Max( 0, Food.FoundingProvisions - _food.StockAt( yard ) ) : 0;
 
     private void LoadProvisions( int yard ) {
-        if ( FoodActive ) _food.Stock[yard] -= Food.FoundingProvisions;
+        if ( FoodActive ) _food.AdjustStock( yard, -Food.FoundingProvisions );
     }
 
     private void UnloadProvisions( int yard ) {
-        if ( FoodActive ) _food.Stock[yard] = Math.Min( Math.Max( _food.Stock[yard], FoodCapacity( yard ) ), _food.Stock[yard] + Food.FoundingProvisions );
+        if ( FoodActive ) _food.AdjustStock( yard, Math.Min( FoodFreeSpace( yard ), Food.FoundingProvisions ) );
     }
 
     // Earth's ports open a campaign with some export food on hand.
     private void StockHomeworld( ) {
-        if ( FoodActive && HomeworldExports( Homeworld ) ) _food.Stock[Homeworld] = Math.Max( _food.Stock[Homeworld], Food.HomeworldOpeningStock );
+        if ( FoodActive && HomeworldExports( Homeworld ) && FoodStock( Homeworld ) < Food.HomeworldOpeningStock )
+            _food.InitializeStock( Homeworld, Food.HomeworldOpeningStock );
     }
 
     // A colony yard stops building while its colonists go hungry.
@@ -205,7 +206,7 @@ internal sealed partial class FleetSimulation {
         if ( _food.Shortage[body] > 0 ) return "FOOD SHORTAGE";
         if ( _food.Rationing[body] ) return "ON RATIONS";
         int next = (_population[body] + 1) * Food.Consumption;
-        return FoodProduction( body ) >= next || _food.Stock[body] >= next * Food.ReliableCover ? null : "NEEDS RELIABLE FOOD";
+        return FoodProduction( body ) >= next || _food.StockAt( body ) >= next * Food.ReliableCover ? null : "NEEDS RELIABLE FOOD";
     }
 
     // The recovery order: a colony on rations eats less and stops growing.
@@ -217,7 +218,7 @@ internal sealed partial class FleetSimulation {
 
     private void LandProvisions( int body ) {
         if ( !FoodActive ) return;
-        _food.Stock[body] += Food.FoundingProvisions;
+        _food.AdjustStock( body, Food.FoundingProvisions );
         _food.Cohorts( body ).Clear( );
         _food.CohortWeeks[body] = 0;
         _food.Shortage[body] = 0;
@@ -235,23 +236,7 @@ internal sealed partial class FleetSimulation {
     }
 
     private void SettleFood( int body ) {
-        ref var week = ref _food.Week[body];
-        int demand = FoodDemand( body ), produced = FoodProduction( body );
-        int stock = _food.Stock[body] + produced;
-        int consumed = Math.Min( stock, demand );
-        stock -= consumed;
-        int overflow = Math.Max( 0, stock - FoodCapacity( body ) );
-        stock -= overflow;
-        week.Produced = produced;
-        week.Consumed = consumed;
-        week.Overflow = overflow;
-        week.Shortfall = demand - consumed;
-        week.Demand = demand;
-        _food.Stock[body] = stock;
-        _food.Last[body] = week;
-        bool shortfall = week.Shortfall > 0;
-        week = default;
-        _food.Shortage[body] = shortfall ? _food.Shortage[body] + 1 : 0;
+        _food.SettleWeek( body, FoodDemand( body ), FoodProduction( body ), FoodCapacity( body ) );
         if ( HomeworldExports( body ) ) return;
         if ( _food.Shortage[body] > Food.GraceWeeks && _population[body] > 0 ) Depart( body );
         AgeCohorts( body );
@@ -371,17 +356,10 @@ internal sealed partial class FleetSimulation {
             ref var route = ref _food.Routes[i];
             if ( !route.Active ) continue;
             if ( !ValidFreighter( route.Squad ) ) {
-                _food.Lost += route.Aboard;
-                route = default;
+                _food.LoseRoute( ref route );
                 continue;
             }
-            int ships = ShipCount( route.Squad );
-            if ( ships < route.Ships ) {
-                int kept = route.Aboard * ships / route.Ships;
-                _food.Lost += route.Aboard - kept;
-                route.Aboard = kept;
-            }
-            route.Ships = ships;
+            _food.AdjustCargoForFleetSize( ref route, ShipCount( route.Squad ) );
             if ( route.Leg == RouteLeg.Held ) continue;
             int target = route.Leg == RouteLeg.Outbound ? route.Destination : route.Origin;
             if ( _squads[route.Squad].Order.Body != target + 1 ) {
@@ -392,38 +370,22 @@ internal sealed partial class FleetSimulation {
             var unit = new FleetSelection( route.Squad );
             if ( !InSurveyRange( unit, target ) ) continue;
             if ( route.Leg == RouteLeg.Outbound ) {
-                int delivered = Math.Min( route.Aboard, FoodFreeSpace( route.Destination ) );
-                _food.Stock[route.Destination] += delivered;
-                _food.Week[route.Destination].Delivered += delivered;
-                route.Aboard -= delivered;
-                route.Delivered += delivered;
-                ++route.Trips;
+                _food.DeliverCargo( ref route, FoodCapacity( route.Destination ) );
                 // What did not fit rides home and goes back into the origin's store.
                 Dispatch( ref route, RouteLeg.Inbound );
                 continue;
             }
-            int returned = Math.Min( route.Aboard, FoodFreeSpace( route.Origin ) );
-            _food.Stock[route.Origin] += returned;
-            _food.Week[route.Origin].Returned += returned;
-            route.Aboard -= returned;
+            _food.ReturnCargo( ref route, FoodCapacity( route.Origin ) );
             if ( route.Leg == RouteLeg.Returning ) {
                 if ( route.Aboard == 0 ) route = default;
                 continue;
             }
-            int loaded = Math.Min( FoodCargo( route.Squad ) - route.Aboard, Exportable( route.Origin ) );
-            if ( loaded > 0 ) {
-                _food.Stock[route.Origin] -= loaded;
-                _food.Week[route.Origin].Exported += loaded;
-                route.Aboard += loaded;
-            }
+            int reserve = HomeworldExports( route.Origin ) ? 0 : FoodDemand( route.Origin ) * Food.ExportReserve;
+            _food.LoadCargo( ref route, FoodCargo( route.Squad ), reserve );
             if ( route.Aboard > 0 ) Dispatch( ref route, RouteLeg.Outbound );
             else route.Leg = RouteLeg.Loading;
         }
     }
-
-    // What an origin can spare: all of Earth's export store, or a colony's stock above its own reserve.
-    private int Exportable( int origin ) => HomeworldExports( origin ) ? _food.Stock[origin]
-        : Math.Max( 0, _food.Stock[origin] - FoodDemand( origin ) * Food.ExportReserve );
 
     private void AdvanceFood( ) {
         if ( !FoodActive ) return;
@@ -433,7 +395,7 @@ internal sealed partial class FleetSimulation {
 
     private void AppendFood( Action<uint> append ) {
         for ( int body = 0; body < _bodyStore.Poses.Length; ++body ) {
-            append( (uint)_food.Stock[body] ); append( (uint)_food.Shortage[body] ); append( (uint)_food.CohortWeeks[body] );
+            append( (uint)_food.StockAt( body ) ); append( (uint)_food.Shortage[body] ); append( (uint)_food.CohortWeeks[body] );
             append( (_food.Rationing[body] ? 1u : 0u) | (_food.Warned[body] ? 2u : 0u) );
             foreach ( int count in _food.Cohorts( body ) ) append( (uint)count );
         }

@@ -31,7 +31,7 @@ internal sealed partial class FleetHud {
     internal void RecordGalaxy( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload,
         int currentSystem, int width, int height, bool frontier, bool charted, ReadOnlySpan<int> hulls,
         GalaxyRoute route, int campaignTick, float speed, bool paused, Briefing? briefing = null, FleetSimulation? roster = null,
-        CommandSelection? selected = null, int rosterPage = 0, ReadOnlySpan<FleetTransit> transfers = default, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, FleetCampaign? campaign = null, GalaxyView chart = default, int hovered = -1 ) {
+        CommandSelection? selected = null, int rosterPage = 0, ReadOnlySpan<FleetTransit> transfers = default, ReadOnlySpan<MinorNotice> notices = default, long noticeNow = 0, FleetCampaign? campaign = null, GalaxyView chart = default, int hovered = -1, FleetClockSample clock = default ) {
         if ( width < 350 || height < 240 ) return;
         _calendar = campaign?.Calendar ?? roster?.FrontierProgression ?? false;
         _canvas.Begin( width, height );
@@ -41,7 +41,7 @@ internal sealed partial class FleetHud {
         _canvas.Text( "GALAXY MAP", 47, 24, 1.45f, White );
         if ( layout.Width >= 480 ) _canvas.Text( $"{CelestialSystem.SystemCount} SYSTEMS / {(chart.Zoom > 1 ? $"ZOOM {chart.Zoom:F1}X" : "OVERVIEW")}", 47, 40, .85f, Label );
         if ( layout.Width >= 720 ) _canvas.FitText( "WHEEL ZOOM / MIDDLE DRAG PAN / HOME RESET", layout.Width - 327, 23, 220, .9f, Label );
-        ClockPanel( layout, campaignTick, speed, paused, "RETURN" );
+        ClockPanel( layout, campaignTick, speed, paused, "RETURN", clock );
         var map = ChartArea( layout, frontier );
         _canvas.Text( "REGIONAL CHART", map.X + 8, map.Y + 8, .9f, Label );
         if ( frontier ) {

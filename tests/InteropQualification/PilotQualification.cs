@@ -11,6 +11,7 @@ internal static class PilotQualification {
     private const double Day = Ephemeris.Day, EconomySeconds = 1440;
 
     internal static void Run( ) {
+        VerifyOrbitPreview( );
         VerifyMoon( );
         VerifyMars( );
         VerifyMarsSurveyWindow( );
@@ -23,6 +24,23 @@ internal static class PilotQualification {
         VerifyRendezvous( );
         VerifyFuelRescue( );
         VerifyFall( );
+    }
+
+    internal static void VerifyOrbitPreview( ) {
+        int earth = Sol.Find( "earth" ), moon = Sol.Find( "moon" );
+        var (position, velocity) = Circular( earth, Sol.Radius[earth] + 400 );
+        FlightStore source = new( 1 );
+        int ship = source.Add( Drive.Hulls["Scout"], earth, position, velocity );
+        Maneuver original = new( Start + 300, new Vector3d( 0, .01, 0 ) );
+        source.Schedule( ship, original );
+        var destination = PilotGoal.Orbit( moon, Sol.Radius[moon] + 100 );
+        OrbitOrderPreview preview = new( );
+        Require( preview.CanStart( Sol, source, ship, destination, Start, 0 ), "a fueled scout can begin a lunar transfer" );
+        source.Tons[ship] = source.InertTons( ship );
+        Require( !preview.CanStart( Sol, source, ship, destination, Start, 0 ) &&
+            source.Plan[ship] == original && source.Planned[ship] && source.Position[ship] == position && source.Velocity[ship] == velocity,
+            "a fuel-infeasible candidate leaves the source flight and pending burn untouched" );
+        Console.WriteLine( "PASS: first-leg orbit preview rejects a fuel-infeasible candidate without mutating the active flight." );
     }
 
     private static Ephemeris Sol => Ephemeris.Sol;

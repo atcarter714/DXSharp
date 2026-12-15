@@ -6,5 +6,5 @@ namespace FleetBattler;
 internal sealed class ArchiveScreen( ResearchDesk archive, FleetHud hud, SceneAssets assets, FrameView view ) : IAppScreen {
     public void Draw( DesktopFrame frame ) =>
         hud.ResearchStation( archive, null, view.Viewport.Width, view.Viewport.Height, frame.Commands, assets.Hud,
-            assets.HudUploads[frame.FrameSlotIndex] );
+            assets.Uploads[frame.FrameSlotIndex].Hud );
 }

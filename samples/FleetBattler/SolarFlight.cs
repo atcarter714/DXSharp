@@ -227,6 +227,24 @@ internal sealed partial class FleetSimulation {
 
     private float StandOff( int ship ) => SideOf( ship ) == 0 && WeaponUpgrade ? 12 : 10;
 
+    // An already flying unit keeps its current goal until a replacement can be planned from its current state.
+    // Preview uses an independent flight row and pilot; a rejection never cancels burns or changes orders or AUTO.
+    bool CanReplaceOrbit( FleetSelection unit, in Order order ) {
+        ref readonly var squad = ref _squads[unit.Squad];
+        var flight = _flight!;
+        var pilots = _pilots!;
+        var preview = _orbitPreview ??= new( );
+        for ( int ship = squad.First; ship < squad.First + squad.Count; ++ship ) {
+            if ( unit.IsShip && ship != unit.Ship || !Alive( ship ) || HeldOnVoyage( ship ) || !pilots.Active[ship] ||
+                 pilots.Phase[ship] is PilotPhase.Idle or PilotPhase.Arrived or PilotPhase.Lost or PilotPhase.Stranded ) continue;
+            var goal = SolGoal( order, ship, ship - squad.First );
+            if ( _assigned![ship] != goal && !preview.CanStart( SolSystem, flight, ship, goal, SolNow, pilots.TurnSeconds ) ) return false;
+        }
+        return true;
+    }
+
+    OrbitOrderPreview? _orbitPreview;
+
     // Navigation's motion phase in Sol: orders become pilot goals, the flight system moves every ship by the time this
     // tick spans, the pilots plan their next burns, and the ships' world positions follow their rows.
     private void MoveSolShips( ) {

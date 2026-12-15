@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using FleetBattler;
 using DXSharp.Framework.Workloads;
+using DXSharp.Framework.Rendering;
 using Ephemeris = FleetBattler.Orbits.Ephemeris;
 using PilotPhase = FleetBattler.Orbits.PilotPhase;
 
@@ -21,6 +22,26 @@ internal static class FleetQualification {
         check( );
     }
 
+    static void VerifyRenderGraph( ) {
+        var graph = new RenderGraph<int>();
+        graph.AddPass( "HUD", _ => { }, layer: 0 ).After( "Geometry" );
+        graph.AddPass( "Geometry", _ => { }, layer: 20 ).After( "Prepare" );
+        graph.AddPass( "Prepare", _ => { }, layer: 10 );
+        graph.AddPass( "Independent", _ => { }, layer: 5 );
+        var compiled = graph.Compile();
+        Require( compiled.Order.SequenceEqual( new[] { "Independent", "Prepare", "Geometry", "HUD" } ),
+            "render graph honors dependencies before ready-pass layers" );
+        graph.AddPass( "Later", _ => { } );
+        Require( compiled.Order.Count == 4, "compiled graph is a snapshot of its declarations" );
+
+        var cycle = new RenderGraph<int>();
+        cycle.AddPass( "A", _ => { } ).After( "B" );
+        cycle.AddPass( "B", _ => { } ).After( "A" );
+        bool rejected = false;
+        try { cycle.Compile(); } catch ( InvalidOperationException ) { rejected = true; }
+        Require( rejected, "render graph rejects dependency cycles" );
+    }
+
     internal static void Run( ) {
         Require( Pacing.CalendarMinutesPerTick == Pacing.GameMinutesPerTick && Pacing.TicksPerDay == SolarCatalog.TicksPerDay,
             "the game steps one calendar minute a tick" );
@@ -31,6 +52,10 @@ internal static class FleetQualification {
         Require( first.BeforeOrder == changed.BeforeOrder && first.AfterOrder != changed.AfterOrder,
             "a changed order first diverges after its tick" );
 
+        VerifyRenderGraph( );
+        RenderGraphQualification.Run( );
+        VerifyFoodInventory( );
+        VerifyFreighterPolicy( );
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );
@@ -119,6 +144,53 @@ internal static class FleetQualification {
         VerifyProximaTrueScale( );
         VerifyGeneratedSystems( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
+    }
+
+    internal static void VerifyFoodEconomy( ) {
+        VerifyFoodInventory( );
+        VerifyFreighterPolicy( );
+        AtDayWarp( VerifyFoodLoop );
+        VerifyFoundingProvisions( );
+        AtDayWarp( VerifyFarms );
+        AtDayWarp( VerifyOrganizations );
+    }
+
+    static void VerifyFreighterPolicy( ) {
+        FoodFreightObservation[] worlds = [
+            default, new( 200, 8, true, true ), new( 120, 5, true, true ), new( 100, 5, true, true ), new( 30, 1, true, false )
+        ];
+        Require( FreighterPolicy.Choose( worlds, -1, 26 ) is { Origin: 1, Destination: 2 },
+            "a freighter chooses the largest exporter, skips served or unreachable routes and keeps body order on ties" );
+        Require( FreighterPolicy.Choose( worlds, 3, 26 ) is { Origin: 3, Destination: 2 } &&
+            FreighterPolicy.Choose( worlds, 3, 4 ) is null, "a preferred exporter and shortage horizon constrain autonomous freight" );
+        Console.WriteLine( "PASS: deterministic autonomous freight decisions and shortage cutoff." );
+    }
+
+    static void VerifyFoodInventory( ) {
+        FoodStore food = new( 2 );
+        food.InitializeStock( 0, 100 );
+        food.InitializeStock( 1, 18 );
+        FoodRoute route = new( 0, 0, 1, 0, 2, RouteLeg.Outbound, 0, 0 );
+        food.LoadCargo( ref route, 60, 10 );
+        food.DeliverCargo( ref route, 20 );
+        Require( food.StockAt( 0 ) == 40 && food.StockAt( 1 ) == 20 && route.Aboard == 58 && route.Delivered == 2,
+            "cargo leaves the origin once, and food that does not fit stays aboard" );
+        food.AdjustCargoForFleetSize( ref route, 1 );
+        food.AdjustCargoForFleetSize( ref route, 1 );
+        food.ReturnCargo( ref route, 70 );
+        food.ReturnCargo( ref route, 70 );
+        Require( food.Lost == 29 && food.StockAt( 0 ) == 69 && route.Aboard == 0,
+            "losing a hull and returning cargo account for each unit once" );
+        food.SettleWeek( 0, demand: 5, production: 6, capacity: 65 );
+        food.SettleWeek( 1, demand: 24, production: 0, capacity: 20 );
+        Require( food.LastWeek( 0 ) is { Exported: 60, Returned: 29, Produced: 6, Consumed: 5, Overflow: 5 } &&
+            food.LastWeek( 1 ) is { Delivered: 2, Consumed: 20, Shortfall: 4 } &&
+            food.StockAt( 0 ) + food.StockAt( 1 ) + route.Aboard + food.Lost == 118 + 6 - 5 - 20 - 5,
+            "weekly ledgers conserve stock across transfer, production, consumption, overflow, and loss" );
+        food.LoadCargo( ref route, 10, 55 );
+        food.LoseRoute( ref route );
+        Require( !route.Active && food.StockAt( 0 ) == 55 && food.Lost == 39, "closing a wrecked route records its remaining cargo" );
+        Console.WriteLine( "PASS: food inventory conservation across loading, delivery, returns, loss and weekly settlement." );
     }
 
     private static void VerifyFormations( ) {
@@ -596,7 +668,7 @@ internal static class FleetQualification {
             flight.Tons[recipient] == 30 && flight.Tons[donor] == 19, "fuel transfer respects recipient capacity" );
     }
 
-    private static void VerifyClock( ) {
+    internal static void VerifyClock( ) {
         var fleet = new FleetSimulation( 12, 37 );
         var clock = new FleetClock( );
         fleet.Move( new FleetSelection( 0, 0 ), Vector2.Zero );
@@ -621,6 +693,8 @@ internal static class FleetQualification {
         clock.Advance( fleet, 1.0 / 60, FleetClock.MaxSpeed, paused: false,
             afterStep: () => Thread.SpinWait( 100 ), workBudget: TimeSpan.FromTicks( 1 ) );
         Require( fleet.Tick == before + 1, "a busy frame yields after finishing its current simulation tick" );
+        Require( clock.Sample is { AchievedWarp: 1, PendingTicks: >= 254, DiscardedTicks: 0, Behind: true },
+            "warp reporting distinguishes requested speed from the step completed and the pending work" );
         clock.Advance( fleet, 0, FleetClock.MaxSpeed, paused: false );
         Require( fleet.Tick - before is 255 or 256, "yielding keeps the unprocessed ticks available for the next frame" );
         // A world too busy to keep up at 256x is held to a steady pace and banks no backlog, so bringing the speed down
@@ -637,6 +711,8 @@ internal static class FleetQualification {
         busy.Advance( fleet, 1.0 / 60, FleetClock.DefaultSpeed, paused: false, workBudget: TimeSpan.FromMilliseconds( 6 ) );
         Require( behind > 20 && fleet.Tick - before <= 2,
             $"slowing down from a run behind the clock takes hold at once ({behind} of 30 frames behind, {fleet.Tick - before} ticks after)" );
+        Require( busy.Sample.DiscardedTicks > 0, "dropping accumulated time reports work that was discarded rather than queued" );
+        Console.WriteLine( $"PASS: warp pacing through 256x; {behind} of 30 budgeted frames behind, then {busy.Sample.AchievedWarp:F1}x after slowing." );
     }
 
     private static void VerifyMarsConstruction( ) {
@@ -720,7 +796,7 @@ internal static class FleetQualification {
         Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
     }
 
-    private static void VerifyScoutToMars( ) {
+    internal static void VerifyScoutToMars( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
         double start = fleet.SolNow;
@@ -748,6 +824,18 @@ internal static class FleetQualification {
             !FleetHud.OrbitLabelStationary( phobosRadius, phobosPeriod, 10_000, 32 ),
             "Phobos keeps a host-relative label only when its orbit sweeps across the map quickly" );
         int departure = fleet.DepartureTicks( scout );
+        AdvanceUntil( fleet, () => fleet.SolRouteBurning( scout ),
+            "the first Mars departure burn begins", departure + Pacing.Ticks( 10 ) );
+        ulong beforeReturn = fleet.StateHash( );
+        int beforeArrival = fleet.ScheduledArrivalTicks( scout );
+        int earth = FleetSimulation.Homeworld;
+        Require( !fleet.Orbit( scout, earth ) && fleet.StateHash( ) == beforeReturn &&
+            fleet.Plan( scout ).Body == mars && fleet.ScheduledArrivalTicks( scout ) == beforeArrival && fleet.SolRouteBurning( scout ),
+            "an Earth reroute rejected during a finite burn preserves the Mars trajectory" );
+        Require( fleet.Orbit( scout, mars ) && fleet.Plan( scout ).Body == mars &&
+            fleet.ScheduledArrivalTicks( scout ) == beforeArrival && fleet.SolRouteBurning( scout ) &&
+            fleet.BeginSurvey( scout, mars ), "reissuing the current Mars orbit keeps the finite burn and arrival plan" );
+        Console.WriteLine( "PASS: the rejected Earth reroute and Mars orbit reissue preserve the active Mars departure." );
         AdvanceUntil( fleet, () => fleet.SolHost( fleet.Center( scout ) ) == 0,
             "the starting scout leaves Earth's sphere after the launch window", departure + Pacing.Ticks( 20 ) );
         AdvanceUntil( fleet, () => fleet.RouteTicks( scout ) == 0 || fleet.RoutePhase( scout ) == NavigationPhase.Stranded,

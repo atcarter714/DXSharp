@@ -37,9 +37,10 @@ internal ref struct FlightHudFrame {
     internal float Speed = 1;
     internal bool Paused;
     internal int CampaignTick;
+    internal FleetClockSample Clock { get; init; }
 
-    // Messages: a status override for the bottom bar, a hostile contact banner, and the corner notices.
-    internal string? Notice, HostileAlert;
+    // Messages: a hostile contact banner and the corner notices.
+    internal string? HostileAlert;
     internal bool OreShort;
     internal ReadOnlySpan<MinorNotice> Notices;
     internal long NoticeNow;
