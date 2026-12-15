@@ -6,11 +6,11 @@ using DXSharp.Interop;
 namespace DXSharp.Graphics;
 
 /// <summary>An owning GPU resource. Buffer read/write methods copy data within a scoped native mapping.</summary>
-public sealed unsafe class GpuResource : GraphicsObject {
+public unsafe class GpuResource : GraphicsObject {
     internal readonly ComOwner<ID3D12Resource> Native;
-    /// <summary>Whether this buffer was created for unordered access.</summary>
+    /// <summary>Whether this resource was created for unordered access.</summary>
     public bool SupportsUnorderedAccess { get; internal init; }
-    /// <summary>The size of a buffer; zero for swap-chain textures.</summary>
+    /// <summary>The size of a buffer; zero for textures.</summary>
     public ulong SizeInBytes { get; }
     /// <summary>The memory placement of this resource.</summary>
     public BufferMemory Memory { get; }
@@ -131,6 +131,15 @@ public sealed unsafe partial class GraphicsDevice {
         ResourceState initialState, D3D12_HEAP_FLAGS heapFlags = 0, D3D12_CLEAR_VALUE? optimizedClear = null ) {
         var placement = (BufferMemory)memory.Type;
         if ( !Enum.IsDefined( placement ) ) throw new ArgumentException( "Use a default, upload, or readback heap.", nameof(memory) );
+        return new( CreateCommittedResourceOwner( description, memory, initialState, heapFlags, optimizedClear ),
+            description.Dimension == D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ? description.Width : 0, placement ) {
+            DeviceIdentity = DeviceIdentity,
+            SupportsUnorderedAccess = (description.Flags & D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0
+        };
+    }
+
+    ComOwner<ID3D12Resource> CreateCommittedResourceOwner( in D3D12_RESOURCE_DESC description, in D3D12_HEAP_PROPERTIES memory,
+        ResourceState initialState, D3D12_HEAP_FLAGS heapFlags, D3D12_CLEAR_VALUE? optimizedClear ) {
         var resourceDescription = description;
         var heapDescription = memory;
         var clear = optimizedClear.GetValueOrDefault( );
@@ -139,10 +148,6 @@ public sealed unsafe partial class GraphicsDevice {
         Results.Check( Native.Interface.CreateCommittedResource( &heapDescription, heapFlags, &resourceDescription,
             (D3D12_RESOURCE_STATES)initialState, optimizedClear.HasValue ? &clear : null, &id, (void**)&pointer ),
             "CreateCommittedResource" );
-        return new( ComOwner<ID3D12Resource>.Adopt( pointer ),
-            description.Dimension == D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ? description.Width : 0, placement ) {
-            DeviceIdentity = DeviceIdentity,
-            SupportsUnorderedAccess = (description.Flags & D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0
-        };
+        return ComOwner<ID3D12Resource>.Adopt( pointer );
     }
 }

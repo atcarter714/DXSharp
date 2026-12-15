@@ -53,6 +53,7 @@ internal static class FleetQualification {
             "a changed order first diverges after its tick" );
 
         VerifyRenderGraph( );
+        RenderGraphQualification.Run( );
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );

@@ -14,44 +14,90 @@ public enum RenderAccess {
 
 /// <summary>Logical whole-resource identity. Instances belong to a single graph.</summary>
 public sealed class RenderResource {
-    internal RenderResource(string name, GpuResource? fixedResource) {
+    internal RenderResource(object owner, string name, GpuResource? fixedResource) {
+        Owner = owner;
         Name = name;
         FixedResource = fixedResource;
     }
     /// <summary>Diagnostic name of the imported resource.</summary>
     public string Name { get; }
+    internal object Owner { get; }
     internal GpuResource? FixedResource { get; }
 }
 
-/// <summary>Per-execution physical bindings for a compiled graph's logical imports.</summary>
+/// <summary>Reusable physical bindings for logical imports from one graph.</summary>
+/// <remarks>Use a separate instance for each concurrent recording. Bindings are frozen while recording.</remarks>
 public sealed class RenderBindings {
-    readonly Dictionary<RenderResource, GpuResource> resources = new();
+    readonly object _gate = new();
+    readonly Dictionary<RenderResource, GpuResource> _resources = new();
+    readonly HashSet<GpuResource> _seen = new(ReferenceEqualityComparer.Instance);
+    object? _owner;
+    bool _recording;
 
     /// <summary>Binds or replaces a dynamic resource. The graph borrows the allocation.</summary>
     public void Set(RenderResource handle, GpuResource resource) {
         ArgumentNullException.ThrowIfNull(handle);
         ArgumentNullException.ThrowIfNull(resource);
-        if (handle.FixedResource is not null) throw new InvalidOperationException("Cannot replace a fixed import.");
-        resources[handle] = resource;
+        lock (_gate) {
+            if (_recording) throw new InvalidOperationException("Cannot change render bindings while recording.");
+            if (handle.FixedResource is not null) throw new InvalidOperationException("Cannot replace a fixed import.");
+            if (_owner is not null && !ReferenceEquals(_owner, handle.Owner))
+                throw new ArgumentException("The handle belongs to a different render graph.", nameof(handle));
+            _resources[handle] = resource;
+            _owner = handle.Owner;
+        }
     }
 
     internal GpuResource Resolve(RenderResource handle) =>
-        handle.FixedResource ?? (resources.TryGetValue(handle, out var resource) ? resource :
+        handle.FixedResource ?? (_resources.TryGetValue(handle, out var resource) ? resource :
             throw new InvalidOperationException($"Missing render resource binding '{handle.Name}'."));
+
+    internal void Begin(object owner, GraphicsCommandList commands, ReadOnlySpan<RenderImport> imports) {
+        lock (_gate) {
+            if (_recording) throw new InvalidOperationException("Render bindings are already in use.");
+            if (_owner is not null && !ReferenceEquals(_owner, owner))
+                throw new ArgumentException("The bindings belong to a different render graph.");
+            try {
+                foreach (var import in imports) {
+                    var resource = Resolve(import.Handle);
+                    import.Validate(commands, resource);
+                    if (!_seen.Add(resource)) throw new InvalidOperationException($"Aliased render resource '{import.Handle.Name}'.");
+                }
+                _recording = true;
+            } finally { _seen.Clear(); }
+        }
+    }
+
+    internal void End() {
+        lock (_gate) _recording = false;
+    }
+}
+
+internal readonly record struct RenderImport(RenderResource Handle, bool RequiresUnorderedAccess) {
+    internal void Validate(GraphicsCommandList commands, GpuResource resource) {
+        commands.RequireSameDevice(resource);
+        if (RequiresUnorderedAccess && !resource.SupportsUnorderedAccess)
+            throw new InvalidOperationException($"Render resource '{Handle.Name}' does not support unordered access.");
+    }
 }
 
 /// <summary>Builds a single-queue frame graph. Resources are borrowed, never disposed by the graph.</summary>
 public sealed class RenderGraph<TFrame> {
+    readonly object _owner = new();
     readonly List<Pass> _passes = [];
     readonly Dictionary<string, Pass> _names = new(StringComparer.Ordinal);
     readonly Dictionary<RenderResource, (ResourceState Initial, ResourceState Final)> _resources = new();
     readonly Dictionary<GpuResource, RenderResource> _fixed = new(ReferenceEqualityComparer.Instance);
     readonly HashSet<string> _resourceNames = new(StringComparer.Ordinal);
+    int _nextFixedName;
 
     /// <summary>Imports a resource with its state at entry and required state at exit.</summary>
     public RenderGraph<TFrame> Import(GpuResource resource, ResourceState initial, ResourceState final) {
         ArgumentNullException.ThrowIfNull(resource);
-        var handle = new RenderResource($"Fixed{_fixed.Count}", resource);
+        if (_fixed.ContainsKey(resource)) throw new ArgumentException("The resource is already imported.", nameof(resource));
+        string name;
+        do { name = $"Fixed{_nextFixedName++}"; } while (!_resourceNames.Add(name));
+        var handle = new RenderResource(_owner, name, resource);
         _fixed.Add(resource, handle);
         _resources.Add(handle, (initial, final));
         return this;
@@ -61,7 +107,7 @@ public sealed class RenderGraph<TFrame> {
     public RenderResource Import(string name, ResourceState initial, ResourceState final) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!_resourceNames.Add(name)) throw new ArgumentException($"Duplicate render resource '{name}'.", nameof(name));
-        RenderResource handle = new(name, null);
+        RenderResource handle = new(_owner, name, null);
         _resources.Add(handle, (initial, final));
         return handle;
     }
@@ -76,7 +122,7 @@ public sealed class RenderGraph<TFrame> {
     public Pass AddPass(string name, Action<TFrame> record, int layer = 0) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(record);
-        Pass pass = new(name, record, layer, ResolveFixed);
+        Pass pass = new(name, record, layer, _owner, ResolveFixed);
         _names.Add(name, pass);
         _passes.Add(pass);
         return pass;
@@ -90,12 +136,14 @@ public sealed class RenderGraph<TFrame> {
         internal readonly List<string> Dependencies = [];
         internal readonly Dictionary<RenderResource, (ResourceState State, RenderAccess Access)> Uses = new();
         readonly Func<GpuResource, RenderResource> _resolve;
+        readonly object _owner;
 
         // Concrete resources may be imported after pass declaration, as in the original API.
         internal readonly Dictionary<GpuResource, (ResourceState State, RenderAccess Access)> FixedUses = new(ReferenceEqualityComparer.Instance);
 
-        internal Pass(string name, Action<TFrame> record, int layer, Func<GpuResource, RenderResource> resolve) {
+        internal Pass(string name, Action<TFrame> record, int layer, object owner, Func<GpuResource, RenderResource> resolve) {
             _resolve = resolve;
+            _owner = owner;
             Name = name;
             Record = record;
             Layer = layer;
@@ -122,6 +170,8 @@ public sealed class RenderGraph<TFrame> {
         /// <summary>Declares a logical whole-resource access.</summary>
         public Pass Use(RenderResource resource, ResourceState state, RenderAccess access) {
             ArgumentNullException.ThrowIfNull(resource);
+            if (!ReferenceEquals(_owner, resource.Owner))
+                throw new ArgumentException("The handle belongs to a different render graph.", nameof(resource));
             if (!Enum.IsDefined(access)) throw new ArgumentOutOfRangeException(nameof(access));
             Uses.Add(resource, (state, access));
             return this;
@@ -163,7 +213,8 @@ public sealed class RenderGraph<TFrame> {
         }
 
         var uses = _passes.Select(pass => pass.SnapshotUses()).ToArray();
-        Dictionary<RenderResource, List<(int Pass, ResourceState State, RenderAccess Access)>> history = new();
+        HashSet<RenderResource> unordered = [];
+        Dictionary<RenderResource, AccessFrontier> hazards = new();
         for (int i = 0; i < count; ++i) {
             var pass = _passes[i];
             foreach (string name in pass.Dependencies) {
@@ -172,13 +223,11 @@ public sealed class RenderGraph<TFrame> {
                 Edge(predecessor, i);
             }
             foreach (var (resource, use) in uses[i]) {
+                if (use.State == ResourceState.UnorderedAccess) unordered.Add(resource);
                 if (!_resources.ContainsKey(resource))
                     throw new InvalidOperationException($"Pass '{pass.Name}' uses an unimported resource.");
-                if (!history.TryGetValue(resource, out var prior)) history.Add(resource, prior = []);
-                foreach (var previous in prior)
-                    if (previous.Access != RenderAccess.Read || use.Access != RenderAccess.Read || previous.State != use.State)
-                        Edge(previous.Pass, i);
-                prior.Add((i, use.State, use.Access));
+                if (!hazards.TryGetValue(resource, out var frontier)) hazards.Add(resource, frontier = new());
+                frontier.Add(i, use.State, use.Access, Edge);
             }
         }
 
@@ -210,12 +259,35 @@ public sealed class RenderGraph<TFrame> {
 
         List<CompiledRenderGraph<TFrame>.Barrier> final = [];
         foreach (var (resource, state) in _resources) {
+            if (state.Initial == ResourceState.UnorderedAccess || state.Final == ResourceState.UnorderedAccess)
+                unordered.Add(resource);
             var previous = states[resource];
             if (previous.State != state.Final) final.Add(new(resource, previous.State, state.Final, false));
             else if (state.Final == ResourceState.UnorderedAccess && previous.Access != RenderAccess.Read)
                 final.Add(new(resource, state.Final, state.Final, true));
         }
-        return new(steps.ToArray(), final.ToArray(), _resources.Keys.ToArray());
+        RenderImport[] imports = _resources.Keys.Select(handle => new RenderImport(handle, unordered.Contains(handle))).ToArray();
+        return new(_owner, steps.ToArray(), final.ToArray(), imports);
+    }
+
+    // A write is its own frontier. Consecutive readers in the same state form a frontier together.
+    // Every pass in a frontier waits for the preceding one, so older conflicts are transitively ordered.
+    sealed class AccessFrontier {
+        List<int> _current = [];
+        List<int> _preceding = [];
+        ResourceState _state;
+        RenderAccess _access;
+
+        internal void Add(int pass, ResourceState state, RenderAccess access, Action<int, int> edge) {
+            if (access != RenderAccess.Read || _access != RenderAccess.Read || state != _state) {
+                (_preceding, _current) = (_current, _preceding);
+                _current.Clear();
+                _access = access;
+                _state = state;
+            }
+            foreach (int predecessor in _preceding) edge(predecessor, pass);
+            _current.Add(pass);
+        }
     }
 }
 
@@ -234,21 +306,37 @@ public sealed class CompiledRenderGraph<TFrame> {
 
     internal readonly record struct Step(string Name, Action<TFrame> Record, Barrier[] Barriers);
     readonly Step[] _steps;
+    readonly object _owner;
     readonly Barrier[] _final;
     readonly IReadOnlyList<string> _order;
-    readonly RenderResource[] _resources;
+    readonly RenderImport[] _imports;
     readonly bool _dynamic;
 
-    internal CompiledRenderGraph(Step[] steps, Barrier[] final, RenderResource[] resources) {
-        _resources = resources;
-        _dynamic = resources.Any(resource => resource.FixedResource is null);
+    internal CompiledRenderGraph(object owner, Step[] steps, Barrier[] final, RenderImport[] imports) {
+        _owner = owner;
+        _imports = imports;
+        _dynamic = imports.Any(import => import.Handle.FixedResource is null);
         _steps = steps;
         _final = final;
         _order = Array.AsReadOnly(steps.Select(step => step.Name).ToArray());
+        int barriers = final.Length;
+        int uav = final.Count(barrier => barrier.Uav);
+        foreach (var step in steps) {
+            barriers += step.Barriers.Length;
+            uav += step.Barriers.Count(barrier => barrier.Uav);
+        }
+        TransitionCount = barriers - uav;
+        UavBarrierCount = uav;
     }
 
     /// <summary>Compiled execution order, useful for diagnostics and tooling.</summary>
     public IReadOnlyList<string> Order => _order;
+
+    /// <summary>Number of whole-resource transitions recorded per execution, including exit transitions.</summary>
+    public int TransitionCount { get; }
+
+    /// <summary>Number of UAV barriers recorded per execution, including exit barriers.</summary>
+    public int UavBarrierCount { get; }
 
     /// <summary>Records all passes and exit barriers into the supplied command list.</summary>
     public void Execute(GraphicsCommandList commands, TFrame frame) => Execute(commands, frame, null);
@@ -256,17 +344,21 @@ public sealed class CompiledRenderGraph<TFrame> {
     /// <summary>Records with physical bindings. Distinct handles must not alias a physical allocation.</summary>
     public void Execute(GraphicsCommandList commands, TFrame frame, RenderBindings? bindings) {
         ArgumentNullException.ThrowIfNull(commands);
+        commands.RequireDirectRecording();
         if (_dynamic) {
             ArgumentNullException.ThrowIfNull(bindings);
-            HashSet<GpuResource> seen = new(ReferenceEqualityComparer.Instance);
-            foreach (var handle in _resources)
-                if (!seen.Add(bindings.Resolve(handle)))
-                    throw new InvalidOperationException($"Aliased render resource '{handle.Name}'.");
+            bindings.Begin(_owner, commands, _imports);
+        } else {
+            foreach (var import in _imports) import.Validate(commands, import.Handle.FixedResource!);
         }
-        foreach (var step in _steps) {
-            foreach (var barrier in step.Barriers) barrier.Record(commands, bindings);
-            step.Record(frame);
+        try {
+            foreach (var step in _steps) {
+                foreach (var barrier in step.Barriers) barrier.Record(commands, bindings);
+                step.Record(frame);
+            }
+            foreach (var barrier in _final) barrier.Record(commands, bindings);
+        } finally {
+            if (_dynamic) bindings!.End();
         }
-        foreach (var barrier in _final) barrier.Record(commands, bindings);
     }
 }

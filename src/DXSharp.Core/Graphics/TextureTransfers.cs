@@ -36,16 +36,15 @@ public readonly record struct TextureSubresourceData( ReadOnlyMemory<byte> Data,
 
 /// <summary>A sampled texture with explicit mip/array layout and a pooled SRV.</summary>
 /// <remarks>Initial state is CopyDestination. Callers track transitions and cross-queue ordering. No mip generation or file decoding is implicit.</remarks>
-public sealed class Texture2D : GraphicsObject {
-    internal readonly GpuResource Resource;
+public sealed class Texture2D : GpuResource {
     internal readonly DescriptorAllocation View;
     internal readonly TextureTransferLayout Layout;
     /// <summary>The immutable resource and sampling description.</summary>
     public Texture2DDescription Description { get; }
-    internal Texture2D( GpuResource resource, DescriptorAllocation view, Texture2DDescription description, TextureTransferLayout layout ) : base( resource ) {
-        Resource = resource; View = view; Description = description; Layout = layout; DeviceIdentity = resource.DeviceIdentity;
+    internal Texture2D( ComOwner<ID3D12Resource> owner, DescriptorAllocation view, Texture2DDescription description,
+        TextureTransferLayout layout ) : base( owner, 0, BufferMemory.Default ) {
+        View = view; Description = description; Layout = layout;
     }
-    internal override ComReference Retain( ) => Resource.Retain( );
     /// <summary>Releases public resource and descriptor owners. Recordings retain their own leases.</summary>
     public override void Dispose( ) { View.Dispose( ); base.Dispose( ); }
 }
@@ -133,9 +132,9 @@ public sealed unsafe partial class GraphicsDevice {
     /// <summary>Creates a render-target view for a texture created with <see cref="CreateRenderTexture(Texture2DDescription, DescriptorPool)"/>.</summary>
     public RenderTargetView CreateRenderTargetView( Texture2D texture, DescriptorHeap heap, uint index ) {
         ArgumentNullException.ThrowIfNull( texture );
-        if ( (texture.Resource.Native.Interface.GetDesc().Flags & D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) == 0 )
+        if ( (texture.Native.Interface.GetDesc().Flags & D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) == 0 )
             throw new ArgumentException( "The texture must support rendering.", nameof(texture) );
-        return CreateRenderTargetView( texture.Resource, heap, index );
+        return CreateRenderTargetView( (GpuResource)texture, heap, index );
     }
 
     private Texture2D CreateTexture2D( Texture2DDescription description, DescriptorPool descriptors, bool renderTarget,
@@ -163,7 +162,6 @@ public sealed unsafe partial class GraphicsDevice {
         fixed ( D3D12_PLACED_SUBRESOURCE_FOOTPRINT* f = footprints ) fixed ( uint* r = rows ) fixed ( ulong* b = bytes )
             Native.Interface.GetCopyableFootprints( &native, 0, (uint)count, 0, f, r, b, &size );
         if ( size == ulong.MaxValue || size == 0 ) throw new NotSupportedException( "The resource has no valid copy layout." );
-        using var resourceCleanup = new ResourceCreation( );
         var memory = new D3D12_HEAP_PROPERTIES { Type = D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask = 1, VisibleNodeMask = 1 };
         D3D12_CLEAR_VALUE? optimizedClear = null;
         if ( optimizedClearColor is { } color ) {
@@ -174,9 +172,8 @@ public sealed unsafe partial class GraphicsDevice {
             clear.Anonymous.Color[3] = color.W;
             optimizedClear = clear;
         }
-        var resource = CreateCommittedResource( native, memory, ResourceState.CopyDestination, optimizedClear: optimizedClear );
-        resourceCleanup.Resource = resource;
         var view = descriptors.Allocate( );
+        ComOwner<ID3D12Resource>? owner = null;
         try {
             D3D12_SHADER_RESOURCE_VIEW_DESC? srv = null;
             if ( description.Cube ) {
@@ -186,14 +183,17 @@ public sealed unsafe partial class GraphicsDevice {
                 else { cube.Anonymous.TextureCubeArray.MipLevels = description.MipLevels; cube.Anonymous.TextureCubeArray.NumCubes = (uint)description.ArraySize / 6; }
                 srv = cube;
             }
-            CreateShaderResourceView( resource, view, description: srv );
-            var result = new Texture2D( resource, view, description, new( footprints, rows, bytes, size ) );
-            resourceCleanup.Resource = null; return result;
-        } catch { view.Dispose( ); throw; }
-    }
-    private sealed class ResourceCreation : IDisposable {
-        internal GpuResource? Resource;
-        public void Dispose( ) => Resource?.Dispose( );
+            owner = CreateCommittedResourceOwner( native, memory, ResourceState.CopyDestination, 0, optimizedClear );
+            var texture = new Texture2D( owner, view, description, new( footprints, rows, bytes, size ) ) {
+                DeviceIdentity = DeviceIdentity
+            };
+            CreateShaderResourceView( texture, view, description: srv );
+            return texture;
+        } catch {
+            view.Dispose( );
+            owner?.Dispose( );
+            throw;
+        }
     }
 }
 
@@ -204,6 +204,8 @@ public sealed unsafe partial class GraphicsCommandList {
         Recording();
         RequireSameDevice( destination );
         RequireSameDevice( source.Resource );
+        if ( ReferenceEquals( source.Resource, destination ) )
+            throw new ArgumentException( "Source and destination must be different resources.", nameof(destination) );
         var native = source.Resource.Native.Interface.GetDesc();
         var texture = destination.Description;
         if ( native.Width != texture.Width || native.Height != texture.Height || native.Format != texture.Format ||
@@ -211,12 +213,12 @@ public sealed unsafe partial class GraphicsCommandList {
             throw new ArgumentException( "The color target and destination texture must have matching single-sample layouts.", nameof(destination) );
         Transition( source.Resource, ResourceState.RenderTarget, ResourceState.CopySource );
         Track( destination );
-        Native.Interface.CopyResource( destination.Resource.Native.Interface, source.Resource.Native.Interface );
+        Native.Interface.CopyResource( destination.Native.Interface, source.Resource.Native.Interface );
         Transition( source.Resource, ResourceState.CopySource, ResourceState.RenderTarget );
     }
 
     /// <summary>Transitions all mip/array subresources. Applications supply the actual before/after states.</summary>
-    public void Transition( Texture2D texture, ResourceState before, ResourceState after ) { RequireSameDevice( texture ); Transition( texture.Resource, before, after ); }
+    public void Transition( Texture2D texture, ResourceState before, ResourceState after ) => Transition( (GpuResource)texture, before, after );
     /// <summary>Copies supplied mip/array data into a texture already in CopyDestination state. No transition is implicit.</summary>
     public void UploadTexture( Texture2D texture, UploadRing uploads, ReadOnlySpan<TextureSubresourceData> data, uint firstSubresource = 0 ) {
         Recording( ); RequireSameDevice( texture ); ArgumentNullException.ThrowIfNull( uploads ); RequireSameDevice( uploads.Buffer );
@@ -236,7 +238,7 @@ public sealed unsafe partial class GraphicsCommandList {
                 slice.Buffer.Native.Interface.Unmap( 0, &written );
             }
         }
-        RetainAllocation( slice ); Track( texture.Resource );
+        RetainAllocation( slice ); Track( texture );
         for ( int i = 0; i < data.Length; ++i ) CopyTextureSlice( texture, firstSubresource + (uint)i, slice.Buffer, layout.Footprints[i], slice.Offset, upload: true );
     }
     /// <summary>Copies selected subresources from a CopySource texture into a bounded readback ring.</summary>
@@ -248,13 +250,13 @@ public sealed unsafe partial class GraphicsCommandList {
         var layout = texture.Layout.Select( firstSubresource, subresourceCount );
         var slice = readbacks.Allocate( layout.Size );
         try {
-            RetainAllocation( slice ); Track( texture.Resource );
+            RetainAllocation( slice ); Track( texture );
             for ( uint i = 0; i < subresourceCount; ++i ) CopyTextureSlice( texture, firstSubresource + i, slice.Buffer, layout.Footprints[i], slice.Offset, upload: false );
             return new( slice, layout, firstSubresource );
         } catch { slice.Dispose( ); throw; }
     }
     private void CopyTextureSlice( Texture2D texture, uint subresource, GpuResource buffer, D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint, ulong baseOffset, bool upload ) {
-        using var image = texture.Resource.Native.Borrow( ); using var staging = buffer.Native.Borrow( );
+        using var image = texture.Native.Borrow( ); using var staging = buffer.Native.Borrow( );
         D3D12_TEXTURE_COPY_LOCATION tex = new( ) { pResource = (ID3D12Resource_unmanaged*)image.Pointer, Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
         tex.Anonymous.SubresourceIndex = subresource;
         D3D12_TEXTURE_COPY_LOCATION buf = new( ) { pResource = (ID3D12Resource_unmanaged*)staging.Pointer, Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
@@ -263,7 +265,7 @@ public sealed unsafe partial class GraphicsCommandList {
     }
     /// <summary>Binds the texture's SRV to a graphics table and retains its descriptor range.</summary>
     public void SetGraphicsTexture( Texture2D texture, uint parameterIndex = 0 ) {
-        RequireDirectRecording( ); RequireSameDevice( texture ); Track( texture.Resource );
+        RequireDirectRecording( ); Track( texture );
         SetDescriptorHeaps( texture.View ); SetGraphicsDescriptorTable( parameterIndex, texture.View );
     }
     /// <summary>Binds consecutive single-texture root tables in one shared heap, preserving all material tables and retaining each resource/range.</summary>
@@ -275,7 +277,7 @@ public sealed unsafe partial class GraphicsCommandList {
             if (!ReferenceEquals(texture.View.Heap, textures[0].View.Heap)) throw new ArgumentException("Material textures must share one descriptor heap.", nameof(textures));
         }
         SetDescriptorHeaps(textures[0].View);
-        for (int i=0;i<textures.Length;++i) { Track(textures[i].Resource); SetGraphicsDescriptorTable(checked(firstParameter+(uint)i), textures[i].View); }
+        for (int i=0;i<textures.Length;++i) { Track(textures[i]); SetGraphicsDescriptorTable(checked(firstParameter+(uint)i), textures[i].View); }
     }
 
 }
