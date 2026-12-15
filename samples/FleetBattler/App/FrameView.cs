@@ -18,6 +18,14 @@ internal sealed class FrameView( int siteSlots ) {
     internal readonly Vector4[] SiteBadges = new Vector4[siteSlots];
     internal int SiteCount;
     internal NavigatorView? Navigator;
+    internal readonly MapHaul[] Traffic = new MapHaul[FleetSimulation.Freight.MaxVoyages + FleetSimulation.OrganizationCount];
+    internal readonly bool[] TrafficShown = new bool[FleetSimulation.Freight.MaxVoyages + FleetSimulation.OrganizationCount];
+    internal int TrafficCount;
+    internal FleetSimulation? TrafficFleet;
+
+    internal CivilianContact? PickTraffic( FleetSimulation fleet, Vector2 pixel ) => ReferenceEquals( TrafficFleet, fleet )
+        ? MapContacts.PickTraffic( Traffic.AsSpan( 0, TrafficCount ), TrafficShown.AsSpan( 0, TrafficCount ), pixel,
+            HudCanvas.ScaleFor( Viewport.Width, Viewport.Height ) ) : null;
 
     internal Vector4? WaitingDestination( FleetSimulation fleet, FleetSelection unit ) {
         if ( fleet.RoutePhase( unit ) != NavigationPhase.Window ) return null;

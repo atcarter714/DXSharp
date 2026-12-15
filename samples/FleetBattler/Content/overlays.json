@@ -5,6 +5,7 @@
     { "id": "Output", "label": "OUTPUT", "hint": "PRODUCTION PER CYCLE", "icon": "Ore" },
     { "id": "Links", "label": "LINKS", "hint": "SUPPLY LINKS HOME", "icon": "Link" },
     { "id": "Contacts", "label": "CONTACTS", "hint": "HOSTILE CONTACTS", "icon": "Target" },
+    { "id": "Traffic", "label": "TRAFFIC", "hint": "CIVILIAN TRAFFIC", "icon": "Ship" },
     { "id": "Routes", "label": "ROUTES", "hint": "PREDICTED FLIGHT PATH", "icon": "Route" }
   ]
 }

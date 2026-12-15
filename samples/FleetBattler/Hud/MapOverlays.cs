@@ -7,7 +7,8 @@ namespace FleetBattler;
 internal enum HudLayers {
     None = 0,
     Names = 1, Output = 2, Links = 4, Contacts = 8, Routes = 16,
-    All = Names | Output | Links | Contacts | Routes
+    Traffic = 32,
+    All = Names | Output | Links | Contacts | Routes | Traffic
 }
 
 internal sealed record MapOverlay( HudLayers Layer, string Label, string Hint, HudIcon Icon );
@@ -28,6 +29,11 @@ internal static class MapOverlays {
             seen |= layer;
             entries.Add( new( layer, CatalogJson.Text( row, "label", 10 ), CatalogJson.Text( row, "hint", 28 ),
                 CatalogJson.EnumId<HudIcon>( row.GetProperty( "icon" ) ) ) );
+        }
+        // Older overlay packs may only define the original five controls.
+        if ( (seen & HudLayers.Traffic) == 0 ) {
+            entries.Add( new( HudLayers.Traffic, "TRAFFIC", "CIVILIAN TRAFFIC", HudIcon.Ship ) );
+            seen |= HudLayers.Traffic;
         }
         if ( seen != HudLayers.All ) throw new InvalidDataException( $"Overlays are missing {HudLayers.All & ~seen}." );
         return entries.ToArray( );

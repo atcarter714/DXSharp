@@ -21,7 +21,6 @@ internal readonly record struct FreightHaul( int Lane, bool Back, double Launch,
 // where Sol's warships stand pays an escort fee. Freight runs at true scale in Sol only.
 internal sealed partial class FleetSimulation {
     private readonly List<FreightHaul> _hauls = new( );
-    private bool _freightOpened;
     internal static FreightTable Freight => FreightCatalog.Table;
     internal bool FreightActive => OrganizationsActive && TrueScale;
     internal ReadOnlySpan<FreightHaul> Hauls => CollectionsMarshal.AsSpan( _hauls );
@@ -44,15 +43,21 @@ internal sealed partial class FleetSimulation {
     // The belt organization that runs a lane, or -1 for the Free Merchants.
     internal static int LaneOrganization( FreightLane lane ) => Array.IndexOf( OrganizationTable.Members, lane.Operator );
 
-    // Where a hauler is at time t (heliocentric km), or null before its launch or after its arrival.
-    internal WorldPoint? HaulPosition( in FreightHaul haul, double t ) => ArcPosition( haul.Launch, haul.Arrive, haul.Start, haul.Velocity, haul.Center, t );
+    internal WorldPoint? HaulPosition( in FreightHaul haul, double t ) => HaulState( haul, t )?.Position;
 
-    private WorldPoint? ArcPosition( double launch, double arrive, Vector3d start, Vector3d velocity, int center, double t ) {
+    internal (WorldPoint Position, Vector3d Velocity)? HaulState( in FreightHaul haul, double t ) =>
+        ArcState( haul.Launch, haul.Arrive, haul.Start, haul.Velocity, haul.Center, t );
+
+    private (WorldPoint Position, Vector3d Velocity)? ArcState( double launch, double arrive, Vector3d start, Vector3d velocity, int center, double t ) {
         if ( t < launch || t > arrive ) return null;
         var system = SolSystem;
-        var (position, _) = Kepler.Propagate( start, velocity, system.Mu[center], t - launch );
-        if ( center != 0 ) position += system.PositionOf( center, t );
-        return new WorldPoint( position.X, position.Y, position.Z );
+        var (position, heading) = Kepler.Propagate( start, velocity, system.Mu[center], t - launch );
+        if ( center != 0 ) {
+            var (origin, drift) = system.StateOf( center, t );
+            position += origin;
+            heading += drift;
+        }
+        return (new WorldPoint( position.X, position.Y, position.Z ), heading);
     }
 
     // Laden haulers bound for body that arrive within days.
@@ -67,7 +72,6 @@ internal sealed partial class FleetSimulation {
     private void AdvanceFreight( ) {
         if ( !FreightActive || Tick % Pacing.TicksPerDay != 0 ) return;
         double now = SolNow;
-        if ( !_freightOpened ) OpenFreight( now );
         for ( int i = 0; i < _hauls.Count; ) {
             if ( _hauls[i].Arrive > now ) { ++i; continue; }
             var haul = _hauls[i];
@@ -77,38 +81,37 @@ internal sealed partial class FleetSimulation {
         AdvanceExpansion( now );
         int day = Tick / Pacing.TicksPerDay;
         var lanes = Freight.Lanes;
+        Span<bool> linked = stackalloc bool[_bodyStore.Count];
+        EarthFreightLinks( lanes, linked );
         for ( int lane = 0; lane < lanes.Length; ++lane ) {
-            if ( (day + lane * 3) % lanes[lane].EveryDays != 0 ) continue;
+            if ( !linked[lanes[lane].From] || !linked[lanes[lane].To] || (day + lane * 3) % lanes[lane].EveryDays != 0 ) continue;
             Launch( lane, back: false, now );
             Launch( lane, back: true, now );
         }
     }
 
-    // The first time freight runs, every lane is already busy: each hauler its schedule would have sent off since the
-    // longest trip it could be on is put in flight where it would be now, in launch order.
-    private void OpenFreight( double now ) {
-        _freightOpened = true;
-        var lanes = Freight.Lanes;
-        int day = Tick / Pacing.TicksPerDay;
-        var opening = new List<(double Launch, int Lane, bool Back)>( );
-        for ( int lane = 0; lane < lanes.Length; ++lane ) {
-            var row = lanes[lane];
-            double longest = LongestTrip( row );
-            int last = day - 1 - ((day - 1 + lane * 3) % row.EveryDays + row.EveryDays) % row.EveryDays;
-            for ( int launch = last; (day - launch) * Ephemeris.Day < longest; launch -= row.EveryDays ) {
-                double at = now - (day - launch) * Ephemeris.Day;
-                opening.Add( (at, lane, false) );
-                opening.Add( (at, lane, true) );
+    // A freight route opens once both endpoints have a settlement or finished facility and join Earth's network.
+    // Rival outposts can extend that network. Ships already underway finish even if a link closes before arrival.
+    private void EarthFreightLinks( ReadOnlySpan<FreightLane> lanes, Span<bool> linked ) {
+        Span<bool> port = stackalloc bool[linked.Length];
+        linked.Clear( );
+        port[0] = false;
+        for ( int body = 1; body < port.Length; ++body )
+            port[body] = body == Homeworld || SuppliesHome( body ) || OutpostOwner( body ) >= 0;
+        linked[Homeworld] = true;
+        bool changed;
+        do {
+            changed = false;
+            foreach ( var lane in lanes ) {
+                if ( !port[lane.From] || !port[lane.To] || linked[lane.From] == linked[lane.To] ) continue;
+                linked[lane.From] = linked[lane.To] = true;
+                changed = true;
             }
-        }
-        opening.Sort( ( a, b ) => a.Launch != b.Launch ? a.Launch.CompareTo( b.Launch ) : a.Lane != b.Lane ? a.Lane.CompareTo( b.Lane ) : a.Back.CompareTo( b.Back ) );
-        foreach ( var (at, lane, back) in opening ) Launch( lane, back, at, now, counted: false );
+        } while ( changed );
     }
 
     // Flight times tried for a launch, as fractions of the Hohmann transfer time between the two ends' orbits.
     private static ReadOnlySpan<double> TripFactors => [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6];
-
-    private double LongestTrip( FreightLane lane ) => TripFactors[^1] * HohmannSeconds( lane.From, lane.To );
 
     // The body a lane between two bodies is flown about, and the body standing in for each end in that frame (a moon of
     // another planet is flown from its planet; the frame's own body is an end only for a lane to one of its moons).
@@ -148,18 +151,14 @@ internal sealed partial class FleetSimulation {
         return (default, default);
     }
 
-    // Sends one hauler off at time at on the cheapest arc the schedule allows. counted is false while the opening traffic
-    // is being placed, which a campaign's launch counts leave out.
-    private void Launch( int laneIndex, bool back, double at, double? now = null, bool counted = true ) {
+    // Sends one hauler off at time at on the cheapest arc the schedule allows.
+    private void Launch( int laneIndex, bool back, double at ) {
         var table = Freight;
         var lane = table.Lanes[laneIndex];
         var arc = CheapestArc( lane.Origin( back ), lane.Destination( back ), at, TripFactors );
-        if ( counted ) {
-            if ( arc.Cost > lane.MaxDeltaV ) { ++HaulsHeld; return; }
-            if ( _hauls.Count >= table.MaxVoyages ) return;
-            ++HaulsLaunched;
-        }
-        else if ( arc.Cost > lane.MaxDeltaV || _hauls.Count >= table.MaxVoyages || arc.Arrive <= now ) return;
+        if ( arc.Cost > lane.MaxDeltaV ) { ++HaulsHeld; return; }
+        if ( _hauls.Count >= table.MaxVoyages ) return;
+        ++HaulsLaunched;
         _hauls.Add( new( laneIndex, back, at, arc.Arrive, arc.Start, arc.Velocity, arc.Center, lane.Load( back ) ) );
     }
 

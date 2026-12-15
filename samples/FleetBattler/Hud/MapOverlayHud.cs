@@ -134,49 +134,48 @@ internal sealed partial class FleetHud {
         }
     }
 
-    // Commercial haulers: a small route mark in their operator's colour on each one in view, and, where there is room,
-    // a tag with the operator and what it carries. Hostile contacts are drawn over them.
+    private byte[] _trafficCells = [];
+
+    // Small neutral marks keep civilian traffic readable without competing with names or hostile alerts.
+    // One mark per screen cell, with the inspected contact taking priority over other traffic.
     private void DrawHauls( Layout layout, in FlightHudFrame frame, HudPanels panels ) {
+        if ( frame.Hauls.IsEmpty ) return;
         var fleet = frame.Fleet;
         int planet = frame.Planet;
         bool selected = frame.SelectionCount != 0, flightPlan = frame.SurveyUnit is not null, details = panels.ShipDetails;
-        Span<char> tag = stackalloc char[24];
-        foreach ( var haul in frame.Hauls ) {
+        const float cellSize = 12;
+        int columns = (int)MathF.Ceiling( layout.Width / cellSize );
+        int cells = columns * (int)MathF.Ceiling( layout.Bottom / cellSize );
+        if ( cells > _trafficCells.Length ) _trafficCells = new byte[cells];
+        _trafficCells.AsSpan( 0, cells ).Clear( );
+        int inspected = -1;
+        for ( int i = 0; i < frame.Hauls.Length; ++i )
+            if ( frame.Hauls[i].Contact == panels.InspectedTraffic ) { inspected = i; break; }
+        for ( int order = -1; order < frame.Hauls.Length; ++order ) {
+            int i = order < 0 ? inspected : order;
+            if ( i < 0 || order >= 0 && i == inspected ) continue;
+            var haul = frame.Hauls[i];
             var at = haul.Pixel / _canvas.Scale;
             if ( Blocked( new( at.X - 4, at.Y - 4, 8, 8 ) ) ) continue;
-            var tint = Factions.ShipTint( haul.Operator );
-            Icon( haul.Claim ? HudIcon.Signal : HudIcon.Route, at.X - 4, at.Y - 4, 8, tint );
-            int length = HaulTag( fleet.FactionName( haul.Operator ), haul.Claim ? null : haul.Load, tag );
-            var box = new Vector4( at.X + 6, at.Y - 6, _canvas.TextWidth( length, 0.75f ) + 6, 11 );
-            if ( box.X + box.Z <= layout.Width && !Blocked( box ) && _canvas.PlaceLabel( box ) ) {
-                _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
-                _canvas.Text( tag[..length], box.X + 3, box.Y + 3, 0.75f, tint );
+            int cell = (int)(at.Y / cellSize) * columns + (int)(at.X / cellSize);
+            if ( _trafficCells[cell] != 0 ) continue;
+            _trafficCells[cell] = 1;
+            frame.HaulHits[i] = true;
+            bool focused = i == inspected;
+            Vector4 tint = focused ? SpaceDraw.Cyan : new( .55f, .68f, .72f, .75f );
+            float radius = focused ? 3 : 2;
+            _canvas.Rect( at.X - radius, at.Y - .5f, 2 * radius, 1, tint );
+            _canvas.Rect( at.X - .5f, at.Y - radius, 1, 2 * radius, tint );
+            if ( focused && haul.Heading != Vector2.Zero ) {
+                var arrow = at + haul.Heading * 11;
+                if ( Blocked( new( arrow.X - 4, arrow.Y - 4, 8, 8 ) ) ) continue;
+                int wedge = ((int)MathF.Round( MathF.Atan2( haul.Heading.Y, haul.Heading.X ) / (MathF.PI / 4) ) + 8) % 8;
+                _canvas.Icon( Pointers[wedge], arrow.X - 4, arrow.Y - 4, 8, tint );
             }
         }
 
-        bool Blocked( Vector4 box ) => box.X < 0 || box.Y < 57 || box.X + box.Z > layout.Width ||
+        bool Blocked( Vector4 box ) => box.X < 0 || box.Y < 57 || box.X + box.Z > layout.Width || box.Y + box.W > layout.Bottom ||
             layout.BlocksMapLabel( box, fleet, planet, selected, details, flightPlan );
-    }
-
-    // A hauler's tag: the last word of its operator's name and its cargo, as in "COMBINE 40 ORE"; a claim ship's says
-    // "COMBINE CLAIM".
-    private static int HaulTag( string operatorName, FreightLoad? cargoLoad, Span<char> output ) {
-        var name = operatorName.AsSpan( ).Trim( );
-        int space = name.LastIndexOf( ' ' );
-        if ( space >= 0 ) name = name[(space + 1)..];
-        name = name[..Math.Min( name.Length, 10 )];
-        for ( int i = 0; i < name.Length; ++i ) output[i] = char.ToUpperInvariant( name[i] );
-        int at = name.Length;
-        output[at++] = ' ';
-        if ( cargoLoad is not { } load ) {
-            "CLAIM".CopyTo( output[at..] );
-            return at + 5;
-        }
-        load.Units.TryFormat( output[at..], out int digits );
-        at += digits;
-        var cargo = load.Cargo == Commodity.Ore ? " ORE" : " FOOD";
-        cargo.CopyTo( output[at..] );
-        return at + cargo.Length;
     }
 
     // Hostile squads: a reticle on each one in view, tagged with its faction and strength, and a wedge at the edge of the

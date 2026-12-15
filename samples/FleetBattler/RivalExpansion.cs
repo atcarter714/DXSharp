@@ -88,7 +88,10 @@ internal sealed partial class FleetSimulation {
     }
 
     internal WorldPoint? ClaimPosition( in ClaimVoyage voyage, double t ) =>
-        ArcPosition( voyage.Launch, voyage.Arrive, voyage.Start, voyage.Velocity, voyage.Center, t );
+        ClaimState( voyage, t )?.Position;
+
+    internal (WorldPoint Position, Vector3d Velocity)? ClaimState( in ClaimVoyage voyage, double t ) =>
+        ArcState( voyage.Launch, voyage.Arrive, voyage.Start, voyage.Velocity, voyage.Center, t );
 
     // Daily: claim ships that have arrived found their outposts, or turn back where Sol got there first.
     private void AdvanceExpansion( double now ) {

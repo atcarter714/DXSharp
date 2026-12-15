@@ -2718,6 +2718,8 @@ internal static class FleetQualification {
 
     // Freight lanes: every lane is busy from the first day; each hauler flies a real arc from one end of its lane to the
     // other; raiders waiting at the busiest port take what comes in; and Sol's warships standing guard collect the fee.
+    internal static void VerifyCommercialTraffic( ) => AtDayWarp( VerifyFreightLanes );
+
     private static void VerifyFreightLanes( ) {
         var table = FleetSimulation.Freight;
         bool refused = false;
@@ -2729,12 +2731,53 @@ internal static class FleetQualification {
         Require( refused && table.Lanes.Length >= 5, "freight.json lanes load, and a lane run by raiders is refused" );
 
         var sim = new FleetSimulation( 3, 37, frontier: true );
-        sim.StartScenario( ScenarioCatalog.Load( "frontier" ) );
-        for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
-        var busy = new int[table.Lanes.Length];
-        foreach ( var haul in sim.Hauls ) ++busy[haul.Lane];
-        Require( sim.FreightActive && busy.All( count => count > 0 ),
-            $"every lane has haulers in flight on the first day ({string.Join( ", ", table.Lanes.Select( ( lane, i ) => $"{lane.Id} {busy[i]}" ) )})" );
+        var frontier = ScenarioCatalog.Load( "frontier" );
+        sim.StartScenario( frontier );
+        for ( int i = 0; i < Pacing.Ticks( 8 ); ++i ) sim.Step( );
+        Require( sim.FreightActive && sim.Hauls.IsEmpty && sim.HaulsLaunched == 0 && sim.HaulsHeld == 0,
+            "an unlinked Earth has no scheduled or backfilled freight" );
+
+        int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" ), ceres = SolarCatalog.Ceres;
+        var lunarDepot = new ScenarioColony( moon, 3, 200, [PlanetFacility.Depot] );
+        var ceresDepot = new ScenarioColony( ceres, 3, 200, [PlanetFacility.Depot] );
+        var vestaDepot = new ScenarioColony( SolarCatalog.Vesta, 3, 200, [PlanetFacility.Depot] );
+        double opening = sim.SolNow;
+        int lunarOpeningTick = sim.Tick;
+        var lunarLink = frontier with { Colonies = [lunarDepot, ceresDepot, vestaDepot] };
+        sim.Settle( lunarLink );
+        AdvanceUntil( sim, () => !sim.Hauls.IsEmpty, "the Earth–Luna freight link starts service", Pacing.Ticks( 8 ) );
+        Require( sim.Hauls.ToArray().All( haul => table.Lanes[haul.Lane].Id == "cislunar-run" && haul.Launch >= opening ),
+            "only Earth–Luna dispatches, with no older launches or service between disconnected Ceres and Vesta" );
+        var firstHaul = sim.Hauls[0];
+        sim.Step( );
+        var anchor = sim.HaulPosition( firstHaul, sim.SolNow ) ?? throw new InvalidOperationException( "the lunar haul is still in flight" );
+        var contact = new CivilianContact( firstHaul.Lane, firstHaul.Launch, firstHaul.Back );
+        MapHaul[] markers = new MapHaul[8];
+        Matrix4x4 map = Matrix4x4.CreateScale( 1e-5f );
+        Vector2 size = new( 900, 600 );
+        MapContacts.GatherHauls( sim, map, anchor, size, .25f, contact, markers, out var early );
+        int shown = MapContacts.GatherHauls( sim, map, anchor, size, .75f, contact, markers, out var late );
+        Require( early is { } && late is { OnScreen: true } && early.Value.Pixel != late.Value.Pixel &&
+            late.Value.Heading.LengthSquared( ) > .95f && late.Value.Speed > 0 && late.Value.Contact == contact,
+            "a stable voyage ID, heading and interpolated position survive between frames" );
+        bool[] hits = new bool[shown];
+        var hud = new FleetHud( );
+        var panels = new HudPanels { Layers = HudLayers.Traffic, InspectedTraffic = contact };
+        var frame = new FlightHudFrame {
+            Fleet = sim, Width = (int)size.X, Height = (int)size.Y, Planet = -1, SelectionCount = 0, WorldPerPixel = 1e4f,
+            Bodies = new Vector4[sim.Bodies.Length], Hauls = markers.AsSpan( 0, shown ), HaulHits = hits, InspectedHaul = late
+        };
+        hud.Compose( frame, panels );
+        Require( MapContacts.PickTraffic( markers.AsSpan( 0, shown ), hits, late!.Value.Pixel, 1 ) == contact &&
+            MapContacts.PickTraffic( markers.AsSpan( 0, shown ), new bool[shown], late.Value.Pixel, 1 ) is null,
+            "only a civilian marker actually drawn on screen can be picked" );
+        hits.AsSpan().Clear( );
+        panels.Layers = HudLayers.Contacts;
+        hud.Compose( frame, panels );
+        Require( !hits.Contains( true ), "the hostile overlay can stay visible while commercial markers are hidden" );
+        var layers = HudLayers.All ^ HudLayers.Traffic;
+        Require( (layers & HudLayers.Contacts) != 0 && (layers & HudLayers.Traffic) == 0 &&
+            ((HudLayers.All ^ HudLayers.Contacts) & HudLayers.Traffic) != 0, "hostile and civilian filters are independent" );
 
         // Each arc starts at its origin and ends at its destination: the planet standing in for a moon on a lane between
         // planets, the moon itself on a lane to it, or a low parking orbit about the planet.
@@ -2759,10 +2802,18 @@ internal static class FleetQualification {
             $"haulers keep leaving and arriving ({sim.HaulsLaunched} launched, {sim.HaulsDelivered} in, {sim.HaulsHeld} held for a season)" );
 
         // Raiders set down at the port they would choose themselves stay there and take the next laden hauler in.
-        int ceres = SolarCatalog.Ceres;
-        int port = sim.FreightAmbush( sim.Bodies[ceres].Center, 1000 );
+        var linked = frontier with { Raids = false, Colonies = [lunarDepot, new( mars, 3, 200, [PlanetFacility.Depot] ), ceresDepot, vestaDepot] };
+        int outerOpeningTick = sim.Tick;
+        sim.Settle( linked );
+        int port = -1;
+        for ( int day = 0; day < 1100 && port < 0; ++day ) {
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+            port = sim.FreightAmbush( sim.Bodies[ceres].Center, 1000 );
+        }
         Require( port > 0, "raiders with nothing else to take find a port worth watching" );
+        int watchTick = sim.Tick;
         sim.StationSquad( FactionId.Raiders, 3, HullRole.Corvette, port );
+        VerifyHostileContacts( sim );
         int seizedDay = -1;
         for ( int day = 0; day < 240 && seizedDay < 0; ++day ) {
             for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
@@ -2775,18 +2826,24 @@ internal static class FleetQualification {
 
         // Sol's corvettes standing guard at a busy port out in the belt see haulers in and are paid for it.
         var guarded = new FleetSimulation( 3, 37, frontier: true );
-        guarded.StartScenario( ScenarioCatalog.Load( "frontier" ) );
-        guarded.StationSquad( FactionId.Sol, 3, HullRole.Corvette, ceres );
+        guarded.StartScenario( frontier );
+        while ( guarded.Tick < lunarOpeningTick ) guarded.Step( );
+        guarded.Settle( lunarLink );
+        while ( guarded.Tick < outerOpeningTick ) guarded.Step( );
+        guarded.Settle( linked );
+        while ( guarded.Tick < watchTick ) guarded.Step( );
+        guarded.StationSquad( FactionId.Sol, 3, HullRole.Corvette, port );
         int escortedDay = -1;
-        for ( int day = 0; day < 240 && escortedDay < 0; ++day ) {
+        for ( int day = 0; day < table.WatchDays + 1 && escortedDay < 0; ++day ) {
+            guarded.PlayerFaction.Energy = 0;
             for ( int i = 0; i < Pacing.TicksPerDay; ++i ) guarded.Step( );
             if ( guarded.HaulsEscorted > 0 ) escortedDay = day;
         }
         var lane = table.Lanes[Math.Max( 0, guarded.LastEscortedLane )];
-        Require( escortedDay >= 0 && guarded.LastEscortedBody == ceres && guarded.EscortFees > 0 && guarded.HaulsSeized == 0,
+        Require( escortedDay >= 0 && guarded.LastEscortedBody == port && guarded.EscortFees > 0 && guarded.HaulsSeized == 0,
             $"a hauler in under Sol's guard pays the escort fee (day {escortedDay}, {lane.Name}, {guarded.EscortFees} energy)" );
         Console.WriteLine( $"PASS: freight lanes ({sim.Hauls.Length} haulers in flight; raiders at {sim.BodyName( port )} took one on day {seizedDay}; " +
-            $"the {lane.Name} paid {guarded.EscortFees} energy at Ceres on day {escortedDay})." );
+            $"the {lane.Name} paid {guarded.EscortFees} energy at {guarded.BodyName( port )} on day {escortedDay})." );
     }
 
     // The belt organizations race Sol for the solar system: from the expansion row's start week each sends claim ships
@@ -3682,7 +3739,7 @@ internal static class FleetQualification {
             try { using var doc = JsonDocument.Parse( json ); MapOverlays.Parse( doc.RootElement ); return false; }
             catch ( InvalidDataException ) { return true; }
         }
-        Require( MapOverlays.Parse( overlays.RootElement ).Length == 5 && Rejects( text.Replace( "\"Routes\"", "\"Names\"" ) ) &&
+        Require( MapOverlays.Parse( overlays.RootElement ).Length == 6 && Rejects( text.Replace( "\"Routes\"", "\"Names\"" ) ) &&
             Rejects( text.Replace( "\"Routes\"", "\"All\"" ) ) && Rejects( "{\"overlays\":[]}" ),
             "overlays.json lists every overlay once" );
     }

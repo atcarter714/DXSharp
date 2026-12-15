@@ -325,9 +325,9 @@ internal sealed partial class FleetHud {
             }
         }
 
-        if ( HasOverlays( fleet ) && (panels.Layers & HudLayers.Contacts) != 0 ) {
-            DrawHauls( layout, frame, panels );
-            DrawContacts( layout, frame, panels );
+        if ( HasOverlays( fleet ) ) {
+            if ( (panels.Layers & HudLayers.Traffic) != 0 ) DrawHauls( layout, frame, panels );
+            if ( (panels.Layers & HudLayers.Contacts) != 0 ) DrawContacts( layout, frame, panels );
         }
 
         if ( frame.WaitingDestination is { W: >= 0 and <= 1 } destination ) {
@@ -439,12 +439,18 @@ internal sealed partial class FleetHud {
         float instructionScale = layout.Width < 530 ? 1 : 1.16f;
         bool navigating = frame.NavigatorView is not null && Navigator( layout ) is not null;
         float instructionRight = navigating ? Navigator( layout )!.Value.X - 8 : layout.Width - 136;
-        _canvas.FitText( instruction, 23, layout.Bottom + 9, instructionRight - 23, instructionScale,
-            fleet.Won ? SpaceDraw.Cyan : fleet.Lost ? SpaceDraw.Amber : White );
-        _canvas.FitText( navigating ? "F FOLLOW  /  SHIFT F SHIP VIEW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
+        if ( frame.InspectedHaul is { } haul ) {
+            string operatorName = fleet.FactionName( haul.Operator ).ToUpperInvariant( );
+            instruction = $"{operatorName} / {(haul.Contact.Claim ? "CLAIM SHIP" : "FREIGHTER")} / {fleet.BodyName( haul.Origin )} TO {fleet.BodyName( haul.Destination )}";
+            string cargo = haul.Contact.Claim ? "" : $" / {haul.Load.Units} {haul.Load.Cargo.ToString().ToUpperInvariant()}";
+            _canvas.FitText( $"HDG {haul.Course:000} DEG / {haul.Speed:0.0} KM/S{cargo}", 23, layout.Bottom + 31,
+                instructionRight - 23, 1, Label );
+        } else _canvas.FitText( navigating ? "F FOLLOW  /  SHIFT F SHIP VIEW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
+        _canvas.FitText( instruction, 23, layout.Bottom + 9, instructionRight - 23, instructionScale,
+            fleet.Won ? SpaceDraw.Cyan : fleet.Lost ? SpaceDraw.Amber : White );
         Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.IsSol ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
         if ( navigating ) DrawNavigator( layout, fleet, frame.NavigatorView!.Value );
         if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch, panels.LedgerView );

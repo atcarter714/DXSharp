@@ -53,7 +53,6 @@ internal sealed class SystemView {
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
     // Hostile squads marked on the map this frame.
     private readonly MapContact[] _contacts = new MapContact[64];
-    private readonly MapHaul[] _hauls = new MapHaul[256];
 
     internal SystemView( SceneAssets assets, FleetHud hud, PlayerState player, FrameView view, SystemCamera camera, InputRouter input, int shipCapacity ) {
         _assets = assets;
@@ -126,6 +125,8 @@ internal sealed class SystemView {
     }
 
     void RecordHud( SceneFrame c ) {
+        _view.TrafficCount = 0;
+        _view.TrafficFleet = c.Scene.Fleet;
         var hover = Hover( c.Scene );
         _view.BodyLabels.AsSpan().Clear();
         _view.SiteBadges.AsSpan().Clear();
@@ -474,6 +475,17 @@ internal sealed class SystemView {
         }
         if ( !active.IsEmpty )
             BattleDraw.Record( frame.Commands, _assets.Markers, upload, (uint)active.Length, viewProjection, viewport.Width, viewport.Height, halfHeight, effects: false );
+        var panels = _player.Panels;
+        if ( selection.Count != 0 || _player.Planet >= 0 || (panels.Layers & HudLayers.Traffic) == 0 )
+            panels.InspectedTraffic = null;
+        MapHaul? inspectedHaul = null;
+        if ( (panels.Layers & HudLayers.Traffic) != 0 ) {
+            _view.TrafficCount = MapContacts.GatherHauls( fleet, viewProjection, scene.Origin, new( viewport.Width, viewport.Height ),
+                interpolation, panels.InspectedTraffic, _view.Traffic, out inspectedHaul );
+            if ( inspectedHaul is null ) panels.InspectedTraffic = null;
+        }
+        var haulHits = _view.TrafficShown.AsSpan( 0, _view.TrafficCount );
+        haulHits.Clear( );
         var hudFrame = new FlightHudFrame {
             Fleet = fleet, Width = viewport.Width, Height = viewport.Height,
             Selected = selected, SelectionCount = selection.Count, SelectedShips = selection.Ships, SurveyUnit = unit, Planet = _player.Planet,
@@ -483,9 +495,9 @@ internal sealed class SystemView {
             WorldPerPixel = 2 * halfHeight / viewport.Height, TrackedBody = _camera.TrackedBody,
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.IsSol ? kuiperLabels : default, Drag = drag,
-            Contacts = fleet.Frontier ? _contacts.AsSpan( 0, MapContacts.Gather( fleet, viewProjection, scene.Origin,
+            Contacts = fleet.Frontier && (panels.Layers & HudLayers.Contacts) != 0 ? _contacts.AsSpan( 0, MapContacts.Gather( fleet, viewProjection, scene.Origin,
                 new( viewport.Width, viewport.Height ), interpolation, _contacts ) ) : default,
-            Hauls = _hauls.AsSpan( 0, MapContacts.GatherHauls( fleet, viewProjection, scene.Origin, new( viewport.Width, viewport.Height ), _hauls ) ),
+            Hauls = _view.Traffic.AsSpan( 0, _view.TrafficCount ), HaulHits = haulHits, InspectedHaul = inspectedHaul,
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, Clock = _player.Clock.Sample,
             HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,
             Notices = _player.Notices, NoticeNow = Environment.TickCount64,

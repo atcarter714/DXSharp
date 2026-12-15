@@ -6,11 +6,25 @@ namespace FleetBattler;
 // along the direction to it from the middle of the screen, for the pointer at the edge.
 internal readonly record struct MapContact( Vector2 Pixel, bool OnScreen, int Squad, FactionId Faction, int Ships );
 
-// A commercial hauler in view: where it falls on screen and what it carries (FreightLanes).
-// A hauler, or (Claim) a belt organization's claim ship, on the map.
-internal readonly record struct MapHaul( Vector2 Pixel, FactionId Operator, FreightLoad Load, int Destination, bool Claim = false );
+// Identifies a voyage even after arrivals compact the underlying lists.
+internal readonly record struct CivilianContact( int Route, double Launch, bool Back = false, bool Claim = false );
+internal readonly record struct MapHaul( CivilianContact Contact, Vector2 Pixel, Vector2 Heading, FactionId Operator,
+    FreightLoad Load, int Origin, int Destination, double Speed, double Course, bool OnScreen );
 
 internal static class MapContacts {
+    internal static CivilianContact? PickTraffic( ReadOnlySpan<MapHaul> markers, ReadOnlySpan<bool> shown, Vector2 pixel, float scale ) {
+        CivilianContact? picked = null;
+        float nearest = 36 * scale * scale;
+        for ( int i = 0; i < markers.Length; ++i ) {
+            if ( !shown[i] ) continue;
+            float distance = Vector2.DistanceSquared( markers[i].Pixel, pixel );
+            if ( distance >= nearest ) continue;
+            nearest = distance;
+            picked = markers[i].Contact;
+        }
+        return picked;
+    }
+
     // At true scale a raider is far smaller than a pixel, so the map marks every hostile squad the player can see,
     // healthy or not. Squads hostile to Sol only: merchants and neutrals stay unmarked.
     internal static int Gather( FleetSimulation fleet, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions,
@@ -31,25 +45,49 @@ internal static class MapContacts {
 
     // Haulers and claim ships in flight that fall on screen. Haulers broadcast their transponders, so the map shows them in
     // any campaign.
-    internal static int GatherHauls( FleetSimulation fleet, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions, Span<MapHaul> output ) {
+    internal static int GatherHauls( FleetSimulation fleet, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions,
+        float interpolation, CivilianContact? selected, Span<MapHaul> output, out MapHaul? inspected ) {
+        inspected = null;
         if ( !fleet.FreightActive ) return 0;
-        double now = fleet.SolNow;
+        double now = fleet.SolNow - (1d - Math.Clamp( interpolation, 0, 1 )) * Pacing.CalendarMinutesPerTick * 60;
         var lanes = FleetSimulation.Freight.Lanes;
         int count = 0;
         foreach ( var haul in fleet.Hauls ) {
-            if ( count == output.Length ) break;
-            if ( fleet.HaulPosition( haul, now ) is not { } world ) continue;
-            var pixel = Place( world, origin, viewProjection, dimensions, out bool onScreen );
-            if ( onScreen ) output[count++] = new( pixel, lanes[haul.Lane].Operator, haul.Load, haul.Destination );
+            if ( fleet.HaulState( haul, now ) is not { } state ) continue;
+            var contact = new CivilianContact( haul.Lane, haul.Launch, haul.Back );
+            Add( contact, state, lanes[haul.Lane].Operator, haul.Load, haul.Origin, haul.Destination, output, ref count, ref inspected );
         }
         // A claim ship shows once Sol knows its organization: what it is racing for is news only then.
         foreach ( var voyage in fleet.ClaimVoyages ) {
-            if ( count == output.Length ) break;
-            if ( !fleet.MetOrganization( voyage.Org ) || fleet.ClaimPosition( voyage, now ) is not { } world ) continue;
-            var pixel = Place( world, origin, viewProjection, dimensions, out bool onScreen );
-            if ( onScreen ) output[count++] = new( pixel, OrganizationTable.Members[voyage.Org], default, voyage.Body, Claim: true );
+            if ( !fleet.MetOrganization( voyage.Org ) || fleet.ClaimState( voyage, now ) is not { } state ) continue;
+            var contact = new CivilianContact( voyage.Org, voyage.Launch, Claim: true );
+            Add( contact, state, OrganizationTable.Members[voyage.Org], default, FleetSimulation.Belt.Charters[voyage.Org].Home,
+                voyage.Body, output, ref count, ref inspected );
         }
         return count;
+
+        void Add( CivilianContact contact, (WorldPoint Position, Vector3d Velocity) state, FactionId owner,
+            FreightLoad load, int from, int to, Span<MapHaul> markers, ref int next, ref MapHaul? inspection ) {
+            var pixel = Place( state.Position, origin, viewProjection, dimensions, out bool visible );
+            if ( !visible && contact != selected ) return;
+            var velocity = state.Velocity;
+            var heading = visible ? ProjectHeading( state.Position, velocity, origin, viewProjection, dimensions ) : default;
+            double course = (Math.Atan2( velocity.X, velocity.Y ) * (180 / Math.PI) + 360) % 360;
+            var marker = new MapHaul( contact, pixel, heading, owner, load, from, to, velocity.Length, course, visible );
+            if ( contact == selected ) inspection = marker;
+            if ( visible && next < markers.Length ) markers[next++] = marker;
+        }
+    }
+
+    // Project the tangent at the contact rather than subtracting two quantized screen positions.
+    private static Vector2 ProjectHeading( WorldPoint position, Vector3d velocity, WorldPoint origin, Matrix4x4 matrix, Vector2 size ) {
+        var local = WorldPoint.Delta( position, origin );
+        var point = Vector4.Transform( new Vector4( local.X, local.Z, local.Y, 1 ), matrix );
+        var tangent = Vector4.Transform( new Vector4( (float)velocity.X, (float)velocity.Z, (float)velocity.Y, 0 ), matrix );
+        var direction = new Vector2( (tangent.X * point.W - point.X * tangent.W) * size.X,
+            (point.Y * tangent.W - tangent.Y * point.W) * size.Y );
+        float magnitude = direction.LengthSquared( );
+        return magnitude > 0 && float.IsFinite( magnitude ) ? direction / MathF.Sqrt( magnitude ) : default;
     }
 
     // Where a world point falls on screen. One behind the camera projects mirrored through the middle, so it is turned

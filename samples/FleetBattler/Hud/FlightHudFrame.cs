@@ -35,6 +35,8 @@ internal ref struct FlightHudFrame {
     internal ReadOnlySpan<MapContact> Contacts;
     // Commercial haulers in view (MapContacts.GatherHauls).
     internal ReadOnlySpan<MapHaul> Hauls;
+    internal Span<bool> HaulHits;
+    internal MapHaul? InspectedHaul { get; init; }
     // The clock.
     internal float Speed = 1;
     internal bool Paused;

@@ -238,7 +238,10 @@ internal sealed class InputRouter {
             if ( e.Button == MouseButtons.Left ) {
                 switch ( hit.Action ) {
                     case HudAction.Pause: _player.Paused = !_player.Paused; break;
-                    case HudAction.ToggleLayer: _player.Panels.Layers ^= (HudLayers)hit.Index; break;
+                    case HudAction.ToggleLayer:
+                        _player.Panels.Layers ^= (HudLayers)hit.Index;
+                        if ( (HudLayers)hit.Index == HudLayers.Traffic ) _player.Panels.InspectedTraffic = null;
+                        break;
                     case HudAction.Navigate when _view.Navigator is { } view:
                         int destination = hit.Index switch {
                             -2 => view.MinorPrevious, -1 => view.Previous, 1 => view.Next, 2 => view.MinorNext, _ => view.Current
@@ -474,11 +477,22 @@ internal sealed class InputRouter {
         _window.Capture = false;
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
         if ( IsDrag( start, e.Location ) ) {
+            _player.Panels.InspectedTraffic = null;
             _player.Selection.Box( _player.Fleet, DragRect( start, e.Location ), _view.ViewProjection, _view.Origin, dimensions, _dragMode, _view.Interpolation );
             _player.Planet = -1;
             _lastClickShip = -1;
         } else {
             int ship = CommandSelection.Hit( _player.Fleet, new( e.X, e.Y ), _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
+            if ( ship < 0 && _dragMode == SelectionMode.Replace && (_player.Panels.Layers & HudLayers.Traffic) != 0 &&
+                 _view.PickTraffic( _player.Fleet, new( e.X, e.Y ) ) is { } traffic ) {
+                _player.Selection.Clear( );
+                _player.Panels.InspectedTraffic = traffic;
+                _player.Planet = _player.Panels.YardInspector = -1;
+                _player.Panels.BuildCatalog = false;
+                _lastClickShip = _lastClickBody = -1;
+                return;
+            }
+            _player.Panels.InspectedTraffic = null;
             int hitSite = _player.Fleet.Frontier ? _view.PickSite( new( e.X, e.Y ) ) : -1;
             if ( hitSite >= 0 && _view.ScreenSites[hitSite] is { Facility: PlanetFacility.Yard } yard && _player.Fleet.CanOpenYard( yard.Body ) ) {
                 _player.OpenYard( yard.Body );

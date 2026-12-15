@@ -29,6 +29,7 @@ internal sealed class HudPanels {
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;
     // The map overlays on show. A preference, so entering another system keeps it.
     internal HudLayers Layers = HudLayers.All;
+    internal CivilianContact? InspectedTraffic;
     // The choices waiting on the player, as the list under the flight plan shows them. PlayerState fills it each frame.
     internal readonly List<DecisionRow> Decisions = [];
 
@@ -38,6 +39,7 @@ internal sealed class HudPanels {
         ExpandedFleets.Clear();
         OrderFleet = -1;
         ShipDetails = false;
+        InspectedTraffic = null;
         YardInspector = -1;
         CatalogLayer = SiteLayer.Orbit;
         BuildCatalog = false;
