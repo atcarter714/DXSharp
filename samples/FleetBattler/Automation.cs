@@ -95,15 +95,16 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier || !force && Tick % AutomationInterval != 0 ) return;
         bool duty = _dutyOrder;
         _dutyOrder = true;
-        for ( int squad = 0; squad < SquadCount; ++squad ) {
-            if ( !Automated( squad ) ) continue;
-            switch ( Role( squad ) ) {
-                case HullRole.Prospector: ProspectorDuty( squad ); break;
-                case HullRole.Freighter: FreighterDuty( squad ); break;
-                case HullRole.Tanker: TankerDuty( squad ); break;
+        try {
+            for ( int squad = 0; squad < SquadCount; ++squad ) {
+                if ( !Automated( squad ) ) continue;
+                switch ( Role( squad ) ) {
+                    case HullRole.Prospector: ProspectorDuty( squad ); break;
+                    case HullRole.Freighter: FreighterDuty( squad ); break;
+                    case HullRole.Tanker: TankerDuty( squad ); break;
+                }
             }
-        }
-        _dutyOrder = duty;
+        } finally { _dutyOrder = duty; }
     }
 
     // Back to the nearest belt whenever the squad is anywhere else.
@@ -117,7 +118,7 @@ internal sealed partial class FleetSimulation {
         int origin = HomeworldExports( Homeworld ) ? Homeworld : -1;
         if ( origin < 0 )
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
-                if ( FoodAccount( body ) && (origin < 0 || _food.Stock[body] > _food.Stock[origin]) ) origin = body;
+                if ( FoodAccount( body ) && (origin < 0 || _food.StockAt( body ) > _food.StockAt( origin )) ) origin = body;
         if ( origin < 0 ) return;
         int destination = -1, runway = AutoFoodWeeks + 1;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {

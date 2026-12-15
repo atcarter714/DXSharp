@@ -89,12 +89,12 @@ internal sealed partial class FleetSimulation {
         Math.Max( 0, Belt.Charters[org].Storage[(int)commodity] - OrganizationStock( org, commodity ) );
 
     // The player's store of commodity: Earth's export food, or the faction's ore.
-    private int PlayerStock( Commodity commodity ) => commodity == Commodity.Food ? _food.Stock[Homeworld] : Ore;
-    private int PlayerSpace( Commodity commodity ) => Math.Max( 0, commodity == Commodity.Food ? FoodCapacity( Homeworld ) - _food.Stock[Homeworld]
+    private int PlayerStock( Commodity commodity ) => commodity == Commodity.Food ? _food.StockAt( Homeworld ) : Ore;
+    private int PlayerSpace( Commodity commodity ) => Math.Max( 0, commodity == Commodity.Food ? FoodCapacity( Homeworld ) - _food.StockAt( Homeworld )
         : ResourceCapacity.Ore - Ore );
 
     private void MovePlayerStock( Commodity commodity, int amount ) {
-        if ( commodity == Commodity.Food ) _food.Stock[Homeworld] += amount;
+        if ( commodity == Commodity.Food ) _food.AdjustStock( Homeworld, amount );
         else Ore += amount;
     }
 

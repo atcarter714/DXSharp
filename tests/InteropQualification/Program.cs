@@ -60,8 +60,16 @@ internal static class Program {
                 DirectStorageRuntimeQualification.Run();
                 return 0;
             }
-            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet" or "--render-graph")) )
-                throw new ArgumentException( "Expected --sdk, --fleet, --render-graph, or no arguments (all qualifications)." );
+            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet" or "--render-graph" or "--mars-route" or "--food")) )
+                throw new ArgumentException( "Expected --sdk, --fleet, --render-graph, --mars-route, --food, or no arguments (all qualifications)." );
+            if ( args.Length == 1 && args[0] == "--food" ) {
+                FleetQualification.VerifyFoodEconomy( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--mars-route" ) {
+                FleetQualification.VerifyScoutToMars( );
+                return 0;
+            }
             if ( args.Length == 1 && args[0] == "--render-graph" ) {
                 RenderGraphQualification.Run( );
                 return 0;

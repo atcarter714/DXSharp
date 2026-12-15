@@ -441,6 +441,10 @@ internal sealed partial class FleetSimulation {
         order.Construction = 0;
         order.Service = ServiceOrder.None;
         order.Settlement = false;
+        if ( TrueScale && IsPlayerSquad( selected.Squad ) && !_stepping && !_dutyOrder ) {
+            order.Objective = NavigationObjective;
+            if ( !CanReplaceOrbit( selected, order ) ) return false;
+        }
         SetOrder( selected, order );
         return true;
     }
@@ -492,7 +496,13 @@ internal sealed partial class FleetSimulation {
     // One fixed tick. The phases always run in this order, and the replay hash depends on it: later phases see what
     // earlier ones wrote this tick. New work joins a named phase rather than reordering them.
     internal void Step( ) {
+        bool stepping = _stepping;
         _stepping = true;
+        try { AdvanceTick( ); }
+        finally { _stepping = stepping; }
+    }
+
+    void AdvanceTick( ) {
         // Faction AI: the skirmish rival picks targets before anything moves.
         if ( !Frontier ) UpdateRival( );
         // Ephemeris: body poses for the new tick.
@@ -518,7 +528,6 @@ internal sealed partial class FleetSimulation {
         // Campaign events, dispatches and the Proxima receiver, which read the finished tick.
         AdvanceFrontier( );
         if ( _expeditionArrived ) AdvanceReceiver( );
-        _stepping = false;
     }
 
     private void AdvanceEphemeris( ) {

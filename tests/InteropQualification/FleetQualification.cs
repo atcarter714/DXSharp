@@ -54,6 +54,7 @@ internal static class FleetQualification {
 
         VerifyRenderGraph( );
         RenderGraphQualification.Run( );
+        VerifyFoodInventory( );
         VerifyFormations( );
         VerifyIndividualOrders( );
         VerifyPropellantSharing( );
@@ -142,6 +143,41 @@ internal static class FleetQualification {
         VerifyProximaTrueScale( );
         VerifyGeneratedSystems( );
         Console.WriteLine( $"PASS: fleet replay, selection modifiers, moving orbits, skirmish casualties, owned surveys, simulation pacing, orbital production, frontier progression, fleet recovery, transfer guidance, site slots, stacked modules, repairs, trade choices, colony ships, storage, piracy, fog of war, shipyard gates, scout-led transfers and return trips, designer fitting, synchronized orbital calendar, and zero-allocation updates ({first.AfterOrder:X16})." );
+    }
+
+    internal static void VerifyFoodEconomy( ) {
+        VerifyFoodInventory( );
+        AtDayWarp( VerifyFoodLoop );
+        VerifyFoundingProvisions( );
+        AtDayWarp( VerifyFarms );
+        AtDayWarp( VerifyOrganizations );
+    }
+
+    static void VerifyFoodInventory( ) {
+        FoodStore food = new( 2 );
+        food.InitializeStock( 0, 100 );
+        food.InitializeStock( 1, 18 );
+        FoodRoute route = new( 0, 0, 1, 0, 2, RouteLeg.Outbound, 0, 0 );
+        food.LoadCargo( ref route, 60, 10 );
+        food.DeliverCargo( ref route, 20 );
+        Require( food.StockAt( 0 ) == 40 && food.StockAt( 1 ) == 20 && route.Aboard == 58 && route.Delivered == 2,
+            "cargo leaves the origin once, and food that does not fit stays aboard" );
+        food.AdjustCargoForFleetSize( ref route, 1 );
+        food.AdjustCargoForFleetSize( ref route, 1 );
+        food.ReturnCargo( ref route, 70 );
+        food.ReturnCargo( ref route, 70 );
+        Require( food.Lost == 29 && food.StockAt( 0 ) == 69 && route.Aboard == 0,
+            "losing a hull and returning cargo account for each unit once" );
+        food.SettleWeek( 0, demand: 5, production: 6, capacity: 65 );
+        food.SettleWeek( 1, demand: 24, production: 0, capacity: 20 );
+        Require( food.LastWeek( 0 ) is { Exported: 60, Returned: 29, Produced: 6, Consumed: 5, Overflow: 5 } &&
+            food.LastWeek( 1 ) is { Delivered: 2, Consumed: 20, Shortfall: 4 } &&
+            food.StockAt( 0 ) + food.StockAt( 1 ) + route.Aboard + food.Lost == 118 + 6 - 5 - 20 - 5,
+            "weekly ledgers conserve stock across transfer, production, consumption, overflow, and loss" );
+        food.LoadCargo( ref route, 10, 55 );
+        food.LoseRoute( ref route );
+        Require( !route.Active && food.StockAt( 0 ) == 55 && food.Lost == 39, "closing a wrecked route records its remaining cargo" );
+        Console.WriteLine( "PASS: food inventory conservation across loading, delivery, returns, loss and weekly settlement." );
     }
 
     private static void VerifyFormations( ) {
@@ -743,7 +779,7 @@ internal static class FleetQualification {
         Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
     }
 
-    private static void VerifyScoutToMars( ) {
+    internal static void VerifyScoutToMars( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
         double start = fleet.SolNow;
@@ -771,6 +807,18 @@ internal static class FleetQualification {
             !FleetHud.OrbitLabelStationary( phobosRadius, phobosPeriod, 10_000, 32 ),
             "Phobos keeps a host-relative label only when its orbit sweeps across the map quickly" );
         int departure = fleet.DepartureTicks( scout );
+        AdvanceUntil( fleet, () => fleet.SolRouteBurning( scout ),
+            "the first Mars departure burn begins", departure + Pacing.Ticks( 10 ) );
+        ulong beforeReturn = fleet.StateHash( );
+        int beforeArrival = fleet.ScheduledArrivalTicks( scout );
+        int earth = FleetSimulation.Homeworld;
+        Require( !fleet.Orbit( scout, earth ) && fleet.StateHash( ) == beforeReturn &&
+            fleet.Plan( scout ).Body == mars && fleet.ScheduledArrivalTicks( scout ) == beforeArrival && fleet.SolRouteBurning( scout ),
+            "an Earth reroute rejected during a finite burn preserves the Mars trajectory" );
+        Require( fleet.Orbit( scout, mars ) && fleet.Plan( scout ).Body == mars &&
+            fleet.ScheduledArrivalTicks( scout ) == beforeArrival && fleet.SolRouteBurning( scout ) &&
+            fleet.BeginSurvey( scout, mars ), "reissuing the current Mars orbit keeps the finite burn and arrival plan" );
+        Console.WriteLine( "PASS: the rejected Earth reroute and Mars orbit reissue preserve the active Mars departure." );
         AdvanceUntil( fleet, () => fleet.SolHost( fleet.Center( scout ) ) == 0,
             "the starting scout leaves Earth's sphere after the launch window", departure + Pacing.Ticks( 20 ) );
         AdvanceUntil( fleet, () => fleet.RouteTicks( scout ) == 0 || fleet.RoutePhase( scout ) == NavigationPhase.Stranded,
