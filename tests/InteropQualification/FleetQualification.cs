@@ -110,6 +110,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyComputingModel );
         AtDayWarp( VerifyDatacenterRefits );
+        AtDayWarp( VerifyComputeStation );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -2709,6 +2710,49 @@ internal static class FleetQualification {
         }
         Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "FULLY REFITTED", "a datacenter stops after its last refit" );
         Console.WriteLine( $"PASS: datacenter refits ({string.Join( ", ", levels )}; compute {compute} to {fleet.DatacenterCompute( europa )}, first refit {price} ore)." );
+    }
+
+    // An orbital compute station needs no crew and no ground, so it can circle an ice giant, where the coldest sites are;
+    // it adds compute but not the datacenters' manufacturing cut, and it takes its own refits.
+    private static void VerifyComputeStation( ) {
+        var catalog = ResearchCatalog.Current;
+        var tuning = FleetSimulation.Computing;
+        var plan = FleetSimulation.Facility( PlanetFacility.ComputeStation );
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int uranus = SolarCatalog.Find( "uranus" ), miranda = SolarCatalog.Find( "miranda" ), venus = SolarCatalog.Find( "venus" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        var station = catalog.Resolve( "sol.orbital-compute" );
+        Require( plan.Layer == SiteLayer.Orbit && plan.UpgradeLevels == 4 && FleetSimulation.Food.Staff[(int)PlanetFacility.ComputeStation] == 0 &&
+            fleet.ConstructionBlock( FleetSimulation.Homeworld, PlanetFacility.ComputeStation, null ) == $"REQUIRES {FleetSimulation.Tech( station ).Name}" &&
+            FleetSimulation.Tech( station ).Era == ResearchEra.Belt,
+            $"an orbital compute station is an uncrewed orbital structure with four levels, opened by belt-era research ({fleet.ConstructionBlock( FleetSimulation.Homeworld, PlanetFacility.ComputeStation, null )})" );
+        Require( fleet.SiteKelvin( venus ) == tuning.SiteKelvin["venus"] && fleet.SiteKelvin( venus, SiteLayer.Orbit ) < 400 &&
+            fleet.Climate( venus, SiteLayer.Orbit ) == FleetSimulation.SiteClimate.Hot && fleet.Climate( uranus, SiteLayer.Orbit ) == FleetSimulation.SiteClimate.DeepCold && fleet.FitsBody( uranus, PlanetFacility.ComputeStation ) &&
+            !fleet.FitsBody( uranus, PlanetFacility.Datacenter ),
+            $"a station fits an ice giant a datacenter can't, and goes by a body's bare temperature, not its surface's (Venus {fleet.SiteKelvin( venus )} K below, {fleet.SiteKelvin( venus, SiteLayer.Orbit )} K in orbit)" );
+
+        var grid = new FleetSimulation( 3, 37, frontier: true );
+        grid.StartScenario( scenario with { Colonies = [.. scenario.Colonies, new( miranda, 1, 30, [PlanetFacility.ComputeStation] )] } );
+        grid.PlayerFaction.Energy = grid.ResourceCapacity.Energy;
+        int compute = grid.SiteCompute( miranda, PlanetFacility.ComputeStation );
+        Require( compute == plan.Output && grid.ComputeOutput == compute && grid.ManufacturingPercent == 0 && grid.DatacentersOnline == 0 &&
+            grid.CrewShortfall( miranda, PlanetFacility.ComputeStation ) is null,
+            $"a station at Miranda runs its full compute with no crew and adds no manufacturing cut ({compute})" );
+        foreach ( string id in new[] { "ParallelComputing", "sol.cryogenic-cmos", "sol.superconducting-logic" } ) grid.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        int deep = FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).ColdCompute + FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).DeepColdCompute;
+        Require( grid.SiteCompute( miranda, PlanetFacility.ComputeStation ) == compute + deep &&
+            grid.StructureUpkeep( PlanetFacility.ComputeStation ) == FleetSimulation.Economy.StructureUpkeep[(int)PlanetFacility.ComputeStation] -
+                FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).ComputeUpkeepCut,
+            $"cold-logic research pays at a deep-cold station and cuts its draw ({compute} to {grid.SiteCompute( miranda, PlanetFacility.ComputeStation )})" );
+        grid.PlayerFaction.Ore = grid.ResourceCapacity.Ore;
+        grid.PlayerFaction.Energy = grid.ResourceCapacity.Energy;
+        grid.PlayerFaction.Unlock( station );
+        Require( grid.UpgradeSite( miranda, PlanetFacility.ComputeStation ) && grid.NextUpgradeName( miranda, PlanetFacility.ComputeStation ) == "RADIATOR WINGS",
+            "a station's first refit is its radiator wings" );
+        Console.WriteLine( $"PASS: compute station (Miranda {grid.SiteKelvin( miranda, SiteLayer.Orbit )} K, compute {compute} to {compute + deep}; Venus {fleet.SiteKelvin( venus, SiteLayer.Orbit )} K in orbit)." );
     }
 
     // Food as a strategic resource: Earth's ports open with provisions, a colony ship loads its founders' food from the

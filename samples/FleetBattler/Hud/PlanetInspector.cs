@@ -245,7 +245,8 @@ internal sealed partial class FleetHud {
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.FarmOutput( body, facility ), fleet.PowerShortage ? "FOOD/WK / BROWNOUT" : "FOOD / WEEK"),
                     PlanetFacility.Greenhouse => (fleet.FarmOutput( body, facility ), $"FOOD / WEEK / {fleet.Sunlight( body )}% SUN"),
-                    PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : SiteClimateText( fleet, body )),
+                    PlanetFacility.Datacenter or PlanetFacility.ComputeStation => (fleet.SiteCompute( body, facility ),
+                        fleet.PowerShortage ? "COMPUTE / NO POWER" : SiteClimateText( fleet, body, FleetSimulation.Facility( facility ).Layer )),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
@@ -398,11 +399,11 @@ internal sealed partial class FleetHud {
     }
 
     // A datacenter's row says how cold its site is, because cold-logic research pays off only at cold sites.
-    private static string SiteClimateText( FleetSimulation fleet, int body ) => fleet.Climate( body ) switch {
-        FleetSimulation.SiteClimate.Hot => $"COMPUTE / {fleet.SiteKelvin( body )} K HOT",
-        FleetSimulation.SiteClimate.Cold => $"COMPUTE / {fleet.SiteKelvin( body )} K COLD",
-        FleetSimulation.SiteClimate.DeepCold => $"COMPUTE / {fleet.SiteKelvin( body )} K DEEP COLD",
-        _ => $"COMPUTE / {fleet.SiteKelvin( body )} K"
+    private static string SiteClimateText( FleetSimulation fleet, int body, SiteLayer layer ) => fleet.Climate( body, layer ) switch {
+        FleetSimulation.SiteClimate.Hot => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K HOT",
+        FleetSimulation.SiteClimate.Cold => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K COLD",
+        FleetSimulation.SiteClimate.DeepCold => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K DEEP COLD",
+        _ => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K"
     };
 
     // The mark after a row's figure for each finished upgrade: II for the first, III for the second refit, and so on.

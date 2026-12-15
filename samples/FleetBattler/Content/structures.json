@@ -250,6 +250,27 @@
         { "name": "Neuromorphic cores", "requires": "sol.neuromorphic-cores", "note": "Spiking processors beside the accelerators." },
         { "name": "Cryogenic core", "requires": "sol.cryogenic-cmos", "note": "A cold logic core. Each refit adds upgradeBonus compute, costs the upgrade price times the level it reaches and draws the upgrade upkeep once more." }
       ]
+    },
+    {
+      "id": "ComputeStation",
+      "name": "Orbital compute station",
+      "layer": "Orbit",
+      "ore": 140,
+      "energy": 70,
+      "ticks": 720,
+      "output": 4,
+      "upgradeBonus": 3,
+      "buildRequires": "sol.orbital-compute",
+      "requires": "sol.orbital-compute",
+      "upgradeOre": 60,
+      "upgradeEnergy": 40,
+      "upgradeTicks": 600,
+      "upgradeName": "Radiator wings",
+      "refits": [
+        { "name": "Photonic fabric", "requires": "sol.optical-interconnects" },
+        { "name": "Cryogenic core", "requires": "sol.cryogenic-cmos" },
+        { "name": "Superconducting core", "requires": "sol.superconducting-logic", "note": "An autonomous station needs no crew and no ground, so it can circle the gas and ice giants, where the coldest sites are. It goes by the body's bare temperature, not its surface's, and adds compute but not the datacenters' manufacturing cut." }
+      ]
     }
   ]
 }

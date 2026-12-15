@@ -268,6 +268,7 @@ internal sealed class SystemView {
                 PlanetFacility.Greenhouse => (0.44f, new Vector4( 0.95f, 1.85f, 0.55f, 1 )),
                 PlanetFacility.Bioreactor => (0.46f, new Vector4( 0.55f, 1.6f, 1.25f, 1 )),
                 PlanetFacility.Datacenter => (0.50f, new Vector4( 1.55f, 0.78f, 1.95f, 1 )),
+                PlanetFacility.ComputeStation => (0.56f, new Vector4( 1.3f, 0.95f, 2f, 1 )),
                 _ => (0.55f, new Vector4( 0.63f, 1.9f, 1.35f, 1 ))
             };
             if ( !fleet.SiteEnRoute( body, facility ) || yard ) {

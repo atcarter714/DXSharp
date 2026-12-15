@@ -520,6 +520,20 @@ def datacenter(p):
             p.line([(20, y + 4), (32, y + 4)], 1.3, SEC, caps=False)
 
 
+def compute_station(p):
+    # A truss of racks between two radiator wings.
+    p.rect(26, 18, 38, 46)
+    for y in ((22, 30, 38) if p.big else (24, 36)):
+        p.rect(28, y, 36, y + 4, DARK)
+    p.poly([(6, 14), (22, 20), (22, 44), (6, 50)], SEC)
+    p.poly([(58, 14), (42, 20), (42, 44), (58, 50)], SEC)
+    if p.big:
+        for x in (11, 16, 48, 53):
+            p.line([(x, 18 if x < 32 else 18), (x, 46)], 1.2, DARK, caps=False)
+    p.line([(32, 6), (32, 18)], 2.4 if p.big else 3)
+    p.circle(32, 6, 2.6 if p.big else 3.2)
+
+
 # ship modules and supplies
 
 def kinetic(p):
@@ -589,7 +603,7 @@ ICONS = [
     ore, energy, science, colony, design, orders, log, merge, split, yard, build, repair, retreat, health, ship, chart,
     route, signal, rally, launch, crew, play, pause, flyby, target, link, food, population,
     mine, lab, depot, solar, habitat, observatory, skimmer, surface_store, orbital_store, soletta, platform,
-    mass_driver, hydroponics, greenhouse, bioreactor, datacenter,
+    mass_driver, hydroponics, greenhouse, bioreactor, datacenter, compute_station,
     kinetic, missile, laser, armor, shield, computer, drive, propellant,
 ]
 

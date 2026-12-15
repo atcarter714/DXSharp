@@ -1322,6 +1322,23 @@
       ]
     },
     {
+      "id": "sol.orbital-compute",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Orbital Compute Platforms",
+      "benefit": "BUILD ORBITAL COMPUTE STATIONS",
+      "description": "Radiation-hardened racks on a truss, with radiator wings that face away from the Sun and shed heat straight to space. A station needs no crew and no ground, so it can circle the gas giants, where the cold sites are.",
+      "artwork": "Lab",
+      "ore": 30,
+      "energy": 36,
+      "science": 76,
+      "work": 2500,
+      "requires": [
+        "ParallelComputing",
+        "Radiators"
+      ]
+    },
+    {
       "id": "sol.cryogenic-cmos",
       "branch": "Computing",
       "era": "Belt",
