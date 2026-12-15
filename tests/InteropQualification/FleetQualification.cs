@@ -2159,6 +2159,14 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 200, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, (int)Stockpile.Energy ) &&
             FleetHud.Hit( new( 560, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, FleetHud.WorldsView ),
             "the overview's cards pick the energy books and the worlds list" );
+        // Under the energy books, Earth's commodity desk offers a lot of ore for energy.
+        var energyBooks = new HudPanels { CommandTab = CommandTab.Economy, LedgerView = (int)Stockpile.Energy };
+        bool desk = false;
+        for ( int py = 0; py < 500 && !desk; py += 2 )
+            for ( int px = 0; px < 660 && !desk; px += 4 )
+                desk = FleetHud.Hit( new( px, py ), 660, 500, fleet, -1, energyBooks ) ==
+                    new HudHit( HudAction.DeskTrade, (int)Stockpile.Ore * (int)Stockpile.Count + (int)Stockpile.Energy );
+        Require( desk, "the energy books offer the commodity desk's ore-for-energy trade" );
         foreach ( var (w, h) in new[] { (660, 500), (1280, 720), (1920, 1080), (3840, 2160) } )
             for ( int view = 0; view <= FleetHud.WorldsView; ++view ) {
                 float scale = HudCanvas.ScaleFor( w, h );
@@ -2284,6 +2292,30 @@ internal static class FleetQualification {
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
         Require( research > 1 && grid.ResearchRate <= Math.Max( 1, research / 2 ),
             $"a browned-out grid runs research at half speed or less ({research} to {grid.ResearchRate})" );
+        // The way out of a brownout: the notice names the structure whose power-down saves the most, and powering it down
+        // ends its draw and its output while keeping it built.
+        string remedy = grid.BrownoutRemedy( );
+        Require( remedy.Contains( "POWER DOWN", StringComparison.Ordinal ), $"the brownout notice names a structure to power down ({remedy})" );
+        int drawing = grid.EnergyUpkeep, saving = grid.PowerSaving( mars, PlanetFacility.Datacenter );
+        Require( saving > 0 && grid.SetSitePower( mars, PlanetFacility.Datacenter, false ) && grid.SitePoweredDown( mars, PlanetFacility.Datacenter ) &&
+            grid.SiteRemaining( mars, PlanetFacility.Datacenter ) == 0 && grid.EnergyUpkeep == drawing - saving &&
+            grid.DatacentersOnline == 1 && grid.DatacenterCompute( mars ) == 0 && !grid.SetSitePower( mars, PlanetFacility.Datacenter, false ),
+            $"powering a datacenter down stops its draw and its compute but keeps it built ({drawing} to {grid.EnergyUpkeep})" );
+        Require( grid.PowerBlock( home, PlanetFacility.Solar ) == "DRAWS NO POWER" &&
+            grid.SetSitePower( mars, PlanetFacility.Datacenter, true ) && grid.EnergyUpkeep == drawing && grid.DatacentersOnline == 2,
+            "an array can't be switched off, and a powered-down structure comes back as it was" );
+        // Earth's commodity desk sells ore for energy at a loss, dearer with every lot, and the price eases off week by week.
+        var desk = table.Desk;
+        grid.PlayerFaction.Ore = 5 * desk.Lot;
+        int first = grid.DeskYield( Stockpile.Ore, Stockpile.Energy );
+        Require( first > 0 && first * desk.Worth[(int)Stockpile.Energy] < desk.Lot * desk.Worth[(int)Stockpile.Ore] &&
+            grid.DeskTrade( Stockpile.Ore, Stockpile.Energy ) && grid.Energy == first && grid.Ore == 4 * desk.Lot &&
+            grid.DeskYield( Stockpile.Ore, Stockpile.Energy ) < first && grid.DeskBlock( Stockpile.Ore, Stockpile.Science ) is not null,
+            $"the commodity desk buys energy with ore at a loss and raises its price ({desk.Lot} ore for {first}, then {grid.DeskYield( Stockpile.Ore, Stockpile.Energy )})" );
+        grid.PlayerFaction.Ore = 0;
+        Require( grid.DeskBlock( Stockpile.Ore, Stockpile.Energy ) == $"NEED {desk.Lot} ORE", "the desk needs a full lot to trade" );
+        AdvanceUntil( grid, () => grid.DeskPressure( Stockpile.Energy ) < desk.Pressure, "the desk's price eases back after a week",
+            Pacing.Table.ProductionCycleTicks + 2 );
         Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
             $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
     }

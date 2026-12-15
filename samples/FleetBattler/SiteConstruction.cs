@@ -50,7 +50,7 @@ internal sealed partial class FleetSimulation {
     internal int StructureOutput( PlanetFacility facility ) {
         int output = 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
-            if ( SiteRemaining( body, facility ) == 0 ) output += SiteOutput( body, facility );
+            if ( SiteActive( body, facility ) ) output += SiteOutput( body, facility );
         return output;
     }
 
@@ -225,6 +225,7 @@ internal sealed partial class FleetSimulation {
         int duration = ConstructionDuration( facility );
         if ( plan.Layer == SiteLayer.Orbit ) duration = Math.Max( 1, duration * 100 / WorkPercent( unit!.Value.Squad ) );
         _sites[facility][body] = Tick + duration;
+        _sites.Idle[SiteStore.Slot( body, facility )] = false;
         return true;
     }
 

@@ -283,6 +283,10 @@ internal sealed class InputRouter {
                     case HudAction.FoodRoute: _player.StartFoodRoute( hit.Index ); break;
                     case HudAction.EndFoodRoute: _player.EndFoodRoute( hit.Index ); break;
                     case HudAction.Exchange: _player.Exchange( hit.Index / 4, hit.Index % 4 ); break;
+                    case HudAction.DeskTrade:
+                        _player.DeskTrade( (Stockpile)(hit.Index / (int)Stockpile.Count), (Stockpile)(hit.Index % (int)Stockpile.Count) );
+                        break;
+                    case HudAction.SitePower: _player.ToggleSitePower( _player.Planet, (PlanetFacility)hit.Index ); break;
                     case HudAction.TradePact: _player.SignPact( hit.Index ); break;
                     case HudAction.Mediate: _player.Mediate( ); break;
                     case HudAction.BackClaim: _player.BackClaim( hit.Index ); break;

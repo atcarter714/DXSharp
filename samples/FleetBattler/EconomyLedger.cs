@@ -118,7 +118,7 @@ internal sealed partial class FleetSimulation {
             int yield = ExtractionIncome( body, Tick );
             if ( yield == 0 ) continue;
             gross += yield;
-            bool rig = SiteRemaining( body, PlanetFacility.Mine ) == 0;
+            bool rig = SiteActive( body, PlanetFacility.Mine );
             books.Add( LedgerSource.World, body, rig ? PlanetFacility.Mine : PlanetFacility.Skimmer, 1, ProductionRate( yield ) );
         }
         books.Add( LedgerSource.BeltMining, 0, null, 0, ProductionRate( _lastBeltOre ) );
@@ -145,7 +145,7 @@ internal sealed partial class FleetSimulation {
                 int upkeep = table.StructureUpkeep[(int)facility], draw = 0, online = 0;
                 if ( upkeep == 0 ) continue;
                 for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
-                    if ( SiteRemaining( body, facility ) != 0 ) continue;
+                    if ( !SiteActive( body, facility ) ) continue;
                     ++online;
                     draw += upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
                 }
@@ -181,7 +181,7 @@ internal sealed partial class FleetSimulation {
         int income = 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in (ReadOnlySpan<PlanetFacility>)[PlanetFacility.Lab, PlanetFacility.Observatory] ) {
-                if ( SiteRemaining( body, facility ) != 0 ) continue;
+                if ( !SiteActive( body, facility ) ) continue;
                 int output = SiteOutput( body, facility );
                 income += output;
                 books.Add( LedgerSource.World, body, facility, 1, ProductionRate( output ) );

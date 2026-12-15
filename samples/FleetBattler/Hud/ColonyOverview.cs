@@ -23,7 +23,22 @@ internal sealed partial class FleetHud {
     // books, warnings and dock button fill the left column and the charts and rival standings the right; on a narrow one,
     // and on the worlds page, everything stacks.
     private readonly record struct OverviewLayout( float Width, int Cards, float CardWidth, float LedgerWidth, float ChartX, float ChartTop,
-        int IncomeRows, int ExpenseRows, float FooterTop, float FooterWidth, float DockTop, float RivalX, float RivalTop, float RivalWidth, float Height );
+        int IncomeRows, int ExpenseRows, float FooterTop, float FooterWidth, float DeskTop, float DockTop, float RivalX, float RivalTop, float RivalWidth, float Height );
+
+    private const float DeskHeight = 42;
+
+    // The commodity desk sits under the books of a stockpile it can buy, wherever the programme has a desk.
+    private static bool ShowsDesk( FleetSimulation fleet, int view ) =>
+        view < WorldsView && fleet.FrontierProgression && fleet.Established && FleetSimulation.DeskBuys( (Stockpile)view ) &&
+        (view != (int)Stockpile.Food || fleet.FoodActive);
+
+    // The stockpiles the desk takes in payment for view, in order.
+    private static int DeskSellers( FleetSimulation fleet, int view, Span<Stockpile> sellers ) {
+        int count = 0;
+        for ( var kind = Stockpile.Ore; kind < Stockpile.Count; ++kind )
+            if ( (int)kind != view && (kind != Stockpile.Food || fleet.FoodActive) ) sellers[count++] = kind;
+        return count;
+    }
 
     private static OverviewLayout Overview( Layout layout, FleetSimulation fleet, int view ) {
         float width = CommandWidth( layout, CommandTab.Economy );
@@ -35,12 +50,13 @@ internal sealed partial class FleetHud {
         int rivals = fleet.RivalProjects.Length;
         float rivalHeight = rivals == 0 ? 0 : 17 + 23 * rivals;
         float dockHeight = fleet.Established ? 28 : 4;
+        float deskHeight = ShowsDesk( fleet, view ) ? DeskHeight : 0;
         float headings = books ? 16 + 3 * LedgerRow + 4 : 16 + LedgerRow + 4;
         // Rows the screen has room for above the bottom bar, shared between income and expenses.
         float floor = layout.Bottom - 61 - 4;
         // On a short wide screen the standings move under the books when the charts leave them no room.
         bool rivalsLeft = columns && rivals > 0 && OverviewBodyTop + OverviewChartHeight + 6 + rivalHeight > floor;
-        float room = floor - OverviewBodyTop - headings - 6 - 15 * notices - dockHeight;
+        float room = floor - OverviewBodyTop - headings - 6 - 15 * notices - deskHeight - dockHeight;
         if ( !columns ) room -= (books ? OverviewChartHeight + 6 : 0) + (rivals > 0 ? rivalHeight + 6 : 0);
         else if ( rivalsLeft ) room -= rivalHeight + 6;
         int rowBudget = Math.Clamp( (int)(room / LedgerRow), 3, 18 );
@@ -65,10 +81,10 @@ internal sealed partial class FleetHud {
         float rivalX = rivalsRight ? chartX : 11, rivalWidth = rivalsRight ? width - 11 - chartX : MathF.Min( OfficeWidth - 22, ledgerWidth );
         float rivalTop = (rivalsRight || !columns ? chartBottom : ledgerBottom) + 6, rivalBottom = rivals > 0 ? rivalTop + rivalHeight : rivalTop - 6;
         float footer = (rivalsRight ? ledgerBottom : rivalBottom) + 6;
-        float dock = footer + 15 * notices;
+        float desk = footer + 15 * notices, dock = desk + deskHeight;
         float height = MathF.Max( dock + dockHeight, (columns ? MathF.Max( chartBottom, rivalsRight ? rivalBottom : 0 ) : 0) + 4 );
         return new( width, cards, cardWidth, books ? ledgerWidth : width - 22, chartX, chartTop, incomeRows, expenseRows,
-            footer, columns ? ledgerWidth : width - 22, dock, rivalX, rivalTop, rivalWidth, height );
+            footer, columns ? ledgerWidth : width - 22, desk, dock, rivalX, rivalTop, rivalWidth, height );
     }
 
     // The overview's height in HUD units on a width by height screen, for the qualification tests.
@@ -114,14 +130,35 @@ internal sealed partial class FleetHud {
         if ( !fleet.RivalProjects.IsEmpty ) DrawRivalStandings( fleet, x + plan.RivalX, y + plan.RivalTop, speed, plan.RivalWidth );
 
         OverviewNotices( fleet, (this, x + 11, y + plan.FooterTop, plan.FooterWidth, speed) );
+        if ( ShowsDesk( fleet, view ) ) CommodityDesk( fleet, view, x + 11, y + plan.DeskTop, plan.FooterWidth );
         if ( fleet.Established ) IconButton( x + 10, y + plan.DockTop + 3, MathF.Min( 328, plan.FooterWidth + 1 ), HudIcon.Yard, "OPEN EARTH CIVILIAN DOCK", true );
+    }
+
+    // Earth's commodity desk under the books: what a lot of each other stockpile buys of this one, at a loss.
+    private void CommodityDesk( FleetSimulation fleet, int view, float x, float y, float width ) {
+        var buy = (Stockpile)view;
+        int pressure = fleet.DeskPressure( buy );
+        _canvas.FitText( pressure > 0 ? $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} AT A LOSS / PRICE +{pressure}%"
+            : $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} AT A LOSS", x, y + 2, width, .95f, Label );
+        Span<Stockpile> sellers = stackalloc Stockpile[(int)Stockpile.Count];
+        int count = DeskSellers( fleet, view, sellers );
+        float button = (width + 4) / count - 4;
+        int lot = FleetSimulation.Economy.Desk.Lot;
+        for ( int i = 0; i < count; ++i ) {
+            var sell = sellers[i];
+            string text = $"{lot} {FleetSimulation.DeskName( sell )} > +{fleet.DeskYield( sell, buy )}";
+            Button( x - 1 + i * (button + 4), y + 16, button, text, fleet.DeskBlock( sell, buy ) is null );
+        }
     }
 
     // The warnings and standing arrangements under the books; with no canvas, only counts them.
     private static int OverviewNotices( FleetSimulation fleet, (FleetHud Hud, float X, float Y, float Width, float Speed) draw ) {
         int count = 0;
         if ( !fleet.Established && !fleet.ExpeditionArrived ) Note( "NO SOL PRESENCE IN THIS SYSTEM", Label );
-        if ( fleet.PowerShortage ) Note( "BROWNOUT / NAVAL BUILDS PAUSED / RESEARCH SLOWED / BUILD ARRAYS OR CUT DRAWS", SpaceDraw.Amber );
+        if ( fleet.PowerShortage ) {
+            Note( "BROWNOUT / NAVAL BUILDS PAUSED / RESEARCH SLOWED", SpaceDraw.Amber );
+            Note( fleet.BrownoutRemedy( ), SpaceDraw.Amber );
+        }
         if ( fleet.OreShortage ) Note( "ORE STORES EMPTY / SPARE PARTS FOR THE FLEET AND OUTPOSTS RUN SHORT", SpaceDraw.Amber );
         if ( fleet.PiracyCycles > 0 ) Note( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", OreTint );
         if ( fleet.MerchantAgreement == MerchantDecision.Trade && (fleet.Established || fleet.ExpeditionArrived) && draw.Hud is { } hud )
@@ -373,6 +410,13 @@ internal sealed partial class FleetHud {
         for ( int card = 0; card < plan.Cards; ++card )
             if ( Contains( relative, 11 + card * (plan.CardWidth + 6), OverviewCardsTop, plan.CardWidth, OverviewCardHeight ) )
                 return new( HudAction.LedgerView, card == plan.Cards - 1 ? WorldsView : card );
+        if ( ShowsDesk( fleet, view ) && relative.Y >= plan.DeskTop + 16 && relative.Y < plan.DeskTop + 37 &&
+             relative.X >= 10 && relative.X < 10 + plan.FooterWidth + 4 ) {
+            Span<Stockpile> sellers = stackalloc Stockpile[(int)Stockpile.Count];
+            int count = DeskSellers( fleet, view, sellers );
+            int slot = Math.Clamp( (int)((relative.X - 10) / ((plan.FooterWidth + 4) / count)), 0, count - 1 );
+            return new( HudAction.DeskTrade, (int)sellers[slot] * (int)Stockpile.Count + view );
+        }
         if ( fleet.Established && Contains( relative, 10, plan.DockTop + 3, MathF.Min( 328, plan.FooterWidth + 1 ), 21 ) )
             return new( HudAction.OpenYard, FleetSimulation.Homeworld );
         return new( HudAction.Panel );

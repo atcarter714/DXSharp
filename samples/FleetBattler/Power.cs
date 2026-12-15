@@ -14,7 +14,7 @@ internal sealed partial class FleetSimulation {
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
             foreach ( var facility in Facilities ) {
                 int upkeep = table.StructureUpkeep[(int)facility];
-                if ( upkeep == 0 || SiteRemaining( body, facility ) != 0 ) continue;
+                if ( upkeep == 0 || !SiteActive( body, facility ) ) continue;
                 draw += upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
             }
         return draw;
@@ -47,7 +47,7 @@ internal sealed partial class FleetSimulation {
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 if ( body == Homeworld ) continue;
                 foreach ( var facility in Facilities )
-                    if ( SiteRemaining( body, facility ) == 0 ) draw += table.OreSiteUpkeep;
+                    if ( SiteActive( body, facility ) ) draw += table.OreSiteUpkeep;
             }
             return draw;
         }
@@ -72,10 +72,63 @@ internal sealed partial class FleetSimulation {
                     if ( SiteRemaining( body, facility ) > 0 ) draw += table.SiteDraw;
                     if ( SiteUpgradeRemaining( body, facility ) > 0 ) draw += table.SiteDraw;
                 }
-                if ( _yardQueues.Size( body ) > 0 ) draw += table.HullDraw;
+                if ( _yardQueues.Size( body ) > 0 && !YardSwitchedOff( body ) ) draw += table.HullDraw;
             }
             return draw;
         }
+    }
+
+    // ---- Powering structures down ----
+
+    // A built structure that is powered and working; a powered-down one is built but draws and makes nothing.
+    internal bool SiteActive( int body, PlanetFacility facility ) =>
+        SiteRemaining( body, facility ) == 0 && !_sites.Idle[SiteStore.Slot( body, facility )];
+    internal bool SitePoweredDown( int body, PlanetFacility facility ) =>
+        SiteRemaining( body, facility ) == 0 && _sites.Idle[SiteStore.Slot( body, facility )];
+    internal int PoweredDownCount { get; private set; }
+
+    // The weekly energy powering a structure down would save: its upkeep, its finished upgrade's, and a farm's own draw.
+    internal int PowerSaving( int body, PlanetFacility facility ) {
+        if ( !FrontierProgression || SiteRemaining( body, facility ) != 0 ) return 0;
+        var table = Economy;
+        int upkeep = table.StructureUpkeep[(int)facility];
+        int saving = upkeep == 0 ? 0 : upkeep + (SiteUpgradeRemaining( body, facility ) == 0 ? table.UpgradeUpkeep : 0);
+        return saving + (IsFoodFacility( facility ) ? Food.Energy[(int)facility] : 0);
+    }
+
+    // Why a structure can't be switched off or on, or null when it can.
+    internal string? PowerBlock( int body, PlanetFacility facility ) {
+        if ( !FrontierProgression || body <= 0 || body >= _bodyStore.Poses.Length || SiteRemaining( body, facility ) != 0 ) return "NOT ONLINE";
+        if ( PowerSaving( body, facility ) == 0 ) return "DRAWS NO POWER";
+        if ( SiteUpgradeRemaining( body, facility ) > 0 ) return "UPGRADE IN PROGRESS";
+        return null;
+    }
+
+    // Switches a built structure off, so it stops drawing power and making anything, or back on. Nothing is lost either way.
+    internal bool SetSitePower( int body, PlanetFacility facility, bool powered ) {
+        if ( PowerBlock( body, facility ) is not null ) return false;
+        ref bool idle = ref _sites.Idle[SiteStore.Slot( body, facility )];
+        if ( idle == !powered ) return false;
+        idle = !powered;
+        if ( !powered ) ++PoweredDownCount;
+        RefreshCrews( );
+        return true;
+    }
+
+    // The way out of a brownout, in a line: the structure whose power-down saves the most, then the other remedies.
+    internal string BrownoutRemedy( ) {
+        int bestBody = 0, best = 0;
+        var bestSite = PlanetFacility.Mine;
+        for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+            foreach ( var facility in Facilities ) {
+                if ( !SiteActive( body, facility ) || PowerBlock( body, facility ) is not null ) continue;
+                int saving = PowerSaving( body, facility );
+                if ( saving > best ) (bestBody, best, bestSite) = (body, saving, facility);
+            }
+        string desk = Established ? " / OR BUY ENERGY AT THE DESK BELOW" : "";
+        return best > 0
+            ? $"FIX / POWER DOWN {Facility( bestSite ).Name.ToUpperInvariant( )} AT {BodyName( bestBody )} (+{ProductionRate( best ):0.#} EN/WK) IN ITS PLANET PANEL / OR BUILD SOLAR{desk}"
+            : $"FIX / BUILD AN EMERGENCY SOLAR ARRAY (ORE ONLY){desk}";
     }
 
     // An empty store and a weekly deficit: the grid browns out, the datacenters stop and research runs at half speed.
@@ -85,9 +138,15 @@ internal sealed partial class FleetSimulation {
     internal string? YardPauseReason( int body ) {
         var orders = YardQueue( body );
         if ( orders.IsEmpty ) return null;
+        if ( YardSwitchedOff( body ) ) return "YARD POWERED DOWN";
         if ( SiteIntegrity( body, PlanetFacility.Yard ) < 50 ) return "YARD DAMAGED";
         if ( YardHungry( body ) ) return "CREW NEEDS FOOD";
         return PowerShortage && IsWarship( Hull( orders[0].Hull ).Role ) ? "NAVAL BUILD / NO POWER" : null;
+    }
+    // A powered-down yard stops the warship at the head of its queue; the civilian dock doesn't need it.
+    private bool YardSwitchedOff( int body ) {
+        var orders = YardQueue( body );
+        return !orders.IsEmpty && SitePoweredDown( body, PlanetFacility.Yard ) && IsWarship( Hull( orders[0].Hull ).Role );
     }
     private int Browned( int rate ) => PowerShortage ? Math.Max( 1, rate / 2 ) : rate;
 
@@ -116,7 +175,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // One datacenter's compute: its rating and upgrade, plus what compute research adds to each.
-    internal int DatacenterCompute( int body ) => SiteRemaining( body, PlanetFacility.Datacenter ) == 0
+    internal int DatacenterCompute( int body ) => SiteActive( body, PlanetFacility.Datacenter )
         ? SiteOutput( body, PlanetFacility.Datacenter ) + PlayerFaction.ComputeBonus : 0;
 
     // The compute the system's powered datacenters add to the research rate.

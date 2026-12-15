@@ -60,7 +60,7 @@ internal sealed partial class FleetSimulation {
     // A structure not yet working reads as crewed, so its rating shows in full until it comes online.
     internal bool Crewed( int body, PlanetFacility facility ) {
         if ( !CrewsActive || CrewNeed( facility ) == 0 || body <= 0 || body >= _bodyStore.Poses.Length ||
-             SiteRemaining( body, facility ) != 0 ) return true;
+             !SiteActive( body, facility ) ) return true;
         return CrewOf( body, facility ) switch {
             CrewSource.Local => true,
             CrewSource.Homeworld => !CrewsHungry,
@@ -74,7 +74,7 @@ internal sealed partial class FleetSimulation {
 
     // Why a working structure runs short, for the inspector, or null when it is fully crewed.
     internal string? CrewShortfall( int body, PlanetFacility facility ) {
-        if ( !CrewsActive || CrewNeed( facility ) == 0 || SiteRemaining( body, facility ) != 0 ) return null;
+        if ( !CrewsActive || CrewNeed( facility ) == 0 || !SiteActive( body, facility ) ) return null;
         return CrewOf( body, facility ) switch {
             CrewSource.None => $"NO CREW / {Food.UncrewedPercent}% OUTPUT",
             CrewSource.Homeworld when CrewsHungry => $"CREW HUNGRY / {Food.UncrewedPercent}% OUTPUT",
@@ -101,7 +101,7 @@ internal sealed partial class FleetSimulation {
             int local = body != Homeworld && _population[body] > 0 ? Workers( body ) : 0;
             foreach ( var facility in CrewOrder ) {
                 int need = CrewNeed( facility );
-                if ( need == 0 || SiteRemaining( body, facility ) != 0 ) continue;
+                if ( need == 0 || !SiteActive( body, facility ) ) continue;
                 ref var crew = ref _crewOf[SiteStore.Slot( body, facility )];
                 if ( local >= need ) {
                     local -= need;
@@ -130,7 +130,7 @@ internal sealed partial class FleetSimulation {
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( body == Homeworld || FoodAccount( body ) ) continue;
             foreach ( var facility in Facilities )
-                if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += FarmOutput( body, facility );
+                if ( IsFoodFacility( facility ) && SiteActive( body, facility ) ) food += FarmOutput( body, facility );
         }
         return food;
     }

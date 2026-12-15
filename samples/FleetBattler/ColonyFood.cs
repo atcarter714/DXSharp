@@ -80,7 +80,7 @@ internal sealed partial class FleetSimulation {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return 0;
         int food = HomeworldExports( body ) ? Food.HomeworldSurplus + UnclaimedHarvest( ) : 0;
         foreach ( var facility in Facilities )
-            if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += FarmOutput( body, facility );
+            if ( IsFoodFacility( facility ) && SiteActive( body, facility ) ) food += FarmOutput( body, facility );
         return food;
     }
 

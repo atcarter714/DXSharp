@@ -224,7 +224,7 @@ internal sealed partial class FleetSimulation {
         return squads;
     }
 
-    internal bool ReceiverOnline => SystemIndex == Proxima && _expeditionArrived && SiteRemaining( Homeworld, PlanetFacility.Lab ) == 0;
+    internal bool ReceiverOnline => SystemIndex == Proxima && _expeditionArrived && SiteActive( Homeworld, PlanetFacility.Lab );
     internal ReceiverCharter Charter { get; private set; }
     internal bool ReceiverSecured => ReceiverOnline && (Charter == ReceiverCharter.Shared ||
         Charter == ReceiverCharter.Independent && AmberCount == 0);

@@ -500,6 +500,26 @@ internal sealed class PlayerState {
     }
 
     // Order 0 buys food, 1 sells food, 2 buys ore and 3 sells ore, one lot with org at the belt exchange.
+    // Sells a lot at Earth's commodity desk.
+    internal void DeskTrade( Stockpile sell, Stockpile buy ) {
+        if ( Fleet.DeskBlock( sell, buy ) is { } reason ) { Notify( reason ); return; }
+        int yield = Fleet.DeskYield( sell, buy );
+        if ( !Fleet.DeskTrade( sell, buy ) ) return;
+        Notify( $"SOLD {FleetSimulation.Economy.Desk.Lot} {FleetSimulation.DeskName( sell )} / BOUGHT {yield} {FleetSimulation.DeskName( buy )}" );
+        _cues.Cue( SoundCue.Order );
+    }
+
+    // Powers a structure down, or back up.
+    internal void ToggleSitePower( int body, PlanetFacility facility ) {
+        if ( Fleet.PowerBlock( body, facility ) is { } reason ) { Notify( reason ); return; }
+        bool off = Fleet.SitePoweredDown( body, facility );
+        int saving = Fleet.PowerSaving( body, facility );
+        if ( !Fleet.SetSitePower( body, facility, off ) ) return;
+        Notify( off ? $"{FleetHud.SiteName( facility )} POWERED UP / -{Fleet.ProductionRate( saving ):0.#} EN/WK"
+            : $"{FleetHud.SiteName( facility )} POWERED DOWN / +{Fleet.ProductionRate( saving ):0.#} EN/WK" );
+        _cues.Cue( SoundCue.Order );
+    }
+
     internal void Exchange( int org, int order ) {
         var commodity = order < 2 ? Commodity.Food : Commodity.Ore;
         bool buy = order % 2 == 0;

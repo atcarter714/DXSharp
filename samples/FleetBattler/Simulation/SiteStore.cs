@@ -19,6 +19,8 @@ internal sealed class SiteStore {
     // Tick an upgrade finishes, and damage taken (0 to 100) per site.
     internal readonly int[] Upgrades;
     internal readonly byte[] Damage;
+    // Built structures the player has powered down: they draw nothing and make nothing until powered up again.
+    internal readonly bool[] Idle;
 
     internal SiteStore( int bodies ) {
         _deadlines = new int[FacilityCount][];
@@ -30,22 +32,24 @@ internal sealed class SiteStore {
         Construction = new ConstructionSite[bodies * FacilityCount];
         Upgrades = new int[bodies * FacilityCount];
         Damage = new byte[bodies * FacilityCount];
+        Idle = new bool[bodies * FacilityCount];
     }
 
     // The deadline row of one facility, indexed by body.
     internal int[] this[PlanetFacility facility] => _deadlines[(int)facility];
 
-    // Whether a facility at a body is built and online at tick.
+    // Whether a facility at a body is built, powered and online at tick.
     internal bool Online( PlanetFacility facility, int body, int tick ) {
         int deadline = _deadlines[(int)facility][body];
-        return deadline > 0 && deadline <= tick;
+        return deadline > 0 && deadline <= tick && !Idle[Slot( body, facility )];
     }
 
-    // How many bodies have this facility online at tick.
+    // How many bodies have this facility powered and online at tick.
     internal int OnlineCount( PlanetFacility facility, int tick ) {
         int count = 0;
-        foreach ( int deadline in _deadlines[(int)facility] )
-            if ( deadline > 0 && deadline <= tick ) ++count;
+        var deadlines = _deadlines[(int)facility];
+        for ( int body = 0; body < deadlines.Length; ++body )
+            if ( deadlines[body] > 0 && deadlines[body] <= tick && !Idle[Slot( body, facility )] ) ++count;
         return count;
     }
 

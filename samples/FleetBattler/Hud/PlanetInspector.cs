@@ -226,8 +226,15 @@ internal sealed partial class FleetHud {
                 if ( !enRoute )
                     Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ),
                         paused ? Disabled : SpaceDraw.Amber );
+            } else if ( online && fleet.SitePoweredDown( body, facility ) ) {
+                text.TryWrite( $"POWERED DOWN / SAVES {fleet.ProductionRate( fleet.PowerSaving( body, facility ) ):0.#} EN/WK / CLICK TO RESTART", out length );
+                _canvas.FitText( text[..length], x + 45, top + 13, width - 53, 1, SpaceDraw.Amber );
+                continue;
             } else if ( online ) {
                 int upgrade = fleet.SiteUpgradeRemaining( body, facility );
+                // A structure that draws power can be switched off from its row, to ride out a brownout.
+                if ( fleet.PowerBlock( body, facility ) is null )
+                    _canvas.Text( "OFF", x + width - 54, top + 7, 1, fleet.PowerShortage ? SpaceDraw.Amber : Label );
                 var (amount, kindText) = facility switch {
                     PlanetFacility.Mine or PlanetFacility.Skimmer => (fleet.ExtractionIncome( body, fleet.Tick ), "ORE TOTAL / CYCLE"),
                     PlanetFacility.SurfaceStore => (250, "ORE CAP / 100 ENERGY"),
@@ -271,7 +278,8 @@ internal sealed partial class FleetHud {
                 Icon( HudIcon.Build, x + width - 24, top + 7, 11, EnergyTint );
                 continue;
             }
-            int maxChars = Math.Max( 0, (int)((width - (project ? 76 : 53)) / _canvas.TextWidth( 1, 1 )) );
+            float reserved = project ? 76 : online && fleet.PowerBlock( body, facility ) is null ? 103 : 53;
+            int maxChars = Math.Max( 0, (int)((width - reserved) / _canvas.TextWidth( 1, 1 )) );
             _canvas.Text( text[..Math.Min( length, maxChars )], x + 45, top + 13, 1, online ? SpaceDraw.Cyan : Label );
         }
         if ( row == 0 ) _canvas.Text( !catalog ? "NO SITES BUILT OR ASSIGNED" : slots.For( catalogLayer ) == 0
@@ -357,6 +365,10 @@ internal sealed partial class FleetHud {
                 return new( HudAction.CancelSite, (int)facility );
             // A paused site's row sends the selected constructor back to finish it.
             if ( fleet.SitePaused( body, facility ) ) return new( HudAction.BuildSite, (int)facility );
+            // A powered-down row restarts on a click; a working one's OFF switch powers it down.
+            if ( fleet.SitePoweredDown( body, facility ) ) return new( HudAction.SitePower, (int)facility );
+            if ( fleet.PowerBlock( body, facility ) is null && point.X >= x + width - 57 && point.X < x + width - 31 )
+                return new( HudAction.SitePower, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) == 0 && FleetSimulation.Facility( facility ).UpgradeBonus > 0 &&
                  fleet.SiteUpgradeRemaining( body, facility ) < 0 && point.X >= x + width - 29 )
                 return new( HudAction.UpgradeSite, (int)facility );

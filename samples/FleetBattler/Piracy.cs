@@ -92,7 +92,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // The guard rating of a body's defense platform: its output once online, scaled down as raiders damage it.
-    internal int PlatformGuard( int body ) => SiteRemaining( body, PlanetFacility.Platform ) == 0 ? SiteOutput( body, PlanetFacility.Platform ) : 0;
+    internal int PlatformGuard( int body ) => SiteActive( body, PlanetFacility.Platform ) ? SiteOutput( body, PlanetFacility.Platform ) : 0;
 
     private bool PirateRaidBody( int body ) => !TrueScale || body != Homeworld && CatalogBody( body ).Parent != Homeworld;
 

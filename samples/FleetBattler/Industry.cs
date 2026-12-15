@@ -159,7 +159,7 @@ internal sealed partial class FleetSimulation {
             SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
-        int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
+        int Online( PlanetFacility facility ) => SiteActive( body, facility ) ? SiteOutput( body, facility ) : 0;
     }
 
     // Whether a world is tied into the faction's supply chain: a settlement, or any structure of the faction's standing
@@ -324,6 +324,7 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier ) return;
         if ( (Tick + 1) % ProductionInterval == 0 ) {
             Energy = Math.Clamp( Energy + SettleProduction( EnergyIncome - EnergyUpkeep, ref _energyCarry ), 0, ResourceCapacity.Energy );
+            SettleDesk( );
             RecordHistory( );
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );

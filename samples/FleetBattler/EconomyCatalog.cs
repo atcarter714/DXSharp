@@ -38,7 +38,12 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
             Int( "ore-upkeep", "naval", 0, 100 ), Int( "ore-upkeep", "offworld", 0, 100 ),
             Int( "homeworld-energy", "floor", 0, 1000 ), Int( "homeworld-energy", "taperDays", 0, 100_000 ),
             Int( "science-burn", "percent", 0, 100 ), Int( "science-burn", "work", 0, 10_000 ),
-            Int( "research-escalation", "percent", 0, 100 ), Int( "colony-power", "settlers", 0, 1000 ) );
+            Int( "research-escalation", "percent", 0, 100 ), Int( "colony-power", "settlers", 0, 1000 ) ) {
+            Desk = new( Int( "commodity-desk", "lot", 1, 1000 ), Int( "commodity-desk", "percent", 1, 100 ),
+                Int( "commodity-desk", "pressure", 0, 1000 ), Int( "commodity-desk", "recovery", 0, 1000 ),
+                [Int( "commodity-desk", "ore", 1, 100 ), Int( "commodity-desk", "energy", 1, 100 ),
+                 Int( "commodity-desk", "science", 1, 100 ), Int( "commodity-desk", "food", 1, 100 )] )
+        };
 
         // Weekly energy each online structure draws, by structure id. A structure the row leaves out draws nothing; farms
         // draw what food.json gives them on top.
@@ -55,6 +60,9 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
         }
     }
 
+    // Earth's commodity desk, from the commodity-desk row.
+    internal DeskTerms Desk { get; init; } = new( 10, 50, 15, 5, [2, 3, 3, 2] );
+
     // Earth's weekly grid share on a campaign day: the starting value, falling evenly to the floor over the taper.
     internal int HomeworldEnergyOn( double day ) =>
         HomeworldTaperDays <= 0 || day >= HomeworldTaperDays ? Math.Min( HomeworldEnergy, HomeworldFloor )
@@ -65,6 +73,10 @@ internal sealed record EconomyTable( int PricePercent, int ResearchPricePercent,
     internal static ResourceCost Percent( ResourceCost cost, int percent ) =>
         new( Percent( cost.Ore, percent ), Percent( cost.Energy, percent ), Percent( cost.Science, percent ) );
 }
+
+// What Earth's commodity desk charges: the lot it trades in, the share of a lot's worth it pays out, how much dearer each
+// lot bought makes that resource and how fast that eases, and each stockpile's worth, indexed by Stockpile.
+internal sealed record DeskTerms( int Lot, int Percent, int Pressure, int Recovery, int[] Worth );
 
 internal static class EconomyCatalog {
     private static readonly Lazy<EconomyTable> Loaded = new( Load );
