@@ -155,14 +155,14 @@ def science(p):
 
 
 def colony(p):
-    p.rect(6, 46, 58, 54, SEC)
-    p.circle(32, 46, 19)
-    p.rect(10, 46, 54, 54, SEC)
+    # A domed settlement on its pad, centred in the cell like the other tab icons.
+    p.poly([(32 + 24 * math.cos(math.radians(a)), 40 - 24 * math.sin(math.radians(a))) for a in range(0, 181, 6)])
+    p.rect(4, 40, 60, 48, SEC)
+    p.rect(12, 48, 18, 55, SEC)
+    p.rect(46, 48, 52, 55, SEC)
     if p.big:
-        p.arc(32, 46, 12, 200, 340, 1.4, DARK)
-        p.line([(32, 27), (32, 46)], 1.4, DARK, caps=False)
-    p.rect(8, 30, 13, 46, SEC)
-    p.rect(51, 34, 56, 46, SEC)
+        p.arc(32, 40, 14, 200, 340, 1.4, DARK)
+        p.line([(32, 17), (32, 40)], 1.4, DARK, caps=False)
 
 
 def design(p):

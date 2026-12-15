@@ -1149,6 +1149,10 @@ internal static class FleetQualification {
             FleetHud.Hit( new( 600, 215 ), 660, 500, fleet, belt ).Action == HudAction.ToggleBuildCatalog &&
             FleetHud.Hit( new( 465, 249 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildSite, (int)PlanetFacility.Skimmer ),
             "only the separate catalog offers orbital extraction on the belt" );
+        // The catalog's two layers are tabs: a click on either picks that layer rather than flipping whichever is shown.
+        Require( FleetHud.Hit( new( 400, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Surface ) &&
+            FleetHud.Hit( new( 470, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Orbit ),
+            "the surface and orbit tabs each select their own layer" );
         // Ten orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
         // and a click finds each row in the order the list is built.
         Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];

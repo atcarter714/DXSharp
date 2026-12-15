@@ -136,11 +136,11 @@ internal sealed class HudCanvas {
     internal static bool Fits( int count, float width, float size, float scale ) =>
         count * 6 * MathF.Max( 1, MathF.Round( Fitted( count, width, size, scale ) * scale ) ) / scale <= width;
 
-    // Text broken into lines at spaces and newlines to fit width, and cut at height.
-    internal void WrapText( ReadOnlySpan<char> text, float x, float y, float width, float height, float size, Vector4 tint ) {
+    // Text broken into lines at spaces and newlines to fit width, and cut at height; returns the height the lines took.
+    internal float WrapText( ReadOnlySpan<char> text, float x, float y, float width, float height, float size, Vector4 tint ) {
         int cells = Math.Max( 1, (int)(width / TextWidth( 1, size )) );
-        float line = 7 * GlyphPitch( size ) / Scale + 4;
-        for ( float row = 0; row + line <= height && !text.IsEmpty; row += line ) {
+        float line = 7 * GlyphPitch( size ) / Scale + 4, row = 0;
+        for ( ; row + line <= height && !text.IsEmpty; row += line ) {
             int hardBreak = text.IndexOf( '\n' );
             if ( hardBreak < 0 ) hardBreak = text.Length;
             int count = Math.Min( cells, hardBreak );
@@ -148,6 +148,7 @@ internal sealed class HudCanvas {
             Text( text[..count], x, y + row, size, tint );
             text = text[(count == hardBreak && count < text.Length ? count + 1 : count)..].TrimStart( ' ' );
         }
+        return row;
     }
 
     // A single bitmap glyph from seven rows of five bits, the leftmost pixel in the low bit.

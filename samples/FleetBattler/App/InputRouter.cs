@@ -286,7 +286,10 @@ internal sealed class InputRouter {
                     case HudAction.TradePact: _player.SignPact( hit.Index ); break;
                     case HudAction.Mediate: _player.Mediate( ); break;
                     case HudAction.BackClaim: _player.BackClaim( hit.Index ); break;
-                    case HudAction.BuildLayer: _player.Panels.CatalogLayer = _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit; break;
+                    case HudAction.BuildLayer:
+                        _player.Panels.CatalogLayer = hit.Index > 0 ? (SiteLayer)(hit.Index - 1)
+                            : _player.Panels.CatalogLayer == SiteLayer.Orbit ? SiteLayer.Surface : SiteLayer.Orbit;
+                        break;
                     case HudAction.Colonize: _player.Settle( hit.Index ); break;
                     case HudAction.Climate:
                         if ( _player.Fleet.ClimateBlock( hit.Index ) is { } climateBlock ) _player.Notify( climateBlock );

@@ -218,9 +218,10 @@ internal sealed partial class FleetHud {
         // What the project opens up, and how far the player still is from it.
         if ( draw && linkY + 12 <= linksEnd ) {
             var unlocks = ResearchUnlocks.Of( desk.Project );
-            _canvas.FitText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
-                right, linkY + 2, detail, .9f, Label );
-            linkY += 14;
+            // Wrapped rather than cut, so every project it opens is named.
+            float used = _canvas.WrapText( unlocks.Count == 0 ? "UNLOCKS / NO FURTHER PROJECTS" : $"UNLOCKS / {string.Join( ", ", unlocks )}",
+                right, linkY + 2, detail, linksEnd - linkY - 2, .9f, Label );
+            linkY += Math.Max( 14, used + 2 );
         }
         int pathLength = 0;
         ResearchTopic? next = null;
