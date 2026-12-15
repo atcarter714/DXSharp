@@ -1,7 +1,7 @@
 namespace FleetBattler;
 
 // What an organization did with one of its weekly decisions.
-internal enum OrganizationAction : byte { None, Idle, Trade, Press, Research }
+internal enum OrganizationAction : byte { None, Idle, Trade, Press, Research, Expand }
 
 // The belt organizations' books as structure-of-arrays, indexed by organization (OrganizationTable.Members order) and,
 // for stores, by organization * CommodityCount + commodity. Each organization's food, ore, energy and science are its
@@ -25,5 +25,12 @@ internal sealed class OrganizationStore {
     internal int Tension, Dispute, ClaimOwner = -1;
     // Trades counts the player's lots; Exchanges the trades the organizations made with each other.
     internal int Week, Decisions, Trades, Exchanges, Disputes, Settlements, Seized;
+    // The bodies each organization holds as outposts, a bit per body; the claim ship each has out (-1 for none), and the
+    // weeks Sol's warships have held each outpost body in a row.
+    internal readonly ulong[] Outposts = new ulong[Count];
+    internal readonly int[] ClaimShip = [-1, -1];
+    internal readonly int[] Siege = new int[64];
+    // Claim ships sent, outposts founded, ships Sol turned back, outposts bought out and outposts taken.
+    internal int ClaimsSent, Founded, Rebuffed, BoughtOut, Taken;
     internal bool Open;
 }

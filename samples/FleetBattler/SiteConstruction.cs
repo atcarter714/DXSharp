@@ -175,6 +175,8 @@ internal sealed partial class FleetSimulation {
     internal string? ConstructionBlock( int body, PlanetFacility facility, FleetSelection? unit ) {
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
+        // A belt organization's outpost keeps Sol from building there until Sol buys it out or takes it.
+        if ( OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
         if ( SiteRemaining( body, facility ) >= 0 ) return SitePaused( body, facility ) ? ResumeBlock( body, unit ) : "SITE ALREADY ASSIGNED";
         var plan = SitePlan( facility );
         int used = OccupiedSlots( body, plan.Layer );

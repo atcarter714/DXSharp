@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "The two belt organizations of the Sol campaign, the Ceres Combine and the Helix Survey Consortium, and the exchange they share with the player. Each keeps its own food, ore, energy and science, works its home body once per campaign week, and takes a few seeded decisions: trade with the other, press a contested claim, or invest in research. Prices are energy per unit and move with what the organizations hold. Skirmish and sandbox scenarios have no organizations. A content pack can override any row by id.",
+  "about": "The two belt organizations of the Sol campaign, the Ceres Combine and the Helix Survey Consortium, and the exchange they share with the player. Each keeps its own food, ore, energy and science, works its home body once per campaign week, and takes a few seeded decisions: trade with the other, press a contested claim, invest in research, or send a claim ship to a world it wants. Prices are energy per unit and move with what the organizations hold. Skirmish and sandbox scenarios have no organizations. A content pack can override any row by id.",
   "organizations": [
     { "id": "market", "foodBase": 4, "oreBase": 2, "minPercent": 50, "maxPercent": 300, "spreadPercent": 20, "pactSpreadPercent": 8,
       "impactPercent": 1, "driftPercent": 25, "lot": 10, "targetWeeks": 8,
@@ -9,13 +9,18 @@
       "note": "Standing runs 0 to 100. Each lot traded with an organization earns tradeGain; backing one side of a dispute earns backGain from it and costs as much with the other; mediating costs mediateCost energy and earns mediateGain from both. Each week a dispute stays open both organizations think disputeLoss less of the player. A claim pressed adds tensionStep tension, and at tensionLimit, once Sol has met either organization in the belt, the claim becomes a dispute that halts trade between the two. A dispute nobody settles for settleWeeks ends with the side holding more energy taking the claim." },
     { "id": "decisions", "maxActions": 2, "salt": 4027, "researchCost": 40, "levelBonusPercent": 15, "maxLevel": 4, "reserveWeeks": 3,
       "note": "Each organization takes at most maxActions seeded decisions a week. A level of research costs researchCost science and raises its home output by levelBonusPercent, up to maxLevel. An organization keeps reserveWeeks of its own consumption back from trade." },
+    { "id": "expansion", "startWeek": 20, "weight": 30, "claimCost": 150, "reserveEnergy": 120, "maxOutposts": 3, "buyoutCost": 360, "buyoutStanding": 60,
+      "outpostGuard": 2, "seizeWeeks": 4, "seizeLoss": 30,
+      "note": "From startWeek an organization holding claimCost energy beyond reserveEnergy may send a claim ship (weight against its other decisions) to the first free body on its prospects list, one ship at a time and at most maxOutposts outposts. The ship flies its transfer arc in true-scale Sol; a Sol colony, Sol works or Sol warships at the body when it arrives turn it back, and the energy is spent either way. An outpost adds the charter's outpost yields to its owner's week and keeps Sol from settling or building there. Sol takes it by buying it out (buyoutCost energy, paid to the owner, at buyoutStanding standing or better) or by holding the body with warships worth more than outpostGuard naval weight for seizeWeeks campaign weeks in a row, which costs seizeLoss standing and any pact with the owner." },
     { "id": "Compact", "home": "ceres", "claim": "vesta", "exchange": "OCCATOR EXCHANGE", "claimName": "RHEASILVIA CLAIM",
       "foodOutput": 2, "oreOutput": 30, "foodUse": 12, "oreUse": 6, "foodStorage": 240, "oreStorage": 900,
       "food": 60, "ore": 200, "energy": 240, "energyIncome": 20, "energyStorage": 800, "science": 2,
-      "note": "The Ceres Combine mines Ceres under its concession and buys most of its food." },
+      "prospects": ["psyche", "pallas", "phobos", "deimos"], "outpostFood": 0, "outpostOre": 12, "outpostScience": 0,
+      "note": "The Ceres Combine mines Ceres under its concession and buys most of its food. It wants the metal of Psyche first, then Pallas and the moons of Mars." },
     { "id": "Consortium", "home": "titan", "claim": "vesta", "exchange": "SHANGRI-LA DEPOT", "claimName": "VESTA SURVEY CHARTER",
       "foodOutput": 18, "oreOutput": 3, "foodUse": 8, "oreUse": 10, "foodStorage": 400, "oreStorage": 300,
       "food": 120, "ore": 40, "energy": 200, "energyIncome": 16, "energyStorage": 800, "science": 6,
-      "note": "The Helix Survey Consortium runs hydroponic farms on Titan and survey science, and buys ore for its instruments." }
+      "prospects": ["enceladus", "rhea", "iapetus", "callisto"], "outpostFood": 4, "outpostOre": 2, "outpostScience": 3,
+      "note": "The Helix Survey Consortium runs hydroponic farms on Titan and survey science, and buys ore for its instruments. It spreads through Saturn's moons, Enceladus first for its ocean, and then out to Callisto." }
   ]
 }

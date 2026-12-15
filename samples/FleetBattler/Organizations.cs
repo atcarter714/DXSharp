@@ -59,12 +59,12 @@ internal sealed partial class FleetSimulation {
     internal int DisputesSettled => Orgs.Settlements;
     internal int PricePercent( Commodity commodity ) => Orgs.PricePercent[(int)commodity];
 
-    // The organization that owns body: its home, or the contested claim once it is awarded; -1 for none.
+    // The organization that owns body: its home, the contested claim once it is awarded, or an outpost; -1 for none.
     internal int OrganizationOwning( int body ) {
         if ( !OrganizationsActive ) return -1;
         for ( int org = 0; org < OrganizationCount; ++org )
             if ( Belt.Charters[org].Home == body ) return org;
-        return body == Belt.Charters[0].Claim ? Orgs.ClaimOwner : -1;
+        return body == Belt.Charters[0].Claim ? Orgs.ClaimOwner : OutpostOwner( body );
     }
 
     // The books, opened from the charters the first time anything asks for them.
@@ -241,6 +241,7 @@ internal sealed partial class FleetSimulation {
                 CloseDispute( );
             }
         }
+        SiegeOutposts( );
         for ( int org = 0; org < OrganizationCount; ++org ) Produce( org );
         for ( int org = 0; org < OrganizationCount; ++org ) {
             ulong state = DecisionSeed( org, week );
@@ -258,27 +259,30 @@ internal sealed partial class FleetSimulation {
         var table = Belt;
         var charter = table.Charters[org];
         int bonus = 100 + _orgs.Level[org] * table.LevelBonusPercent;
+        int outposts = System.Numerics.BitOperations.PopCount( _orgs.Outposts[org] );
         for ( int c = 0; c < OrganizationTable.CommodityCount; ++c ) {
             ref int stock = ref _orgs.Stock[org * OrganizationTable.CommodityCount + c];
-            stock += charter.Output[c] * bonus / 100;
+            stock += charter.Output[c] * bonus / 100 + charter.OutpostOutput[c] * outposts;
             int use = charter.Use[c], eaten = Math.Min( stock, use );
             stock = Math.Min( stock - eaten, charter.Storage[c] );
             if ( c == (int)Commodity.Food ) _orgs.Hungry[org] = eaten < use ? _orgs.Hungry[org] + 1 : 0;
         }
         _orgs.Energy[org] = Math.Min( charter.EnergyStorage, _orgs.Energy[org] + charter.EnergyIncome );
-        _orgs.Science[org] += charter.Science;
+        _orgs.Science[org] += charter.Science + charter.OutpostScience * outposts;
     }
 
     // One seeded decision. The weights follow the organization's situation: it trades when it runs below its reserve of
-    // something the other can spare, presses the claim while it does not hold it, and researches when it can afford to.
+    // something the other can spare, presses the claim while it does not hold it, researches when it can afford to, and
+    // sends a claim ship out when it has the energy and a world it wants is still free.
     private OrganizationAction Decide( int org, ref ulong state ) {
         var table = Belt;
         int other = 1 - org;
         int trade = TradeNeed( org, other, out _ ) >= 0 ? 50 : 0;
         int press = _orgs.Dispute == 0 && _orgs.ClaimOwner != org ? 25 : 0;
         int research = _orgs.Science[org] >= table.ResearchCost && _orgs.Level[org] < table.MaxLevel ? 25 : 0;
+        int expand = CanExpand( org ) ? table.Expansion.Weight : 0;
         const int idle = 20;
-        int roll = (int)(Next( ref state ) % (ulong)(trade + press + research + idle));
+        int roll = (int)(Next( ref state ) % (ulong)(trade + press + research + expand + idle));
         ++_orgs.Decisions;
         if ( (roll -= trade) < 0 ) {
             TradeBetween( org, other );
@@ -298,6 +302,7 @@ internal sealed partial class FleetSimulation {
             ++_orgs.Level[org];
             return OrganizationAction.Research;
         }
+        if ( (roll -= expand) < 0 && SendClaimShip( org ) ) return OrganizationAction.Expand;
         return OrganizationAction.Idle;
     }
 
@@ -370,5 +375,6 @@ internal sealed partial class FleetSimulation {
         append( (uint)_orgs.Tension ); append( (uint)_orgs.Dispute ); append( (uint)_orgs.ClaimOwner ); append( (uint)_orgs.Week );
         append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges ); append( (uint)_orgs.Seized );
         append( (uint)_reached ); append( (uint)(_reached >> 32) );
+        AppendExpansion( append );
     }
 }

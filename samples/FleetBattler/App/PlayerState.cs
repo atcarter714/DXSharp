@@ -87,6 +87,7 @@ internal sealed class PlayerState {
         Briefings.Clear( );
         Decisions.Clear( );
         _disputesOffered = 0;
+        _outpostsOffered.Clear( );
         PendingStories = scenario?.Events.ToList( ) ?? [];
         Designer = new ShipDesigner( );
         ResearchDesk = new ResearchDesk( );
@@ -212,6 +213,7 @@ internal sealed class PlayerState {
         }
         OfferMerchants( );
         OfferDispute( );
+        OfferOutposts( );
         RefreshDecisions( );
     }
 
@@ -406,6 +408,43 @@ internal sealed class PlayerState {
             }, () => true, () => sol.DisputeOpen && sol.DisputesOpened == _disputesOffered ) );
 
         static string Proper( string name ) => string.Join( ' ', name.Split( ' ' ).Select( word => word.Length <= 1 ? word : word[0] + word[1..].ToLowerInvariant( ) ) );
+    }
+
+    // Each outpost a belt organization Sol has met founds is offered once: buy it out, or leave it, which still leaves
+    // taking it with warships. An outpost that changes hands and comes back is offered again.
+    private readonly HashSet<int> _outpostsOffered = new( );
+    private void OfferOutposts( ) {
+        var sol = Home;
+        if ( !sol.ExpansionActive ) return;
+        _outpostsOffered.RemoveWhere( key => sol.OutpostOwner( key >> 2 ) != (key & 3) );
+        var table = FleetSimulation.Expansion;
+        for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org ) {
+            ulong held = sol.OutpostsOf( org );
+            if ( held == 0 || !sol.MetOrganization( org ) ) continue;
+            while ( held != 0 ) {
+                int body = System.Numerics.BitOperations.TrailingZeroCount( held );
+                held &= held - 1;
+                int key = body << 2 | org, owner = org;
+                if ( !_outpostsOffered.Add( key ) ) continue;
+                string name = sol.BodyName( body ), holder = sol.OrganizationName( org ), place = name[0] + name[1..].ToLowerInvariant( );
+                var charter = sol.OrganizationCharterOf( org );
+                string yields = string.Join( ", ", new[] {
+                    charter.OutpostOutput[0] > 0 ? $"{charter.OutpostOutput[0]} food" : null, charter.OutpostOutput[1] > 0 ? $"{charter.OutpostOutput[1]} ore" : null,
+                    charter.OutpostScience > 0 ? $"{charter.OutpostScience} science" : null }.Where( part => part is not null ) );
+                Offer( new( $"outpost:{key}", HudIcon.Signal, $"{name} OUTPOST", new( $"THE {holder.ToUpperInvariant( )} HOLDS {name}", $"{charter.Exchange} / BELT EXCHANGE",
+                    $"The {holder} has planted an outpost on {place}. It adds {yields} to their week, and while it stands we can't settle or build there. " +
+                    $"They will sell it to us for {table.BuyoutCost} energy if they think well enough of us: {table.BuyoutStanding} standing or better, and ours is {sol.Standing( org )}. " +
+                    $"Or our warships can hold {place}: more than {table.OutpostGuard} naval weight in its orbit for {table.SeizeWeeks} weeks running and the outpost is ours, " +
+                    $"though the {holder} won't forget it.",
+                    ContentArt.Receiver, $"BUY IT OUT / {table.BuyoutCost} ENERGY", "LEAVE IT FOR NOW",
+                    $"{name} OPENS TO SOL", $"OR HOLD IT WITH WARSHIPS FOR {table.SeizeWeeks} WEEKS", EscapeDismisses: false ), () => {
+                        if ( sol.BuyoutBlock( body ) is { } reason ) { Notify( reason ); return false; }
+                        sol.BuyOutpost( body );
+                        Notify( $"{name} BOUGHT OUT / OPEN TO SOL" );
+                        return true;
+                    }, () => true, () => sol.OutpostOwner( body ) == owner ) );
+            }
+        }
     }
 
     // Free merchants make their offer once a settlement has a surveyed prospect to supply.

@@ -7,7 +7,8 @@ namespace FleetBattler;
 internal readonly record struct MapContact( Vector2 Pixel, bool OnScreen, int Squad, FactionId Faction, int Ships );
 
 // A commercial hauler in view: where it falls on screen and what it carries (FreightLanes).
-internal readonly record struct MapHaul( Vector2 Pixel, FactionId Operator, FreightLoad Load, int Destination );
+// A hauler, or (Claim) a belt organization's claim ship, on the map.
+internal readonly record struct MapHaul( Vector2 Pixel, FactionId Operator, FreightLoad Load, int Destination, bool Claim = false );
 
 internal static class MapContacts {
     // At true scale a raider is far smaller than a pixel, so the map marks every hostile squad the player can see,
@@ -28,7 +29,8 @@ internal static class MapContacts {
         return count;
     }
 
-    // Haulers in flight that fall on screen. They broadcast their transponders, so the map shows them in any campaign.
+    // Haulers and claim ships in flight that fall on screen. Haulers broadcast their transponders, so the map shows them in
+    // any campaign.
     internal static int GatherHauls( FleetSimulation fleet, Matrix4x4 viewProjection, WorldPoint origin, Vector2 dimensions, Span<MapHaul> output ) {
         if ( !fleet.FreightActive ) return 0;
         double now = fleet.SolNow;
@@ -39,6 +41,13 @@ internal static class MapContacts {
             if ( fleet.HaulPosition( haul, now ) is not { } world ) continue;
             var pixel = Place( world, origin, viewProjection, dimensions, out bool onScreen );
             if ( onScreen ) output[count++] = new( pixel, lanes[haul.Lane].Operator, haul.Load, haul.Destination );
+        }
+        // A claim ship shows once Sol knows its organization: what it is racing for is news only then.
+        foreach ( var voyage in fleet.ClaimVoyages ) {
+            if ( count == output.Length ) break;
+            if ( !fleet.MetOrganization( voyage.Org ) || fleet.ClaimPosition( voyage, now ) is not { } world ) continue;
+            var pixel = Place( world, origin, viewProjection, dimensions, out bool onScreen );
+            if ( onScreen ) output[count++] = new( pixel, OrganizationTable.Members[voyage.Org], default, voyage.Body, Claim: true );
         }
         return count;
     }

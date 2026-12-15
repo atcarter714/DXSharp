@@ -45,11 +45,13 @@ internal sealed partial class FleetSimulation {
     internal static int LaneOrganization( FreightLane lane ) => Array.IndexOf( OrganizationTable.Members, lane.Operator );
 
     // Where a hauler is at time t (heliocentric km), or null before its launch or after its arrival.
-    internal WorldPoint? HaulPosition( in FreightHaul haul, double t ) {
-        if ( t < haul.Launch || t > haul.Arrive ) return null;
+    internal WorldPoint? HaulPosition( in FreightHaul haul, double t ) => ArcPosition( haul.Launch, haul.Arrive, haul.Start, haul.Velocity, haul.Center, t );
+
+    private WorldPoint? ArcPosition( double launch, double arrive, Vector3d start, Vector3d velocity, int center, double t ) {
+        if ( t < launch || t > arrive ) return null;
         var system = SolSystem;
-        var (position, _) = Kepler.Propagate( haul.Start, haul.Velocity, system.Mu[haul.Center], t - haul.Launch );
-        if ( haul.Center != 0 ) position += system.PositionOf( haul.Center, t );
+        var (position, _) = Kepler.Propagate( start, velocity, system.Mu[center], t - launch );
+        if ( center != 0 ) position += system.PositionOf( center, t );
         return new WorldPoint( position.X, position.Y, position.Z );
     }
 
@@ -72,6 +74,7 @@ internal sealed partial class FleetSimulation {
             _hauls.RemoveAt( i );
             Arrive( haul );
         }
+        AdvanceExpansion( now );
         int day = Tick / Pacing.TicksPerDay;
         var lanes = Freight.Lanes;
         for ( int lane = 0; lane < lanes.Length; ++lane ) {
@@ -150,13 +153,26 @@ internal sealed partial class FleetSimulation {
     private void Launch( int laneIndex, bool back, double at, double? now = null, bool counted = true ) {
         var table = Freight;
         var lane = table.Lanes[laneIndex];
-        int from = lane.Origin( back ), to = lane.Destination( back );
+        var arc = CheapestArc( lane.Origin( back ), lane.Destination( back ), at, TripFactors );
+        if ( counted ) {
+            if ( arc.Cost > lane.MaxDeltaV ) { ++HaulsHeld; return; }
+            if ( _hauls.Count >= table.MaxVoyages ) return;
+            ++HaulsLaunched;
+        }
+        else if ( arc.Cost > lane.MaxDeltaV || _hauls.Count >= table.MaxVoyages || arc.Arrive <= now ) return;
+        _hauls.Add( new( laneIndex, back, at, arc.Arrive, arc.Start, arc.Velocity, arc.Center, lane.Load( back ) ) );
+    }
+
+    // A transfer from one body to another leaving at time at: the conic (start and velocity relative to Center) and its
+    // arrival time, chosen among flight times of factors × the Hohmann time for the lowest departure plus arrival delta-v
+    // (Cost, km/s; infinite when no arc solved).
+    private (double Cost, double Arrive, Vector3d Start, Vector3d Velocity, int Center) CheapestArc( int from, int to, double at, ReadOnlySpan<double> factors ) {
         var (center, a, b) = LaneFrame( from, to );
         double mu = SolSystem.Mu[center], hohmann = HohmannSeconds( from, to );
         var (r1, v1) = LaneEnd( center, a, at );
         double best = double.PositiveInfinity, flight = 0;
         Vector3d start = default, velocity = default;
-        foreach ( double factor in TripFactors ) {
+        foreach ( double factor in factors ) {
             double seconds = hohmann * factor;
             var (r2, v2) = LaneEnd( center, b, at + seconds );
             var departure = r1;
@@ -178,13 +194,7 @@ internal sealed partial class FleetSimulation {
             start = departure;
             velocity = solution.Departure;
         }
-        if ( counted ) {
-            if ( best > lane.MaxDeltaV ) { ++HaulsHeld; return; }
-            if ( _hauls.Count >= table.MaxVoyages ) return;
-            ++HaulsLaunched;
-        }
-        else if ( best > lane.MaxDeltaV || _hauls.Count >= table.MaxVoyages || at + flight <= now ) return;
-        _hauls.Add( new( laneIndex, back, at, at + flight, start, velocity, center, lane.Load( back ) ) );
+        return (best, at + flight, start, velocity, center);
 
         static Vector3d Unit( Vector3d v ) => v.Length > 0 ? v / v.Length : Vector3d.UnitX;
     }

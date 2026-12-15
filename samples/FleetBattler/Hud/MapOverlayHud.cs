@@ -145,8 +145,8 @@ internal sealed partial class FleetHud {
             var at = haul.Pixel / _canvas.Scale;
             if ( Blocked( new( at.X - 4, at.Y - 4, 8, 8 ) ) ) continue;
             var tint = Factions.ShipTint( haul.Operator );
-            Icon( HudIcon.Route, at.X - 4, at.Y - 4, 8, tint );
-            int length = HaulTag( fleet.FactionName( haul.Operator ), haul.Load, tag );
+            Icon( haul.Claim ? HudIcon.Signal : HudIcon.Route, at.X - 4, at.Y - 4, 8, tint );
+            int length = HaulTag( fleet.FactionName( haul.Operator ), haul.Claim ? null : haul.Load, tag );
             var box = new Vector4( at.X + 6, at.Y - 6, _canvas.TextWidth( length, 0.75f ) + 6, 11 );
             if ( box.X + box.Z <= layout.Width && !Blocked( box ) && _canvas.PlaceLabel( box ) ) {
                 _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
@@ -158,8 +158,9 @@ internal sealed partial class FleetHud {
             layout.BlocksMapLabel( box, fleet, planet, selected, details, flightPlan );
     }
 
-    // A hauler's tag: the last word of its operator's name and its cargo, as in "COMBINE 40 ORE".
-    private static int HaulTag( string operatorName, FreightLoad load, Span<char> output ) {
+    // A hauler's tag: the last word of its operator's name and its cargo, as in "COMBINE 40 ORE"; a claim ship's says
+    // "COMBINE CLAIM".
+    private static int HaulTag( string operatorName, FreightLoad? cargoLoad, Span<char> output ) {
         var name = operatorName.AsSpan( ).Trim( );
         int space = name.LastIndexOf( ' ' );
         if ( space >= 0 ) name = name[(space + 1)..];
@@ -167,6 +168,10 @@ internal sealed partial class FleetHud {
         for ( int i = 0; i < name.Length; ++i ) output[i] = char.ToUpperInvariant( name[i] );
         int at = name.Length;
         output[at++] = ' ';
+        if ( cargoLoad is not { } load ) {
+            "CLAIM".CopyTo( output[at..] );
+            return at + 5;
+        }
         load.Units.TryFormat( output[at..], out int digits );
         at += digits;
         var cargo = load.Cargo == Commodity.Ore ? " ORE" : " FOOD";

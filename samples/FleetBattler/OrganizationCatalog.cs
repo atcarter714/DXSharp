@@ -8,7 +8,23 @@ internal enum Commodity : byte { Food, Ore }
 // One belt organization's charter from Content/organizations.json: its faction, the Sol bodies it works and claims, what
 // its home body yields and its people use each week (indexed by Commodity), its storage and its opening stores.
 internal sealed record OrganizationCharter( FactionId Faction, int Home, int Claim, string Exchange, string ClaimName, int[] Output, int[] Use,
-    int[] Storage, int[] Opening, int Energy, int EnergyIncome, int EnergyStorage, int Science );
+    int[] Storage, int[] Opening, int Energy, int EnergyIncome, int EnergyStorage, int Science ) {
+    // The bodies it sends claim ships to, in the order it wants them, and what each outpost it holds adds to its week
+    // (food and ore by Commodity, then science).
+    internal int[] Prospects { get; init; } = [];
+    internal int[] OutpostOutput { get; init; } = [0, 0];
+    internal int OutpostScience { get; init; }
+}
+
+// How the organizations spread out (the "expansion" row; without it they stay at home): from StartWeek an organization
+// with ClaimCost energy to spare past ReserveEnergy may send a claim ship to its next free prospect, at most MaxOutposts
+// held and one ship out at a time. The ship arrives on its transfer arc; Sol's colony, works or warships there first turn
+// it back. Sol takes an outpost by buying it out (BuyoutCost energy, at BuyoutStanding or better) or by holding the body
+// with more than OutpostGuard naval weight for SeizeWeeks campaign weeks, which costs SeizeLoss standing and any pact.
+internal sealed record ExpansionTable( int StartWeek, int Weight, int ClaimCost, int ReserveEnergy, int MaxOutposts, int BuyoutCost,
+    int BuyoutStanding, int OutpostGuard, int SeizeWeeks, int SeizeLoss ) {
+    internal static readonly ExpansionTable None = new( int.MaxValue, 0, 0, 0, 0, 0, 0, 0, 1, 0 );
+}
 
 // The exchange, standing and decision tunables, and the two charters, in Organization order.
 internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int MaxPercent, int SpreadPercent, int PactSpreadPercent,
@@ -19,6 +35,7 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
     internal const int CommodityCount = 2;
     // Weeks an open dispute runs before the side with the deeper accounts takes the claim without the player.
     internal int SettleWeeks { get; init; } = 8;
+    internal ExpansionTable Expansion { get; init; } = ExpansionTable.None;
     // The organizations, in Charters order.
     internal static readonly FactionId[] Members = [FactionId.Compact, FactionId.Consortium];
 
@@ -53,12 +70,36 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
             if ( opening[0] > storage[0] || opening[1] > storage[1] )
                 throw new InvalidDataException( $"organizations.json row '{faction}' opens with more than it can store." );
             int energyStorage = Int( row, "energyStorage", 1, 100_000 );
+            var prospects = new List<int>( );
+            if ( row.TryGetProperty( "prospects", out var list ) ) {
+                foreach ( var entry in list.EnumerateArray( ) ) {
+                    int body = sol.Find( entry.GetString( ) ?? "" );
+                    if ( body <= FleetSimulation.Homeworld || body >= 64 || prospects.Contains( body ) )
+                        throw new InvalidDataException( $"organizations.json row '{faction}' lists unknown, home or repeated prospect '{entry.GetString( )}'." );
+                    prospects.Add( body );
+                }
+            }
             return new( faction, Body( row, "home" ), Body( row, "claim" ), CatalogJson.Text( row, "exchange", 32 ), CatalogJson.Text( row, "claimName", 32 ),
                 Pair( "foodOutput", "oreOutput", 10_000 ), Pair( "foodUse", "oreUse", 10_000 ), storage, opening,
-                Int( row, "energy", 0, energyStorage ), Int( row, "energyIncome", 0, 10_000 ), energyStorage, Int( row, "science", 0, 1000 ) );
+                Int( row, "energy", 0, energyStorage ), Int( row, "energyIncome", 0, 10_000 ), energyStorage, Int( row, "science", 0, 1000 ) ) {
+                Prospects = [.. prospects],
+                OutpostOutput = [CatalogJson.Int( row, "outpostFood", 0, 10_000, 0 ), CatalogJson.Int( row, "outpostOre", 0, 10_000, 0 )],
+                OutpostScience = CatalogJson.Int( row, "outpostScience", 0, 1000, 0 )
+            };
         }
         var charters = Members.Select( Charter ).ToArray( );
         if ( charters[0].Home == charters[1].Home ) throw new InvalidDataException( "organizations.json gives both organizations the same home." );
+        foreach ( var charter in charters )
+            foreach ( int body in charter.Prospects )
+                if ( charters.Any( other => other.Home == body ) || body == charters[0].Claim )
+                    throw new InvalidDataException( $"organizations.json row '{charter.Faction}' lists a home or the contested claim as a prospect." );
+        var expansion = ExpansionTable.None;
+        if ( rows.TryGetValue( "expansion", out var grow ) ) {
+            int energyCap = charters.Max( charter => charter.EnergyStorage );
+            expansion = new( Int( grow, "startWeek", 0, 1000 ), Int( grow, "weight", 0, 1000 ), Int( grow, "claimCost", 0, energyCap ),
+                Int( grow, "reserveEnergy", 0, energyCap ), Int( grow, "maxOutposts", 0, 16 ), Int( grow, "buyoutCost", 0, 100_000 ),
+                Int( grow, "buyoutStanding", 0, 100 ), Int( grow, "outpostGuard", 0, 1000 ), Int( grow, "seizeWeeks", 1, 104 ), Int( grow, "seizeLoss", 0, 100 ) );
+        }
         return new( [Int( market, "foodBase", 1, 1000 ), Int( market, "oreBase", 1, 1000 )], min, max, Int( market, "spreadPercent", 0, 90 ),
             Int( market, "pactSpreadPercent", 0, 90 ), Int( market, "impactPercent", 0, 50 ), Int( market, "driftPercent", 1, 100 ),
             Int( market, "lot", 1, 1000 ), Int( market, "targetWeeks", 1, 104 ), Int( standing, "start", 0, 100 ), Int( standing, "pact", 0, 100 ), Int( standing, "tradeGain", 0, 100 ),
@@ -66,7 +107,8 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
             Int( standing, "disputeLoss", 0, 100 ), Int( standing, "tensionStep", 1, limit ), limit, Int( decisions, "maxActions", 1, 4 ),
             (uint)Int( decisions, "salt", 0, int.MaxValue ), Int( decisions, "researchCost", 1, 10_000 ), Int( decisions, "levelBonusPercent", 0, 100 ),
             Int( decisions, "maxLevel", 0, 10 ), Int( decisions, "reserveWeeks", 0, 52 ), charters ) {
-            SettleWeeks = CatalogJson.Int( standing, "settleWeeks", 1, 104, 8 )
+            SettleWeeks = CatalogJson.Int( standing, "settleWeeks", 1, 104, 8 ),
+            Expansion = expansion
         };
     }
 }

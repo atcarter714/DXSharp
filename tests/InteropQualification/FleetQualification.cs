@@ -112,6 +112,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyDatacenterRefits );
         AtDayWarp( VerifyComputeStation );
         AtDayWarp( VerifyFreightLanes );
+        AtDayWarp( VerifyRivalExpansion );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
         AtDayWarp( VerifyCampaignEconomy );
@@ -2785,6 +2786,107 @@ internal static class FleetQualification {
             $"a hauler in under Sol's guard pays the escort fee (day {escortedDay}, {lane.Name}, {guarded.EscortFees} energy)" );
         Console.WriteLine( $"PASS: freight lanes ({sim.Hauls.Length} haulers in flight; raiders at {sim.BodyName( port )} took one on day {seizedDay}; " +
             $"the {lane.Name} paid {guarded.EscortFees} energy at Ceres on day {escortedDay})." );
+    }
+
+    // The belt organizations race Sol for the solar system: from the expansion row's start week each sends claim ships
+    // down its prospects list on real transfer arcs; an outpost keeps Sol from settling or building, Sol warships waiting
+    // at a world turn a claim ship back, holding an outpost long enough takes it, and good standing buys one out.
+    private static void VerifyRivalExpansion( ) {
+        var belt = FleetSimulation.Belt;
+        var table = belt.Expansion;
+        bool refused = false;
+        try {
+            using var document = FleetContent.Read( "organizations", "organizations" );
+            var root = System.Text.Json.Nodes.JsonNode.Parse( document.RootElement.GetRawText( ) )!;
+            foreach ( var row in root["organizations"]!.AsArray( ) )
+                if ( (string?)row!["id"] == "Compact" ) row["prospects"] = new System.Text.Json.Nodes.JsonArray( "titan" );
+            using var edited = JsonDocument.Parse( root.ToJsonString( ) );
+            OrganizationTable.Parse( edited.RootElement );
+        } catch ( InvalidDataException error ) when ( error.Message.Contains( "prospect" ) ) { refused = true; }
+        Require( refused && table.MaxOutposts > 0 && table.StartWeek > 0 && belt.Charters.All( charter => charter.Prospects.Length > 0 ),
+            "organizations.json gives both organizations worlds to claim, and a prospect that is another's home is refused" );
+
+        int week = Pacing.Table.ProductionCycleTicks;
+        FleetSimulation Start( ) {
+            var sim = new FleetSimulation( 3, 37, frontier: true );
+            sim.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+            return sim;
+        }
+        var sim = Start( );
+        var raced = Start( );
+        Require( sim.ExpansionActive && sim.NextProspect( 0 ) == belt.Charters[0].Prospects[0], "true-scale Sol runs the race, the Combine's first prospect free" );
+        // No claim ship leaves before the start week; then the first one is out within a season.
+        int sentWeek = -1;
+        for ( int w = 1; w <= table.StartWeek + 26 && sentWeek < 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) { sim.Step( ); raced.Step( ); }
+            Require( sim.StateHash( ) == raced.StateHash( ), $"the same seed sends the same claim ships (week {w})" );
+            if ( sim.ClaimsSent > 0 ) sentWeek = w;
+        }
+        Require( sentWeek >= table.StartWeek && sim.ClaimVoyages.Length >= 1, $"the first claim ship leaves in week {sentWeek}, not before week {table.StartWeek}" );
+        var voyage = sim.ClaimVoyages[0];
+        int org = voyage.Org, target = voyage.Body;
+        var charter = belt.Charters[org];
+        var eph = Ephemeris.Sol;
+        double Miss( int body, double t ) {
+            var at = sim.ClaimPosition( voyage, t ) ?? throw new InvalidOperationException( "a claim ship is in flight at its launch and arrival" );
+            int stand = body;
+            if ( voyage.Center == 0 ) while ( eph.Parent[stand] != 0 ) stand = eph.Parent[stand];
+            var place = eph.PositionOf( stand, t );
+            double allowed = voyage.Center == 0 ? 1e-3 * place.Length + 2000 : stand == voyage.Center ? eph.Radius[stand] * 3 : 5000;
+            return (new Vector3d( at.X, at.Y, at.Z ) - place).Length / allowed;
+        }
+        Require( charter.Prospects.Contains( target ) && sim.ClaimShipBound( org ) == target && Miss( charter.Home, voyage.Launch ) <= 1 &&
+            Miss( target, voyage.Arrive ) <= 1 && sim.OutpostOwner( target ) == -1,
+            $"the {sim.OrganizationName( org )} sends its claim ship from {sim.BodyName( charter.Home )} to {sim.BodyName( target )} on an arc that joins the two" );
+
+        // Sol's corvettes waiting at the world turn the ship back; left alone, the world becomes an outpost.
+        raced.StationSquad( FactionId.Sol, 3, HullRole.Corvette, target );
+        int days = (int)Math.Ceiling( (voyage.Arrive - sim.SolNow) / Ephemeris.Day ) + 1;
+        for ( int i = 0; i < days * Pacing.TicksPerDay; ++i ) { sim.Step( ); raced.Step( ); }
+        Require( raced.ClaimsRebuffed == 1 && raced.OutpostOwner( target ) == -1 && raced.ClaimShipBound( org ) != target,
+            $"Sol's warships at {raced.BodyName( target )} turn the claim ship back" );
+        string held = $"HELD BY THE {sim.OrganizationName( org ).ToUpperInvariant( )}";
+        Require( sim.OutpostsFounded >= 1 && sim.OutpostOwner( target ) == org && sim.OrganizationOwning( target ) == org &&
+            sim.ConstructionBlock( target, PlanetFacility.Mine, null ) is { } block && (block == held || block == "SURVEY THIS BODY FIRST") &&
+            sim.NextProspect( org ) != target,
+            $"left alone, {sim.BodyName( target )} becomes the {sim.OrganizationName( org )}'s outpost, and Sol cannot build there" );
+
+        // Good standing buys an outpost out (set as a scene in a fresh game, where both sides have room to trade); holding
+        // one with warships takes it.
+        var bought = Start( );
+        bought.FoundOutpost( org, target );
+        Require( bought.OutpostOwner( target ) == org && bought.BuyoutBlock( target ) == $"NEEDS {table.BuyoutStanding} STANDING",
+            $"the {bought.OrganizationName( org )} will not sell its outpost below {table.BuyoutStanding} standing" );
+        // Room to buy and to sell: half full of ore and of energy.
+        bought.PlayerFaction.Ore = bought.ResourceCapacity.Ore / 2;
+        bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy / 2;
+        int lots = 0;
+        while ( bought.Standing( org ) < table.BuyoutStanding && lots < 200 ) {
+            int moved = bought.SellLot( Commodity.Ore, org ) + bought.BuyLot( Commodity.Ore, org );
+            if ( moved == 0 ) break;
+            ++lots;
+            bought.PlayerFaction.Ore = bought.ResourceCapacity.Ore / 2;
+            bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy / 2;
+        }
+        bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy;
+        int energy = bought.Energy;
+        Require( bought.BuyoutBlock( target ) is null && bought.BuyOutpost( target ) && bought.Energy == energy - table.BuyoutCost &&
+            bought.OutpostOwner( target ) == -1 && bought.OutpostsBoughtOut == 1,
+            $"after {lots} rounds of trade the {bought.OrganizationName( org )} sells its {bought.BodyName( target )} outpost for {table.BuyoutCost} energy" );
+
+        int standing = sim.Standing( org );
+        sim.StationSquad( FactionId.Sol, 3, HullRole.Corvette, target );
+        int takenWeek = -1;
+        for ( int w = 1; w <= table.SeizeWeeks + 2 && takenWeek < 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            if ( sim.OutpostsTaken > 0 ) takenWeek = w;
+        }
+        Require( takenWeek >= table.SeizeWeeks - 1 && takenWeek <= table.SeizeWeeks + 1 && sim.OutpostOwner( target ) == -1 &&
+            sim.Standing( org ) <= Math.Max( 0, standing - table.SeizeLoss ) + 8 && !sim.HasPact( org ) &&
+            sim.ConstructionBlock( target, PlanetFacility.Mine, null ) != held,
+            $"Sol's corvettes holding {sim.BodyName( target )} take the outpost in week {takenWeek} (standing {standing} -> {sim.Standing( org )})" );
+        Console.WriteLine( $"PASS: rival expansion (seed 37: the {sim.OrganizationName( org )} sent a claim ship to {sim.BodyName( target )} in week {sentWeek}; " +
+            $"corvettes there turned it back in one game, bought out after {lots} trades in another, and taken in {takenWeek} weeks in a third)." );
     }
 
     // An orbital compute station needs no crew and no ground, so it can circle an ice giant, where the coldest sites are;
