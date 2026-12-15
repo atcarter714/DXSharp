@@ -126,6 +126,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
         AtDayWarp( VerifyRouteSampling );
+        AtDayWarp( VerifyDepartureRoute );
         VerifyFactionAccount( );
         AtDayWarp( VerifyExplorationCampaign );
         VerifyCampaignPacing( );
@@ -3445,6 +3446,47 @@ internal static class FleetQualification {
         Require( pairs > 150 && sharpest < 2 * MathF.PI / 180 && wander < .1f && slip < 1e-5f,
             $"the drawn route bends under 2 degrees per point ({sharpest * 180 / MathF.PI:F2}), its points stay put ({wander:E2} km " +
             $"over {pairs} coasting frames) and its dashes stay fixed in space ({slip:E2} of {longest:E3} km drift)" );
+    }
+
+    // A ship about to leave Earth draws its parking orbit as an orbit about Earth as it stands now, then climbs away on a
+    // smooth curve. Drawn where the ship would really be at each moment, the parking orbit was a wave smeared a hundred
+    // thousand km along Earth's path round the Sun, and the climb out bent sharply where it joined the transfer.
+    private static void VerifyDepartureRoute( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        var unit = new FleetSelection( fleet.SquadronOf( ship ) );
+        Require( fleet.Orbit( unit, mars ), "the constructor is sent to Mars" );
+        var points = new WorldPoint[FleetSimulation.SolRoutePoints];
+        var times = new double[points.Length];
+        var anchors = new RouteAnchor[points.Length];
+        int count = 0;
+        double burn = double.NaN;
+        for ( int tick = 0; tick < Pacing.Ticks( 3 * 365 ); ++tick ) {
+            burn = fleet.SolPlannedBurn( ship );
+            if ( fleet.SolBody( ship ) == FleetSimulation.Homeworld && burn > fleet.SolNow &&
+                 (count = fleet.SampleRoute( unit, points, out _, out _, 1, times, anchors )) >= 3 && times[1] < burn ) break;
+            count = 0;
+            fleet.Step( );
+        }
+        Require( count >= 3, "the constructor plans its departure burn from Earth's parking orbit" );
+        var earth = fleet.VisualBody( FleetSimulation.Homeworld, 1 ).Center;
+        float parking = fleet.OrbitRadius( FleetSimulation.Homeworld, 1 ), farthest = 0, sharpest = 0;
+        int parked = 0, sharpAt = -1;
+        for ( int i = 1; i < count && times[i] <= burn; ++i, ++parked )
+            farthest = MathF.Max( farthest, WorldPoint.Distance( points[i], earth ) );
+        for ( int i = 1; i + 1 < count && double.IsFinite( times[i + 1] ); ++i ) {
+            var incoming = WorldPoint.Delta( points[i], points[i - 1] );
+            var outgoing = WorldPoint.Delta( points[i + 1], points[i] );
+            if ( incoming.LengthSquared( ) < 1e-6f || outgoing.LengthSquared( ) < 1e-6f ) continue;
+            float turn = MathF.Acos( Math.Clamp( Vector3.Dot( Vector3.Normalize( incoming ), Vector3.Normalize( outgoing ) ), -1, 1 ) );
+            if ( turn > sharpest ) (sharpest, sharpAt) = (turn, i);
+        }
+        Require( parked > 3 && farthest < parking * 1.3f && sharpest < 9 * MathF.PI / 180,
+            $"the parking orbit is drawn about Earth ({parked} points, farthest {farthest:F0} km of {parking:F0}) and the climb bends smoothly (sharpest {sharpest * 180 / MathF.PI:F1} degrees)" );
+        Console.WriteLine( $"PASS: the departure route rides a {parking:F0} km parking orbit about Earth on {parked} points (none past {farthest:F0} km), bending at most {sharpest * 180 / MathF.PI:F1} degrees a point." );
     }
 
     // A constructor given an order of its own, then sent on as its one-ship squad, flies the squad's transfer. It used to
