@@ -94,7 +94,7 @@ internal sealed class ComputeTraffic : IDisposable {
     internal GpuResource Instances => _instances!;
     internal GpuResource Bodies => _bodies!;
 
-    internal void RecordCompute( GraphicsCommandList commands, FleetSimulation fleet, float elapsed, float interpolation = 1, int retiredSlot = -1 ) {
+    internal void RecordCompute( GraphicsCommandList commands, FleetSimulation fleet, float elapsed, float interpolation = 1, int retiredSlot = -1, bool graphOwnsOutputs = false ) {
         Span<uint> constants = stackalloc uint[OrbitParameters + 4 * PrimaryBodies];
         constants[0] = ShipCount;
         constants[1] = (uint)_bodyCount;
@@ -118,8 +118,8 @@ internal sealed class ComputeTraffic : IDisposable {
         }
 
         commands.Transition( _agents!, ResourceState.Common, ResourceState.UnorderedAccess );
-        commands.Transition( Instances, ResourceState.Common, ResourceState.UnorderedAccess );
-        commands.Transition( Bodies, ResourceState.Common, ResourceState.UnorderedAccess );
+        if ( !graphOwnsOutputs ) commands.Transition( Instances, ResourceState.Common, ResourceState.UnorderedAccess );
+        if ( !graphOwnsOutputs ) commands.Transition( Bodies, ResourceState.Common, ResourceState.UnorderedAccess );
         commands.Transition( _totals!, ResourceState.Common, ResourceState.UnorderedAccess );
         var jobs = new ComputeJobBatch( commands, _jobBuffers );
         const uint agents = 1 << 0, instances = 1 << 1, bodies = 1 << 2;
@@ -150,8 +150,8 @@ internal sealed class ComputeTraffic : IDisposable {
         }
         commands.Transition( _totals!, ResourceState.UnorderedAccess, ResourceState.Common );
         commands.Transition( _agents!, ResourceState.UnorderedAccess, ResourceState.Common );
-        commands.Transition( Instances, ResourceState.UnorderedAccess, ResourceState.VertexAndConstantBuffer );
-        commands.Transition( Bodies, ResourceState.UnorderedAccess, ResourceState.NonPixelShaderResource );
+        if ( !graphOwnsOutputs ) commands.Transition( Instances, ResourceState.UnorderedAccess, ResourceState.VertexAndConstantBuffer );
+        if ( !graphOwnsOutputs ) commands.Transition( Bodies, ResourceState.UnorderedAccess, ResourceState.NonPixelShaderResource );
         _lastSystem = fleet.SystemIndex;
     }
 

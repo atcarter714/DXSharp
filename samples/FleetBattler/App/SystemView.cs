@@ -73,8 +73,24 @@ internal sealed class SystemView {
     // their internal resource transitions; migrate those to graph declarations one resource at a time.
     CompiledRenderGraph<SceneFrame> BuildGraph( ) {
         var graph = new RenderGraph<SceneFrame>();
-        graph.AddPass( "Backdrop", c => DrawBackdrop( c.Frame, c.Scene, c.Elapsed ) );
-        graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ) ).After( "Backdrop" );
+        var traffic = _assets.Traffic;
+        bool computeActive = traffic.ShipCount != 0 || traffic.DebrisCount != 0;
+        if ( computeActive ) {
+            graph.Import( traffic.Instances, ResourceState.Common, ResourceState.Common );
+            graph.Import( traffic.Bodies, ResourceState.Common, ResourceState.Common );
+            graph.AddPass( "Traffic.Compute", RecordTrafficCompute )
+                .Write( traffic.Instances, ResourceState.UnorderedAccess )
+                .Write( traffic.Bodies, ResourceState.UnorderedAccess );
+        }
+        var backdrop = graph.AddPass( "Backdrop", c => DrawBackdrop( c.Frame, c.Scene ) );
+        if ( computeActive ) {
+            backdrop.After( "Traffic.Compute" );
+            graph.AddPass( "Traffic.Draw", RecordTrafficDraw ).After( "Backdrop" )
+                .Read( traffic.Instances, ResourceState.VertexAndConstantBuffer )
+                .Read( traffic.Bodies, ResourceState.NonPixelShaderResource );
+        }
+        graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ) )
+            .After( computeActive ? "Traffic.Draw" : "Backdrop" );
         graph.AddPass( "Instances", PrepareInstances ).After( "Bodies" );
         graph.AddPass( "Stations", RecordStations ).After( "Instances" );
         graph.AddPass( "Ships", RecordShips ).After( "Stations" );
@@ -166,31 +182,28 @@ internal sealed class SystemView {
     }
 
     // Starfield, sun and planets, plus the compute-driven debris and freighters when this system has them.
-    private void DrawBackdrop( DesktopFrame frame, Scene scene, float elapsed ) {
-        var fleet = scene.Fleet;
+    void RecordTrafficCompute( SceneFrame c ) =>
+        _assets.Traffic.RecordCompute( c.Frame.Commands, c.Scene.Fleet, c.Elapsed,
+            c.Scene.Interpolation, c.Frame.FrameSlotIndex, graphOwnsOutputs: true );
+
+    void DrawBackdrop( DesktopFrame frame, Scene scene ) {
+        _assets.Particles.Begin( _view.ScreenBodies[0], scene.Viewport, scene.VisualTime );
+        SpaceDraw.Record( frame.Commands, _assets.Space, _assets.Moon, _assets.UseMoonMap, scene.Fleet,
+            scene.Selected, scene.Camera.ViewProjection, scene.Camera.InverseViewProjection,
+            scene.Viewport.Width, scene.Viewport.Height, scene.Camera.HalfHeight,
+            showSelection: scene.Unit is not null, interpolation: scene.Interpolation, origin: scene.Origin );
+    }
+
+    void RecordTrafficDraw( SceneFrame c ) {
+        var scene = c.Scene;
         var viewport = scene.Viewport;
-        var interpolation = scene.Interpolation;
-        var unit = scene.Unit;
-        var selected = scene.Selected;
-        var halfHeight = scene.Camera.HalfHeight;
-        var viewProjection = scene.Camera.ViewProjection;
-        var inverseViewProjection = scene.Camera.InverseViewProjection;
-        var visualTime = scene.VisualTime;
-        _assets.Particles.Begin( _view.ScreenBodies[0], viewport, visualTime );
-        bool computeActive = _assets.Traffic.ShipCount != 0 || _assets.Traffic.DebrisCount != 0;
-        if ( computeActive ) _assets.Traffic.RecordCompute( frame.Commands, fleet, elapsed, interpolation, frame.FrameSlotIndex );
-        SpaceDraw.Record( frame.Commands, _assets.Space, _assets.Moon, _assets.UseMoonMap, fleet, selected, viewProjection, inverseViewProjection,
-            viewport.Width, viewport.Height, halfHeight, showSelection: unit is not null, interpolation: interpolation, origin: scene.Origin );
-        if ( computeActive ) {
-            // Debris and freighters move on the GPU in absolute float coordinates, so they take the absolute matrix.
-            var absolute = scene.Camera.AbsoluteViewProjection;
-            _assets.Traffic.RecordDebris( frame.Commands, absolute, viewport.Width, viewport.Height, halfHeight );
-            if ( !fleet.Frontier && fleet.CanSeeContacts ) {
-                var star = new Vector3( (float)scene.Star.X, (float)scene.Star.Z, (float)scene.Star.Y );
-                _assets.Traffic.RecordFreighters( frame.Commands, _assets.Ships, _assets.Freighters, absolute,
-                    viewport.Height / (2 * halfHeight), star, scene.ViewToward );
-            }
-            _assets.Traffic.Finish( frame.Commands );
+        var absolute = scene.Camera.AbsoluteViewProjection;
+        var traffic = _assets.Traffic;
+        traffic.RecordDebris( c.Frame.Commands, absolute, viewport.Width, viewport.Height, scene.Camera.HalfHeight );
+        if ( !scene.Fleet.Frontier && scene.Fleet.CanSeeContacts ) {
+            var star = new Vector3( (float)scene.Star.X, (float)scene.Star.Z, (float)scene.Star.Y );
+            traffic.RecordFreighters( c.Frame.Commands, _assets.Ships, _assets.Freighters, absolute,
+                viewport.Height / (2 * scene.Camera.HalfHeight), star, scene.ViewToward );
         }
     }
 

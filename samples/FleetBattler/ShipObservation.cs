@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using DXSharp.Framework.Desktop;
+using DXSharp.Framework.Rendering;
 using DXSharp.Graphics;
 using DXSharp.Shaders;
 using Windows.Win32.Graphics.Dxgi.Common;
@@ -22,6 +23,9 @@ internal sealed class ShipObservation : IDisposable {
     private ShipCamera _camera = new( );
     private FleetSimulation? _system;
     private int _ship = -1;
+    readonly record struct ObservationFrame( DesktopFrame Frame, SceneAssets Assets, FleetHud Hud,
+        FleetSimulation Fleet, FleetSelection Unit, float Interpolation, Vector4 Box );
+    readonly CompiledRenderGraph<ObservationFrame> _graph;
 
     private const string Shader = """
         Texture2D CameraImage : register(t0);
@@ -49,6 +53,11 @@ internal sealed class ShipObservation : IDisposable {
         _depth = device.CreateDepthTarget( Width, Height );
         using var root = device.CreateTextureRootSignature( 4, linearFiltering: true, wrap: false );
         _composite = device.CreateGraphicsPipeline( root, compiler.Compile( Shader, "VS", "vs_6_0" ), compiler.Compile( Shader, "PS", "ps_6_0" ) );
+        var graph = new RenderGraph<ObservationFrame>();
+        graph.Import( _image, ResourceState.CopyDestination, ResourceState.CopyDestination );
+        graph.AddPass( "Observation.Scene", RecordScene ).Write( _image, ResourceState.RenderTarget );
+        graph.AddPass( "Observation.Composite", Composite ).Read( _image, ResourceState.PixelShaderResource );
+        _graph = graph.Compile();
     }
 
     // A small game camera on the ship's hull: stars, the Sun, the worlds and the ships, and none of the map's lines,
@@ -58,6 +67,11 @@ internal sealed class ShipObservation : IDisposable {
     internal void Record( DesktopFrame frame, SceneAssets assets, FleetHud hud, FleetSimulation fleet, FleetSelection unit,
         float interpolation, Vector4 box ) {
         if ( !unit.IsShip || !fleet.Alive( unit.Ship ) || box.Z <= 0 || box.W <= 0 ) return;
+        _graph.Execute( frame.Commands, new( frame, assets, hud, fleet, unit, interpolation, box ) );
+    }
+
+    void RecordScene( ObservationFrame context ) {
+        var (frame, assets, hud, fleet, unit, interpolation, _) = context;
         var commands = frame.Commands;
         if ( _system != fleet || _ship != unit.Ship ) {
             _camera = new ShipCamera( );
@@ -67,7 +81,6 @@ internal sealed class ShipObservation : IDisposable {
         var shot = Shot( fleet, unit, assets.Hulls, interpolation );
         var view = _camera.Update( shot, (float)frame.Elapsed.TotalSeconds, (float)Width / Height );
         const int width = (int)Width, height = (int)Height;
-        commands.Transition( _image, ResourceState.CopyDestination, ResourceState.RenderTarget );
         commands.SetRenderTarget( _target, _depth, clearDepth: true );
         commands.Clear( _target, ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W );
         commands.SetViewport( Width, Height );
@@ -131,7 +144,12 @@ internal sealed class ShipObservation : IDisposable {
                 start += drawn;
             }
         }
-        commands.Transition( _image, ResourceState.RenderTarget, ResourceState.PixelShaderResource );
+    }
+
+    void Composite( ObservationFrame context ) {
+        var frame = context.Frame;
+        var box = context.Box;
+        var commands = frame.Commands;
         if ( frame.Depth is { } depth ) commands.SetRenderTarget( frame.Target, depth );
         else commands.SetRenderTarget( frame.Target );
         commands.SetViewport( (uint)frame.Size.Width, (uint)frame.Size.Height );
@@ -141,7 +159,6 @@ internal sealed class ShipObservation : IDisposable {
         commands.SetGraphicsConstants( MemoryMarshal.Cast<Vector4, uint>( constants ) );
         commands.SetGraphicsTexture( _image, 1 );
         commands.Draw( 3 );
-        commands.Transition( _image, ResourceState.PixelShaderResource, ResourceState.CopyDestination );
     }
 
     // What the camera on this ship watches this frame, and how big the hull is.
