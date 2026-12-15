@@ -588,18 +588,26 @@ internal sealed partial class FleetSimulation {
         return orbit.Bound && orbit.Apoapse <= localLimit ? body : -1;
     }
 
-    // What a ship's external camera looks at, nearest concern first: a hostile it engages within sensor range, then the
-    // body it orbits or works at, then the body it leaves or is bound for, then the body whose space it is in. Contact is a ship index and Body a body index, each
-    // -1 when unused; both are -1 in open space far from anything.
+    // What a ship's external camera looks at, nearest concern first: a hostile it engages within sensor range, then a
+    // body it surveys once it is there, then the body it orbits or works at, then the body it leaves or is bound for,
+    // then the body whose space it is in. Contact is a ship index and Body a body index, each -1 when unused; both are
+    // -1 in open space far from anything.
     internal (int Body, int Contact) CameraSubject( int ship ) {
         if ( !TrueScale || !Alive( ship ) ) return (-1, -1);
-        var plan = Plan( new FleetSelection( _ships.SquadOf[ship], ship ) );
+        int squad = _ships.SquadOf[ship];
+        var plan = Plan( new FleetSelection( squad, ship ) );
+        // A hostile the ship is ordered to engage, within its sensors' reach.
         if ( plan.Target >= 0 && Alive( plan.Target ) && SideOf( plan.Target ) != SideOf( ship ) &&
              WorldPoint.Distance( _ships.Positions[plan.Target], _ships.Positions[ship] ) <= CameraContactRange )
             return (-1, plan.Target);
-        int follow = SolFollowBody( new FleetSelection( _ships.SquadOf[ship], ship ) );
-        if ( follow > 0 ) return (follow, -1);
         int local = SolBody( ship );
+        // A body the ship is surveying, once it is there: the moon under the scanner, not the planet it circles.
+        for ( int body = 1; body < _sites.SurveyUnits.Length; ++body )
+            if ( _sites.SurveyUnits[body] is { } surveyor && surveyor.Squad == squad && (!surveyor.IsShip || surveyor.Ship == ship) &&
+                 (local == body || plan.Body == body && RouteTicks( new( squad, ship ) ) == 0) )
+                return (body, -1);
+        int follow = SolFollowBody( new FleetSelection( squad, ship ) );
+        if ( follow > 0 ) return (follow, -1);
         if ( plan.Body > 0 && plan.Body == local ) return (plan.Body, -1);
         // Bound elsewhere: watch the world it leaves until that falls behind, then the one it is heading for, so the
         // approach shows the destination growing ahead.

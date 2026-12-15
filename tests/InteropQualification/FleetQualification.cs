@@ -584,6 +584,9 @@ internal static class FleetQualification {
         var before = (sol.Ore, sol.Energy, sol.Science);
         Require( sol.BeginSurvey( scout, moon ), "the campaign scout takes the survey" );
         AdvanceUntil( sol, ( ) => sol.SurveyWorking( moon ), "the scout reaches its survey orbit", sol.RouteTicks( scout ) + 2 );
+        int scoutShip = -1;
+        for ( int i = 0; i < sol.Count && scoutShip < 0; ++i ) if ( sol.Alive( i ) && sol.SquadronOf( i ) == 0 ) scoutShip = i;
+        Require( sol.CameraSubject( scoutShip ) == (moon, -1), $"the scout's camera watches the moon it surveys ({sol.CameraSubject( scoutShip )})" );
         int left = sol.SurveyTicksLeft( moon );
         AdvanceUntil( sol, ( ) => sol.Planet( moon ).SurveyOrbit == orbits, "the scout begins its last orbit", left );
         Require( !sol.Planet( moon ).Surveyed && sol.Planet( moon ).SurveyProgress < 1 && sol.Planet( moon ).Find is null &&
@@ -4886,6 +4889,31 @@ internal static class FleetQualification {
         disc = view.ProjectBody( marsPose.Center, marsPose.Radius, width, height );
         Require( frames > 45 && steepest < 6 * MathF.PI / 180 && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2,
             $"a new subject eases in over {frames} frames, at most {steepest * 180 / MathF.PI:0.0} degrees a frame, and ends centred ({disc})" );
+
+        // Within one shot a sudden swing (a ship in open space turning hard for a burn) springs across instead of
+        // cutting: no frame moves the eye more than a fraction of the whole swing, and it comes to rest dead behind.
+        var open = shot with { Subject = null, SubjectRadius = 0, Key = -1, Heading = Vector2.UnitX };
+        frames = 0;
+        do view = camera.Update( open, frame, aspect ); while ( camera.Blending && ++frames < 600 );
+        var flipped = open with { Heading = Vector2.UnitY };
+        var start = view.Eye;
+        float widest = 0, swing = 0;
+        steepest = 0;
+        forward = view.Forward;
+        for ( int i = 0; i < 180; ++i ) {
+            var before = view.Eye;
+            view = camera.Update( flipped, frame, aspect );
+            widest = MathF.Max( widest, WorldPoint.Delta( view.Eye, before ).Length( ) );
+            swing = MathF.Max( swing, WorldPoint.Delta( view.Eye, start ).Length( ) );
+            steepest = MathF.Max( steepest, MathF.Acos( Math.Clamp( Vector3.Dot( forward, view.Forward ), -1, 1 ) ) );
+            forward = view.Forward;
+        }
+        var rested = view.Eye;
+        view = camera.Update( flipped, frame, aspect );
+        float ahead = Vector3.Dot( view.Forward, new Vector3( 0, 0, 1 ) );
+        Require( swing > shot.Radius && widest < swing * .12f && steepest < 6 * MathF.PI / 180 && ahead > .9f &&
+                 WorldPoint.Delta( view.Eye, rested ).Length( ) < swing * 1e-3f,
+            $"a hard turn springs the eye across {swing:0.###} km in steps of at most {widest:0.###} km and {steepest * 180 / MathF.PI:0.0} degrees, then rests behind the ship (ahead {ahead:0.00})" );
 
         // A ship whipping round Earth at warp no longer spins the view like a turntable: the camera stands off above the
         // sunlit side and holds still while the ship circles.
