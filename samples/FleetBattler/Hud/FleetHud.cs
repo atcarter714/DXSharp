@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, MerchantDecision, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -412,7 +412,7 @@ internal sealed partial class FleetHud {
             : "DRAG SELECT  /  RIGHT CLICK ORDER", 23, layout.Bottom + 31, instructionRight - 23, 1, Label );
         Button( layout.Width - 127, layout.Bottom + 14, 104, fleet.IsSol ? "EXPEDITION" : fleet.Frontier ? "ORDERS" : "QUEUE WING", fleet.Frontier || fleet.CanBuildWing );
         if ( navigating ) DrawNavigator( layout, fleet, frame.NavigatorView!.Value );
-        if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch );
+        if ( fleet.Frontier ) CommandPanel( layout, fleet, panels.CommandTab, panels.Dispatch, frame.Speed, panels.ResearchBranch, panels.LedgerView );
         if ( fleet.Frontier ) OperationsFeedback( layout, frame );
         if ( panels.YardInspector >= 0 && fleet.CanOpenYard( panels.YardInspector ) ) DrawShipyard( layout, fleet, panels.YardInspector, frame.Speed, panels.YardPage, panels.YardMilitary );
         if ( frame.HostileAlert is not null ) {
@@ -623,7 +623,7 @@ internal sealed partial class FleetHud {
                 var yard = HitShipyard( layout, p, fleet, panels.YardInspector, panels.YardPage, panels.YardMilitary );
                 if ( yard.Action != HudAction.None ) return yard;
             }
-            var command = HitCommand( layout, p, fleet, panels.CommandTab, panels.Dispatch, panels.ResearchBranch );
+            var command = HitCommand( layout, p, fleet, panels.CommandTab, panels.Dispatch, panels.ResearchBranch, panels.LedgerView );
             if ( command.Action != HudAction.None ) return command;
         }
         if ( fleet.Frontier && planet >= 0 && layout.PlanetVisible ) {

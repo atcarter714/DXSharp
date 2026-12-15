@@ -24,6 +24,8 @@ internal sealed class HudPanels {
     // Whether the planet inspector shows the colony supply page in place of the site list.
     internal bool ColonyView;
     internal ResearchBranch ResearchBranch = ResearchBranch.Industry;
+    // The colony overview's page: a stockpile's books (Stockpile) or the worlds list (FleetHud.WorldsView).
+    internal int LedgerView;
     internal SiteLayer CatalogLayer = SiteLayer.Orbit;
     // The map overlays on show. A preference, so entering another system keeps it.
     internal HudLayers Layers = HudLayers.All;

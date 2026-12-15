@@ -324,6 +324,7 @@ internal sealed class InputRouter {
                         _player.Panels.FleetScroll = 0;
                         break;
                     case HudAction.ResearchPage: _player.Panels.ResearchBranch = (ResearchBranch)hit.Index; break;
+                    case HudAction.LedgerView: _player.Panels.LedgerView = Math.Clamp( hit.Index, 0, FleetHud.WorldsView ); break;
                     case HudAction.ResearchStart:
                         var project = (ResearchTopic)hit.Index;
                         if ( _player.Fleet.StartResearch( project ) ) _player.Notify( $"{FleetSimulation.Tech( project ).Name} RESEARCH STARTED" );

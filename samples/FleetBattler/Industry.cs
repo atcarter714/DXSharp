@@ -295,24 +295,15 @@ internal sealed partial class FleetSimulation {
     private void SettleScience( int output ) {
         int science = SettleProduction( output, ref _scienceCarry );
         if ( PlayerFaction.ResearchSystem is { ResearchSuppliedByLabs: true } lab ) {
-            int needed = lab.ResearchScienceRequired - lab._researchScience;
-            int applied = Math.Min( science, needed );
-            // Reserves can match new work, so survey grants help without replacing live lab output.
-            int matched = Math.Min( Science, Math.Min( applied * Economy.ReserveMatchPercent / 100, needed - applied ) );
-            lab._researchScience += applied + matched;
-            science -= applied;
-            Science -= matched;
             // Stored science the project's funding no longer needs is burned to shorten the work, a share each week, so a
-            // full store speeds research up instead of overflowing.
-            int spare = Science + science - (lab.ResearchScienceRequired - lab._researchScience);
-            int burn = Math.Min( Math.Max( 0, spare ) * Economy.BurnPercent / 100, lab._researchWork / Math.Max( 1, Economy.BurnWork ) );
-            if ( burn > 0 && lab._researchWork > 0 ) {
-                int fromIncome = Math.Min( burn, science );
-                science -= fromIncome;
-                Science -= burn - fromIncome;
-                lab._researchWork -= burn * Economy.BurnWork;
-                lab.ScienceBurned = burn;
-            } else lab.ScienceBurned = 0;
+            // full store speeds research up instead of overflowing. Reserves can match new work, so survey grants help
+            // without replacing live lab output.
+            var use = SplitScience( science, Science, lab.ResearchScienceRequired - lab._researchScience, lab._researchWork );
+            lab._researchScience += use.Applied + use.Matched;
+            science -= use.Applied + use.BurnFromIncome;
+            Science -= use.Matched + use.Burn - use.BurnFromIncome;
+            lab._researchWork -= use.Burn * Economy.BurnWork;
+            lab.ScienceBurned = use.Burn;
         }
         Science = Math.Min( ResourceCapacity.Science, Science + science );
     }
@@ -333,6 +324,7 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier ) return;
         if ( (Tick + 1) % ProductionInterval == 0 ) {
             Energy = Math.Clamp( Energy + SettleProduction( EnergyIncome - EnergyUpkeep, ref _energyCarry ), 0, ResourceCapacity.Energy );
+            RecordHistory( );
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceFood( );

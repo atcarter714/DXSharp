@@ -75,6 +75,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyPower );
         AtDayWarp( VerifyOreUpkeep );
         AtDayWarp( VerifyScienceBurn );
+        AtDayWarp( VerifyColonyOverview );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
@@ -1981,6 +1982,56 @@ internal static class FleetQualification {
             full.Science < full.ResourceCapacity.Science,
             $"a week's burn spends {full.ScienceBurned} stored science and shortens the project ({full.ResearchRemaining} against {empty.ResearchRemaining} ticks left)" );
         Console.WriteLine( $"PASS: science burn ({full.ScienceBurned} science a week, {full.ResearchRemaining} against {empty.ResearchRemaining} ticks; Earth grid {table.HomeworldEnergy} to {table.HomeworldFloor})." );
+    }
+
+    // The colony overview's books: every stockpile's lines add up to the week the settlement pays, the weekly history
+    // records each store as it settles, the cards pick a stockpile or the worlds list, and the panel fits the screen.
+    private static void VerifyColonyOverview( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+        fleet.Step( );
+        Span<LedgerLine> lines = stackalloc LedgerLine[FleetSimulation.LedgerLimit];
+        decimal Net( Stockpile kind, Span<LedgerLine> lines, bool overflow ) {
+            int count = fleet.Ledger( kind, lines );
+            decimal net = 0;
+            for ( int i = 0; i < count; ++i ) if ( overflow || lines[i].Source != LedgerSource.Overflow ) net += lines[i].Amount;
+            return net;
+        }
+        int incomes = 0, expenses = 0;
+        int energyLines = fleet.Ledger( Stockpile.Energy, lines );
+        for ( int i = 0; i < energyLines; ++i ) if ( FleetHud.Income( lines[i] ) ) ++incomes; else ++expenses;
+        Require( incomes > 0 && expenses > 0, $"the energy books list income and expenses ({incomes} and {expenses} lines)" );
+        Require( Net( Stockpile.Ore, lines, false ) == fleet.WeeklyOreBalance && Net( Stockpile.Energy, lines, false ) == fleet.WeeklyPowerBalance &&
+            Net( Stockpile.Food, lines, false ) == fleet.FoodNet,
+            $"each stockpile's lines add up to its weekly balance (ore {Net( Stockpile.Ore, lines, false )} against {fleet.WeeklyOreBalance}, " +
+            $"energy {Net( Stockpile.Energy, lines, false )} against {fleet.WeeklyPowerBalance}, food {Net( Stockpile.Food, lines, false )} against {fleet.FoodNet})" );
+        decimal science = 0;
+        int scienceLines = fleet.Ledger( Stockpile.Science, lines );
+        for ( int i = 0; i < scienceLines; ++i ) if ( lines[i].Source == LedgerSource.World ) science += lines[i].Amount;
+        Require( science == fleet.ProductionRate( fleet.ScienceIncome ), $"the labs' lines add up to the science income ({science})" );
+        // A full store shows the week's surplus as lost rather than as growth.
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        if ( fleet.WeeklyPowerBalance > 0 ) Require( Net( Stockpile.Energy, lines, true ) == 0, "a full energy store throws the week's surplus away" );
+
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < 3 * week; ++tick ) fleet.Step( );
+        var history = fleet.History;
+        Require( history.Count == 3 && history.Stock( Stockpile.Ore, 2 ) == fleet.Ore && history.Stock( Stockpile.Energy, 2 ) == fleet.Energy &&
+            history.Net( Stockpile.Ore, 2 ) == history.Stock( Stockpile.Ore, 2 ) - history.Stock( Stockpile.Ore, 1 ),
+            $"three weeks of stores recorded ({history.Count})" );
+
+        var panels = new HudPanels { CommandTab = CommandTab.Economy };
+        Require( FleetHud.Hit( new( 200, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, (int)Stockpile.Energy ) &&
+            FleetHud.Hit( new( 560, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, FleetHud.WorldsView ),
+            "the overview's cards pick the energy books and the worlds list" );
+        foreach ( var (w, h) in new[] { (660, 500), (1280, 720), (1920, 1080), (3840, 2160) } )
+            for ( int view = 0; view <= FleetHud.WorldsView; ++view ) {
+                float scale = HudCanvas.ScaleFor( w, h );
+                Require( 61 + FleetHud.OverviewHeight( w, h, fleet, view ) <= h / scale - 64,
+                    $"the overview's page {view} fits above the bottom bar at {w}x{h} ({FleetHud.OverviewHeight( w, h, fleet, view ):0})" );
+            }
+        Console.WriteLine( $"PASS: colony overview ({energyLines} energy lines, energy {fleet.WeeklyPowerBalance:+0.#;-0.#}/wk, {history.Count} weeks charted)." );
     }
 
     // Spare parts in a campaign: every warship and every finished structure away from Earth consumes economy.json's

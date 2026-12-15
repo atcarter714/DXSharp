@@ -10,9 +10,9 @@ internal sealed partial class FleetHud {
     private const float OfficeWidth = 350;
     private static readonly string[] TabNames = ["COLONY", "RESEARCH", "DESIGN", "ORDERS", "LOG"];
     private static readonly HudIcon[] TabIcons = [HudIcon.Colony, HudIcon.Science, HudIcon.Design, HudIcon.Orders, HudIcon.Log];
-    private static (float X, float Y) CommandOrigin( Layout layout ) => ((layout.Width - OfficeWidth) / 2, 61);
-    private static float CommandHeight( CommandTab tab, FleetSimulation fleet, ResearchBranch researchBranch ) => tab switch {
-        CommandTab.Economy => fleet.RivalProjects.IsEmpty ? 226 : 342,
+    private static (float X, float Y) CommandOrigin( Layout layout, CommandTab tab ) => ((layout.Width - CommandWidth( layout, tab )) / 2, 61);
+    private static float CommandHeight( Layout layout, CommandTab tab, FleetSimulation fleet, ResearchBranch researchBranch, int ledger ) => tab switch {
+        CommandTab.Economy => Overview( layout, fleet, ledger ).Height,
         CommandTab.Research => 116 + ResearchCatalog.Current.Topics( researchBranch ).Length * 54, CommandTab.Fleet => 0, CommandTab.Events => 239,
         CommandTab.Orders => 82 + Math.Max( 1, YardRows( fleet ) ) * 21, _ => 162
     };
@@ -24,51 +24,23 @@ internal sealed partial class FleetHud {
         return count;
     }
 
-    private void CommandPanel( Layout layout, FleetSimulation fleet, CommandTab tab, int dispatch, float speed, ResearchBranch researchBranch ) {
+    private void CommandPanel( Layout layout, FleetSimulation fleet, CommandTab tab, int dispatch, float speed, ResearchBranch researchBranch, int ledger ) {
         if ( layout.Width >= 1110 ) {
             for ( int i = 0; i < TabNames.Length; ++i )
                 IconButton( layout.Width - 446 + i * 71, 19, 68, TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
         } else IconButton( layout.Width - 172, 19, 83, HudIcon.Colony, tab == CommandTab.Hidden ? "COMMAND" : "CLOSE", true, tab != CommandTab.Hidden );
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return;
 
-        var (x, y) = CommandOrigin( layout );
+        var (x, y) = CommandOrigin( layout, tab );
         _canvas.Overlay = 1;
-        PanelAt( x, y, OfficeWidth, CommandHeight( tab, fleet, researchBranch ), SpaceDraw.Cyan );
+        PanelAt( x, y, CommandWidth( layout, tab ), CommandHeight( layout, tab, fleet, researchBranch, ledger ), SpaceDraw.Cyan );
         for ( int i = 0; i < TabNames.Length; ++i )
             IconButton( x + 7 + i * 68, y + 8, 65, TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
         Span<char> label = stackalloc char[56];
         int length;
         switch ( tab ) {
             case CommandTab.Economy:
-                _canvas.Text( $"{fleet.SystemName} / LOCAL ECONOMY", x + 11, y + 42, 1.25f, White );
-                if ( fleet.FrontierProgression )
-                    _canvas.Text( $"STOCKPILE / PRODUCTION EVERY {TimeLeft( Pacing.Table.ProductionCycleTicks, speed )}", x + 11, y + 62, 1, Label );
-                else _canvas.Text( "STOCKPILE AND INCOME PER CYCLE", x + 11, y + 62, 1, Label );
-                Wallet( fleet, x + 11, y + 81, income: true );
-                if ( fleet.PiracyCycles > 0 )
-                    _canvas.FitText( $"PIRACY TOTAL / -{fleet.PirateOreLost} ORE / -{fleet.PirateEnergyLost} ENERGY", x + 11, y + 103, OfficeWidth - 20, 1, OreTint );
-                else if ( fleet.FrontierProgression )
-                    _canvas.FitText( $"ORE/WK  +{fleet.ProductionRate( fleet.OreIncome ):0.##} MINED  -{fleet.ProductionRate( fleet.OreUpkeep ):0.##} PARTS  {fleet.WeeklyOreBalance:+0.##;-0.##;0} NET",
-                        x + 11, y + 103, OfficeWidth - 20, .95f, fleet.OreShortage ? SpaceDraw.Amber : OreTint );
-                else _canvas.Text( "ORE / CONSTRUCTION AND HULL MATERIAL", x + 11, y + 103, 1, OreTint );
-                // Show the weekly grid balance before describing its operating limits.
-                _canvas.FitText( $"POWER/WK  +{fleet.ProductionRate( fleet.EnergyIncome ):0.##} GENERATED  -{fleet.ProductionRate( fleet.EnergyUpkeep ):0.##} USED  {fleet.WeeklyPowerBalance:+0.##;-0.##;0} NET",
-                    x + 11, y + 119, OfficeWidth - 20, .95f, fleet.PowerShortage ? SpaceDraw.Amber : EnergyTint );
-                string detail = fleet.PowerShortage ? "BROWNOUT / NAVAL BUILDS PAUSED / RESEARCH SLOWED"
-                    : $"UPKEEP INCLUDES {fleet.ProductionRate( fleet.ConstructionDraw ):0.##} BUILDS + {fleet.ProductionRate( fleet.ResearchDraw ):0.##} RESEARCH";
-                _canvas.FitText( detail, x + 11, y + 135, OfficeWidth - 20, .9f, fleet.PowerShortage ? EnergyTint : Label );
-                if ( fleet.Established || fleet.ExpeditionArrived ) {
-                    var cap = fleet.ResourceCapacity;
-                    label.TryWrite( $"CAP / {cap.Ore} ORE / {cap.Energy} ENERGY / {cap.Science} SCI", out int capLength );
-                    _canvas.Text( label[..capLength], x + 11, y + 152, 1, White );
-                    if ( fleet.PowerShortage )
-                        _canvas.FitText( "BUILD EMERGENCY SOLAR WITH ORE OR CANCEL POWER DRAWS", x + 11, y + 170, OfficeWidth - 22, .9f, EnergyTint );
-                    else if ( fleet.MerchantAgreement == MerchantDecision.Trade )
-                        _canvas.FitText( $"TRADE / 5 ENERGY FOR 12 ORE EVERY {TimeLeft( Pacing.Table.EconomyCycleTicks * 5, speed )}",
-                            x + 11, y + 170, OfficeWidth - 22, 1, EnergyTint );
-                    if ( fleet.Established ) IconButton( x + 10, y + 193, 328, HudIcon.Yard, "OPEN EARTH CIVILIAN DOCK", true );
-                } else _canvas.Text( "NO SOL PRESENCE IN THIS SYSTEM", x + 11, y + 155, 1, Label );
-                if ( !fleet.RivalProjects.IsEmpty ) DrawRivalStandings( fleet, x + 11, y + 225, speed );
+                ColonyOverview( layout, x, y, fleet, speed, ledger );
                 break;
             case CommandTab.Research:
                 ResearchPanel( x, y, fleet, speed, researchBranch );
@@ -122,10 +94,10 @@ internal sealed partial class FleetHud {
         _canvas.Overlay = 0;
     }
 
-    private void DrawRivalStandings( FleetSimulation fleet, float x, float y, float speed ) {
+    private void DrawRivalStandings( FleetSimulation fleet, float x, float y, float speed, float width = OfficeWidth - 22 ) {
         _canvas.Text( "FRONTIER COMPETITION", x, y, 1.14f, White );
         if ( fleet.PlayerFaction.ComputingPartner is { } partner )
-            _canvas.FitText( $"ALLIED WITH {Factions.Name( partner )}", x + 161, y + 1, 165, .95f, SpaceDraw.Cyan );
+            _canvas.FitText( $"ALLIED WITH {Factions.Name( partner )}", x + width * .49f, y + 1, width * .5f, .95f, SpaceDraw.Cyan );
         var projects = fleet.RivalProjects;
         var standings = fleet.RivalStandings;
         for ( int i = 0; i < standings.Length; ++i ) {
@@ -133,14 +105,14 @@ internal sealed partial class FleetHud {
             var project = projects[i];
             var standing = standings[i];
             string rival = project.Organization == FactionId.Consortium ? "HELIX" : "CERES";
-            _canvas.Rect( x, top, OfficeWidth - 22, 20, Well );
-            _canvas.FitText( $"{rival} / {project.Milestone}", x + 5, top + 7, 192, .91f, Label );
+            _canvas.Rect( x, top, width, 20, Well );
+            _canvas.FitText( $"{rival} / {project.Milestone}", x + 5, top + 7, width * .585f, .91f, Label );
             string status = standing.Winner switch {
                 null => $"RIVAL ETA {TimeLeft( Math.Max( 1, standing.Deadline - fleet.Tick ), speed ):c}",
                 FactionId.Sol => "SOL FIRST / GRANT PAID",
                 _ => standing.PlayerCompleted ? "RIVAL FIRST / SOL COMPLETE" : "RIVAL FIRST / SOL PENDING"
             };
-            _canvas.FitText( status, x + 201, top + 7, 121, .9f, standing.Winner == FactionId.Sol ? SpaceDraw.Cyan : EnergyTint );
+            _canvas.FitText( status, x + width * .613f, top + 7, width * .37f, .9f, standing.Winner == FactionId.Sol ? SpaceDraw.Cyan : EnergyTint );
         }
     }
 
@@ -169,19 +141,20 @@ internal sealed partial class FleetHud {
         _ => throw new ArgumentOutOfRangeException( nameof(incident) )
     };
 
-    private static HudHit HitCommand( Layout layout, Vector2 p, FleetSimulation fleet, CommandTab tab, int dispatch, ResearchBranch researchBranch ) {
+    private static HudHit HitCommand( Layout layout, Vector2 p, FleetSimulation fleet, CommandTab tab, int dispatch, ResearchBranch researchBranch, int ledger ) {
         if ( layout.Width >= 1110 ) {
             for ( int i = 0; i < TabNames.Length; ++i )
                 if ( Contains( p, layout.Width - 446 + i * 71, 19, 68, 21 ) )
                     return Action( (CommandAction)((int)CommandAction.Economy + i) );
         } else if ( Contains( p, layout.Width - 172, 19, 83, 21 ) ) return Action( CommandAction.Toggle );
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return default;
-        var (x, y) = CommandOrigin( layout );
-        if ( !Contains( p, x, y, OfficeWidth, CommandHeight( tab, fleet, researchBranch ) ) ) return default;
+        var (x, y) = CommandOrigin( layout, tab );
+        if ( !Contains( p, x, y, CommandWidth( layout, tab ), CommandHeight( layout, tab, fleet, researchBranch, ledger ) ) ) return default;
         for ( int i = 0; i < TabNames.Length; ++i )
             if ( Contains( p, x + 7 + i * 68, y + 8, 65, 21 ) )
                 return Action( (CommandAction)((int)CommandAction.Economy + i) );
         var relative = p - new Vector2( x, y );
+        if ( tab == CommandTab.Economy ) return HitOverview( layout, relative, fleet, ledger );
         if ( tab == CommandTab.Research ) {
             for ( int i = 0; i < (int)ResearchBranch.Count; ++i )
                 if ( Contains( relative, 10 + i % 4 * 82, 39 + i / 4 * 23, 79, 21 ) )
@@ -210,7 +183,6 @@ internal sealed partial class FleetHud {
                 if ( fleet.CanOpenYard( body ) && Contains( relative, 10, 77 + row++ * 21, 328, 21 ) ) return new( HudAction.OpenYard, body );
         }
         return tab switch {
-            CommandTab.Economy when fleet.Established && Contains( relative, 10, 193, 328, 21 ) => new( HudAction.OpenYard, FleetSimulation.Homeworld ),
             CommandTab.Events when Contains( relative, 10, 209, 74, 21 ) => Action( CommandAction.Earlier ),
             CommandTab.Events when Contains( relative, 265, 209, 74, 21 ) => Action( CommandAction.Later ),
             _ => new( HudAction.Panel )
