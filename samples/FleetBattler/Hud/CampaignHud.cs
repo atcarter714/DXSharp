@@ -52,14 +52,23 @@ internal sealed partial class FleetHud {
     internal static DateOnly StarDate( int calendarMinutes ) =>
         DateOnly.FromDateTime( Orbits.CampaignCalendar.Current.Start ).AddDays( (int)SolarCatalog.CalendarDays( calendarMinutes ) );
 
+    // The clock's steadiness: how fast the calendar runs in real time, smoothed, and when the simulation last fell behind
+    // or caught up, so neither the minutes nor the catch-up line flicker at high speed.
+    private long _clockSeen = -1, _behindSince = -1, _caughtUpSince = -1;
+    private int _clockMinutes, _minuteStep = 1;
+    private double _minutesPerSecond, _warpShown;
+    private static readonly int[] MinuteSteps = [1, 5, 10, 15, 30, 60];
+
     private void ClockPanel( Layout layout, int campaignTick, float speed, bool paused, string mapButton, FleetClockSample clock ) {
         float x = layout.ClockX;
         _canvas.Rect( x, 16, 184, 34, Well );
         int tick = Pacing.CalendarMinutes( campaignTick, _calendar );
+        long now = Environment.TickCount64;
+        SteadyClock( tick, now, paused );
         var date = StarDate( tick );
         Span<char> text = stackalloc char[24];
         int hour = (tick / 60) % 24;
-        int minute = tick % 60;
+        int minute = tick % 60 / _minuteStep * _minuteStep;
         text.TryWrite( $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2} {hour:D2}:{minute:D2}", out int length );
         _canvas.FitText( text[..length], x + 39, 20, 140, 1.1f, White );
         _canvas.Rect( x + 3, 19, 29, 28, Active );
@@ -68,11 +77,41 @@ internal sealed partial class FleetHud {
         text.TryWrite( $"{speed:0.###}X", out length );
         _canvas.FitText( text[..length], x + 132, 36, 29, .85f, paused ? EnergyTint : SpaceDraw.Cyan );
         Button( x + 163, 28, 18, "+", speed < FleetClock.MaxSpeed );
-        if ( !paused && clock.Behind ) {
-            text.TryWrite( $"{clock.AchievedWarp:0.#}X / {clock.PendingTicks} WAIT", out length );
+        if ( !paused && ShowBehind( clock, now ) ) {
+            if ( _warpShown >= 10 ) text.TryWrite( $"{_warpShown:0}X ACTUAL", out length );
+            else text.TryWrite( $"{_warpShown:0.#}X ACTUAL", out length );
             _canvas.FitText( text[..length], x + 42, 37, 67, .9f, EnergyTint );
         } else _canvas.Text( paused ? "PAUSED" : "CAMPAIGN DATE", x + 42, 37, .9f, paused ? EnergyTint : Label );
         Button( layout.Width - 82, 22, 66, mapButton, true );
+    }
+
+    // Shows minutes in steps coarse enough that the display changes at most a few times a second.
+    private void SteadyClock( int minutes, long now, bool paused ) {
+        long elapsed = now - _clockSeen;
+        if ( _clockSeen >= 0 && elapsed is > 0 and < 1000 && !paused ) {
+            double rate = Math.Max( 0, minutes - _clockMinutes ) * 1000.0 / elapsed;
+            _minutesPerSecond += (rate - _minutesPerSecond) * Math.Min( 1, elapsed / 500.0 );
+        }
+        _clockSeen = now;
+        _clockMinutes = minutes;
+        // A step a quarter-second of game time wide, changed only when the rate moves well past the current step's band.
+        int wanted = MinuteSteps[^1];
+        foreach ( int step in MinuteSteps )
+            if ( step * 4 >= _minutesPerSecond ) { wanted = step; break; }
+        if ( wanted > _minuteStep || _minutesPerSecond * 1.5 < _minuteStep * 4 && wanted < _minuteStep ) _minuteStep = wanted;
+    }
+
+    // The catch-up line shows once the simulation has been behind for a moment, stays until it has caught up for a second,
+    // and reads a smoothed achieved speed.
+    private bool ShowBehind( FleetClockSample clock, long now ) {
+        if ( clock.Behind ) {
+            if ( _behindSince < 0 ) _behindSince = now;
+            _caughtUpSince = -1;
+        } else if ( _behindSince >= 0 && _caughtUpSince < 0 ) _caughtUpSince = now;
+        if ( _caughtUpSince >= 0 && now - _caughtUpSince > 1000 ) _behindSince = _caughtUpSince = -1;
+        if ( clock.Behind || _caughtUpSince >= 0 ) _warpShown += (clock.AchievedWarp - _warpShown) * .08;
+        else _warpShown = clock.AchievedWarp;
+        return _behindSince >= 0 && now - _behindSince > 400;
     }
 
     private static HudHit HitClock( Layout layout, Vector2 p ) {
