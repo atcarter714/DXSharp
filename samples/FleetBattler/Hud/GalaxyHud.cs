@@ -10,19 +10,33 @@ internal readonly record struct GalaxyRoute( int Source, int Destination, string
     bool InTransit = false, float Progress = 0, bool CanSurvey = false, string? Quote = null, bool RallyCrew = false,
     bool FusionResearch = false, string? Readiness = null );
 
-internal readonly record struct GalaxyView( float Zoom, Vector2 Offset ) {
+// How the galaxy chart is seen: zoom and pan on the screen, and the camera's turn about the chart's centre (Yaw, in
+// radians) and its tilt from galaxy.json's default (Tilt, in degrees). Zooming or panning back out keeps the turn; Home
+// resets everything.
+internal readonly record struct GalaxyView( float Zoom, Vector2 Offset, float Yaw = 0, float Tilt = 0 ) {
     internal static GalaxyView Overview => new( 1, Vector2.Zero );
     internal float Scale => Zoom == 0 ? 1 : Zoom;
 
     internal GalaxyView ZoomAt( Vector2 cursor, float amount ) {
         float current = Scale;
         float next = Math.Clamp( current * amount, 1, 4 );
-        if ( next == 1 ) return Overview;
+        if ( next == 1 ) return this with { Zoom = 1, Offset = Vector2.Zero };
         var offset = (cursor - new Vector2( .5f )) * (1 - next / current) + Offset * (next / current);
-        return new( next, Limit( offset, next ) );
+        return this with { Zoom = next, Offset = Limit( offset, next ) };
     }
 
-    internal GalaxyView Pan( Vector2 delta ) => Zoom <= 1 ? Overview : this with { Offset = Limit( Offset + delta, Zoom ) };
+    internal GalaxyView Pan( Vector2 delta ) => Zoom <= 1 ? this with { Zoom = 1, Offset = Vector2.Zero } : this with { Offset = Limit( Offset + delta, Zoom ) };
+
+    // A drag across the screen turns the chart; a drag up or down tilts it, within galaxy.json's limits. delta is in
+    // screen fractions, so a drag the width of the screen turns it half round.
+    internal GalaxyView Turn( Vector2 delta ) {
+        var chart = GalaxyChart.Current;
+        float yaw = Yaw + delta.X * MathF.PI;
+        yaw -= MathF.Tau * MathF.Floor( (yaw + MathF.PI) / MathF.Tau );
+        float tilt = Math.Clamp( Tilt - delta.Y * 120, chart.MinTiltDegrees - chart.TiltDegrees, chart.MaxTiltDegrees - chart.TiltDegrees );
+        return this with { Yaw = yaw, Tilt = tilt };
+    }
+
     private static Vector2 Limit( Vector2 offset, float zoom ) =>
         Vector2.Clamp( offset, new( -(zoom - 1) * .5f ), new( (zoom - 1) * .5f ) );
 }
@@ -40,41 +54,79 @@ internal sealed partial class FleetHud {
         Icon( HudIcon.Chart, 24, 22, 16, SpaceDraw.Cyan );
         _canvas.Text( "GALAXY MAP", 47, 24, 1.45f, White );
         if ( layout.Width >= 480 ) _canvas.Text( $"{CelestialSystem.SystemCount} SYSTEMS / {(chart.Zoom > 1 ? $"ZOOM {chart.Zoom:F1}X" : "OVERVIEW")}", 47, 40, .85f, Label );
-        if ( layout.Width >= 720 ) _canvas.FitText( "WHEEL ZOOM / MIDDLE DRAG PAN / HOME RESET", layout.Width - 327, 23, 220, .9f, Label );
+        if ( layout.Width >= 720 ) _canvas.FitText( "WHEEL ZOOM / MID DRAG PAN / SHIFT TURNS / HOME", layout.Width - 327, 23, 220, .9f, Label );
         ClockPanel( layout, campaignTick, speed, paused, "RETURN", clock );
         var map = ChartArea( layout, frontier );
         _canvas.Text( "REGIONAL CHART", map.X + 8, map.Y + 8, .9f, Label );
+        var stars = GalaxyChart.Current;
+        DrawPlane( );
+        // Every flight between the stars shows where it is now, whatever route is picked: its lane, dotted, and its
+        // hulls on it. The picked route draws over the rest.
         if ( frontier ) {
             Span<(int Source, int Destination)> shown = stackalloc (int, int)[48];
             int shownCount = 0;
             foreach ( var flight in transfers ) {
-                if ( flight.Source != route.Source && flight.Destination != route.Destination ) continue;
                 if ( (flight.Source, flight.Destination) == (route.Source, route.Destination) && route.InTransit ) continue;
                 var lane = (flight.Source, flight.Destination);
-                if ( shownCount == shown.Length || shown[..shownCount].Contains( lane ) ) continue;
-                shown[shownCount++] = lane;
-                float progress = (float)(campaignTick - flight.Departure) / (flight.Arrival - flight.Departure);
-                DrawLane( flight.Source, flight.Destination, progress, true );
+                bool drawn = shownCount == shown.Length || shown[..shownCount].Contains( lane );
+                if ( !drawn ) shown[shownCount++] = lane;
+                DrawLane( flight.Source, flight.Destination, TransitProgress( flight, campaignTick ), true, !drawn, flight.Ships );
             }
             if ( route.Source != route.Destination )
-                DrawLane( route.Source, route.Destination, route.Progress, route.InTransit );
+                DrawLane( route.Source, route.Destination, route.Progress, route.InTransit, true, route.Selected );
         }
 
-        void DrawLane( int source, int destination, float progress, bool flying ) {
-            var from = GalaxyNode( layout, source, frontier, chart );
-            var to = GalaxyNode( layout, destination, frontier, chart );
-            for ( int i = 1; i < 11; ++i ) {
-                var p = Vector2.Lerp( from, to, i / 11f );
-                if ( InsideChart( layout, frontier, p ) )
-                    _canvas.Rect( p.X - 1, p.Y - 1, 2, 2, i / 11f < progress ? SpaceDraw.Cyan : Label );
+        void DrawLane( int source, int destination, float progress, bool flying, bool dots, int ships ) {
+            if ( dots ) {
+                for ( int i = 1; i < 15; ++i ) {
+                    var p = ChartPoint( layout, Vector3.Lerp( stars.Stars[source], stars.Stars[destination], i / 15f ), frontier, chart ).At;
+                    if ( InsideChart( layout, frontier, p ) )
+                        _canvas.Rect( p.X - 1, p.Y - 1, 2, 2, i / 15f < progress ? SpaceDraw.Cyan : Label );
+                }
             }
             if ( !flying ) return;
-            var marker = Vector2.Lerp( from, to, Math.Clamp( progress, 0, 1 ) );
+            var marker = TransitPoint( layout, source, destination, progress, frontier, chart );
             if ( !InsideChart( layout, frontier, marker ) ) return;
             Icon( HudIcon.Ship, marker.X - 6, marker.Y - 6, 13, EnergyTint );
+            if ( ships > 1 && chart.Zoom >= 1.4f ) {
+                Span<char> count = stackalloc char[6];
+                ships.TryFormat( count, out int length );
+                _canvas.Text( count[..length], marker.X + 8, marker.Y - 3, .8f, EnergyTint );
+            }
         }
-        for ( int i = 0; i < CelestialSystem.Systems.Length; ++i ) {
-            var center = GalaxyNode( layout, i, frontier, chart );
+
+        // The chart's plane: rings about its centre, and a line from each star down to it, so height reads at a tilt.
+        void DrawPlane( ) {
+            var ring = Label * new Vector4( 1, 1, 1, .28f );
+            for ( float radius = stars.RingSpacing; radius <= .52f; radius += stars.RingSpacing ) {
+                int steps = (int)(radius * 260);
+                for ( int k = 0; k < steps; ++k ) {
+                    var (sine, cosine) = MathF.SinCos( MathF.Tau * k / steps );
+                    var p = ChartPoint( layout, new( .5f + cosine * radius, 0, .5f + sine * radius ), frontier, chart ).At;
+                    if ( InsideChart( layout, frontier, p ) ) _canvas.Rect( p.X - .5f, p.Y - .5f, 1, 1, ring );
+                }
+            }
+            var drop = Label * new Vector4( 1, 1, 1, .4f );
+            for ( int i = 0; i < CelestialSystem.SystemCount; ++i ) {
+                var top = ChartPoint( layout, stars.Stars[i], frontier, chart ).At;
+                var foot = ChartPoint( layout, stars.Foot( i ), frontier, chart ).At;
+                float length = Vector2.Distance( top, foot );
+                if ( length < 3 || !InsideChart( layout, frontier, top ) ) continue;
+                for ( float d = 2; d < length; d += 3 ) {
+                    var p = Vector2.Lerp( top, foot, d / length );
+                    _canvas.Rect( p.X - .5f, p.Y - .5f, 1, 1, drop );
+                }
+                if ( InsideChart( layout, frontier, foot ) ) _canvas.Rect( foot.X - 1.5f, foot.Y - .5f, 3, 1, drop );
+            }
+        }
+
+        // Far stars first, so nearer ones draw over them.
+        Span<float> depth = stackalloc float[CelestialSystem.SystemCount];
+        Span<int> order = stackalloc int[CelestialSystem.SystemCount];
+        for ( int i = 0; i < order.Length; ++i ) { order[i] = i; depth[i] = stars.Project( i, chart ).Scale; }
+        depth.Sort( order );
+        foreach ( int i in order ) {
+            var (center, nearness) = ChartPoint( layout, stars.Stars[i], frontier, chart );
             if ( !InsideChart( layout, frontier, center ) ) continue;
             bool hasFleet = frontier && i < hulls.Length && hulls[i] > 0;
             bool featured = i == route.Destination || i == currentSystem || i == hovered;
@@ -83,7 +135,7 @@ internal sealed partial class FleetHud {
             var tint = featured ? SpaceDraw.Cyan : Vector4.Lerp( new( .84f, .52f, .34f, 1 ),
                 new( .64f, .80f, 1, 1 ), Math.Clamp( (temperature - 3400) / 3100, 0, 1 ) );
             bool marker = featured || hasFleet || authored;
-            float diameter = featured ? 17 : marker ? 11 : charted ? 8 : 7;
+            float diameter = (featured ? 17 : marker ? 11 : charted ? 8 : 7) * Math.Clamp( nearness, .75f, 1.35f );
             _canvas.AddPixels( new Vector4( center.X - diameter / 2, center.Y - diameter / 2, diameter, diameter ) * _canvas.Scale,
                 tint, marker ? 1u : 0u, 0, GlyphKind.Disc );
 
@@ -95,6 +147,38 @@ internal sealed partial class FleetHud {
                 _canvas.Text( name, left, center.Y + 13, .93f, featured ? White : Label );
             }
             if ( hasFleet ) DrawFleetBadge( i, center, hulls[i] );
+            if ( (i == hovered || i == route.Destination) && i != 0 && chart.Zoom >= 1.8f ) DrawOrrery( i );
+        }
+
+        // Zoomed in, the star in focus shows its worlds where they are today. Nothing steps a system no one is in: its
+        // orbits are closed-form in time, so they are worked out only here, for this one star, at the campaign's date.
+        void DrawOrrery( int system ) {
+            Span<BodyPose> bodies = stackalloc BodyPose[CelestialSystem.FrontierBodyCount];
+            CelestialSystem.Evaluate( system, campaignTick, 1, bodies, campaign: true );
+            var star = bodies[0].Center.ToVector2( );
+            float reach = OrreryReach;
+            Vector3 Place( Vector2 at ) => stars.Stars[system] + new Vector3( (at.X - star.X) * reach, 0, (at.Y - star.Y) * reach );
+            var path = Label * new Vector4( 1, 1, 1, .5f );
+            ref readonly var profile = ref Exoplanets.Get( system );
+            bool authored = system < CelestialSystem.AuthoredCount;
+            for ( int ring = 0; ring < 2; ++ring ) {
+                float axis = ring == 0 ? authored ? CelestialSystem.RockyAxis : profile.InnerAxis
+                    : authored ? CelestialSystem.GiantAxis : profile.OuterAxis;
+                for ( int k = 0; k < 40; ++k ) {
+                    var (sine, cosine) = MathF.SinCos( MathF.Tau * k / 40 );
+                    var p = ChartPoint( layout, Place( star + new Vector2( cosine, sine ) * axis ), frontier, chart ).At;
+                    if ( InsideChart( layout, frontier, p ) ) _canvas.Rect( p.X - .5f, p.Y - .5f, 1, 1, path );
+                }
+            }
+            Span<Vector2> worlds = stackalloc Vector2[3];
+            OrreryWorlds( layout, system, campaignTick, frontier, chart, worlds );
+            for ( int body = 1; body < 4; ++body ) {
+                var p = worlds[body - 1];
+                if ( !InsideChart( layout, frontier, p ) ) continue;
+                float size = body == 2 ? 5 : body == 3 ? 2 : 4;
+                _canvas.AddPixels( new Vector4( p.X - size / 2, p.Y - size / 2, size, size ) * _canvas.Scale,
+                    body == 2 ? new( .82f, .7f, .52f, 1 ) : new( .62f, .66f, .72f, 1 ), 0, 0, GlyphKind.Disc );
+            }
         }
 
         void DrawFleetBadge( int i, Vector2 center, int hulls ) {
@@ -207,13 +291,57 @@ internal sealed partial class FleetHud {
         return GalaxyNode( new( width / scale, height / scale ), index, frontier, chart ) * scale;
     }
 
-    private static Vector2 GalaxyNode( Layout layout, int index, bool frontier, GalaxyView chart ) {
+    private static Vector2 GalaxyNode( Layout layout, int index, bool frontier, GalaxyView chart ) =>
+        ChartPoint( layout, GalaxyChart.Current.Stars[index], frontier, chart ).At;
+
+    // Where a point of the 3D chart lands on the screen, and its nearness as a scale for its marker.
+    private static (Vector2 At, float Nearness) ChartPoint( Layout layout, Vector3 point, bool frontier, GalaxyView chart ) {
         var area = ChartArea( layout, frontier );
         float diameter = MathF.Min( area.Z, area.W );
         var diskSize = new Vector2( diameter * 1.17f, diameter * .98f );
         var center = new Vector2( area.X + area.Z / 2, area.Y + area.W / 2 );
         var offset = chart.Offset * new Vector2( layout.Width, layout.Height );
-        return center + (CelestialSystem.MapPositions[index] - new Vector2( .5f )) * diskSize * chart.Scale + offset;
+        var (projected, nearness) = GalaxyChart.Current.Project( point, chart );
+        return (center + projected * diskSize * chart.Scale + offset, nearness);
+    }
+
+    // Where a star's inner world, giant and moon sit on the chart at a campaign tick, worked out from their closed-form
+    // orbits for this star alone; the system itself is never stepped.
+    private static void OrreryWorlds( Layout layout, int system, int tick, bool frontier, GalaxyView chart, Span<Vector2> worlds ) {
+        Span<BodyPose> bodies = stackalloc BodyPose[CelestialSystem.FrontierBodyCount];
+        CelestialSystem.Evaluate( system, tick, 1, bodies, campaign: true );
+        var star = bodies[0].Center.ToVector2( );
+        float reach = OrreryReach;
+        var at = GalaxyChart.Current.Stars[system];
+        for ( int body = 1; body <= worlds.Length; ++body ) {
+            var offset = bodies[body].Center.ToVector2( ) - star;
+            worlds[body - 1] = ChartPoint( layout, at + new Vector3( offset.X * reach, 0, offset.Y * reach ), frontier, chart ).At;
+        }
+    }
+
+    // Map units per board unit in the zoomed-in orrery: a star's belt lands a twentieth of the chart out.
+    private const float OrreryReach = .05f / CelestialSystem.BeltAxis;
+
+    internal static void GalaxyOrreryPixels( int system, int tick, int width, int height, GalaxyView chart, Span<Vector2> worlds ) {
+        float scale = HudCanvas.ScaleFor( width, height );
+        OrreryWorlds( new( width / scale, height / scale ), system, tick, true, chart, worlds );
+        for ( int i = 0; i < worlds.Length; ++i ) worlds[i] *= scale;
+    }
+
+    // How far along a flight between the stars is at this campaign tick.
+    internal static float TransitProgress( FleetTransit flight, int tick ) =>
+        flight.Arrival <= flight.Departure ? 1 : Math.Clamp( (float)(tick - flight.Departure) / (flight.Arrival - flight.Departure), 0, 1 );
+
+    // A flight's place on the chart: along the straight line between its stars, in three dimensions.
+    private static Vector2 TransitPoint( Layout layout, int source, int destination, float progress, bool frontier, GalaxyView chart ) {
+        var stars = GalaxyChart.Current.Stars;
+        return ChartPoint( layout, Vector3.Lerp( stars[source], stars[destination], Math.Clamp( progress, 0, 1 ) ), frontier, chart ).At;
+    }
+
+    // The screen pixel of a flight's marker, for hit tests and checks.
+    internal static Vector2 GalaxyTransitPixel( FleetTransit flight, int tick, int width, int height, GalaxyView chart = default ) {
+        float scale = HudCanvas.ScaleFor( width, height );
+        return TransitPoint( new( width / scale, height / scale ), flight.Source, flight.Destination, TransitProgress( flight, tick ), true, chart ) * scale;
     }
 
     private static Vector4 GalaxyBadge( Vector2 center ) => new( center.X + 12, center.Y - 10, 40, 21 );

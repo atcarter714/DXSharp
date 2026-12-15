@@ -429,7 +429,9 @@ internal sealed class InputRouter {
         Mouse = e.Location;
         if ( _player.Galaxy ) {
             if ( _panStart is { } last && e.Button == MouseButtons.Middle ) {
-                _player.GalaxyView = _player.GalaxyView.Pan( new( (e.X - last.X) / (float)_view.Viewport.Width, (e.Y - last.Y) / (float)_view.Viewport.Height ) );
+                var drag = new Vector2( (e.X - last.X) / (float)_view.Viewport.Width, (e.Y - last.Y) / (float)_view.Viewport.Height );
+                // Shift turns and tilts the 3D chart; a plain drag pans it.
+                _player.GalaxyView = (Control.ModifierKeys & Keys.Shift) != 0 ? _player.GalaxyView.Turn( drag ) : _player.GalaxyView.Pan( drag );
                 _panStart = e.Location;
             }
             return;

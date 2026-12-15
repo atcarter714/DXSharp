@@ -143,6 +143,7 @@ internal static class FleetQualification {
         VerifySystemCamera( );
         VerifyShipCamera( );
         VerifyGlowTuning( );
+        VerifyGalaxyChart( );
         VerifyPlayerState( );
         VerifySimulationStores( );
         VerifyWorldPoints( );
@@ -5266,6 +5267,88 @@ internal static class FleetQualification {
 
     // Bloom, the Sun and drive plumes take their strengths from glow.json, turned up from the old look, and the plume
     // strengths reach the thruster shader whatever the machine's number format.
+    // The galaxy map in three dimensions: stars off the plane, a camera that turns and tilts, flights between the stars
+    // always on the chart, and stars still pickable at the starting tilt.
+    private static void VerifyGalaxyChart( ) {
+        var chart = GalaxyChart.Current;
+        int off = 0;
+        bool within = true;
+        foreach ( var star in chart.Stars ) {
+            if ( MathF.Abs( star.Y ) > chart.HeightSpread / 4 ) ++off;
+            within &= MathF.Abs( star.Y ) <= chart.HeightSpread + 1e-5f;
+        }
+        Require( chart.Stars.Length == CelestialSystem.SystemCount && chart.Stars[0].Y == 0 && within && off >= CelestialSystem.SystemCount / 4 &&
+            chart.TiltDegrees is > 20 and < 90 && chart.Stars[5].X == CelestialSystem.MapPositions[5].X && chart.Stars[5].Z == CelestialSystem.MapPositions[5].Y,
+            $"galaxy.json lifts {off} of {chart.Stars.Length} stars off the plane at their chart places, Sol on it, seen from {chart.TiltDegrees} degrees" );
+
+        // A star above the plane draws above its foot; seen straight down it sits on it, as the flat map drew it.
+        int high = Array.FindIndex( chart.Stars, star => star.Y > chart.HeightSpread / 2 );
+        var view = GalaxyView.Overview;
+        var top = chart.Project( chart.Stars[high], view ).Offset;
+        var foot = chart.Project( chart.Foot( high ), view ).Offset;
+        var down = view with { Tilt = 90 - chart.TiltDegrees };
+        var flat = chart.Project( chart.Foot( high ), down ).Offset;
+        var plain = CelestialSystem.MapPositions[high] - new Vector2( .5f );
+        Require( top.Y < foot.Y - .005f && MathF.Abs( top.X - foot.X ) < .01f && Vector2.Distance( flat, plain ) < .02f * plain.Length( ) + 1e-4f,
+            $"a star above the plane draws above its foot, and straight down the chart is the flat map ({top}, {foot}, {flat} vs {plain})" );
+
+        // Turning moves the stars; zooming back out keeps the turn; the tilt stops at its limits; Home resets it all.
+        var turned = view.Turn( new( .5f, 0 ) );
+        var spun = chart.Project( high, turned ).Offset;
+        var tilted = view.Turn( new( 0, -10 ) );
+        var zoomed = turned.ZoomAt( new( .4f, .6f ), 2 ).ZoomAt( new( .4f, .6f ), .3f );
+        Require( MathF.Abs( turned.Yaw - MathF.PI / 2 ) < 1e-4f && Vector2.Distance( spun, top ) > .02f &&
+            MathF.Abs( chart.Pitch( tilted ) - MathF.PI / 2 ) < 1e-5f && MathF.Abs( chart.Pitch( view.Turn( new( 0, 10 ) ) ) - chart.MinTiltDegrees * MathF.PI / 180 ) < 1e-5f &&
+            zoomed.Zoom == 1 && zoomed.Yaw == turned.Yaw && turned.Pan( new( .1f, .1f ) ).Yaw == turned.Yaw && GalaxyView.Overview.Yaw == 0,
+            $"the chart turns and tilts within galaxy.json's limits and keeps its turn through zoom and pan ({turned.Yaw}, {chart.Pitch( tilted )})" );
+
+        // Flights between the stars are on the chart wherever they are, on or off the picked route.
+        const int width = 1280, height = 800;
+        var area = FleetHud.GalaxyAreaPixel( width, height, true );
+        FleetTransit Flight( int source, int destination ) => new( source, destination, 1000, 3000, [], false );
+        bool shown = true;
+        foreach ( var flight in new[] { Flight( 7, 40 ), Flight( 3, 90 ), Flight( 0, 1 ) } ) {
+            var start = FleetHud.GalaxyTransitPixel( flight, 1000, width, height );
+            var middle = FleetHud.GalaxyTransitPixel( flight, 2000, width, height );
+            var source = FleetHud.GalaxyNodePixel( flight.Source, width, height, true );
+            var destination = FleetHud.GalaxyNodePixel( flight.Destination, width, height, true );
+            shown &= Vector2.Distance( start, source ) < 1 && Vector2.Distance( FleetHud.GalaxyTransitPixel( flight, 9000, width, height ), destination ) < 1 &&
+                Vector2.Distance( middle, (source + destination) / 2 ) < .08f * Vector2.Distance( source, destination ) + 2 &&
+                middle.X > area.X && middle.X < area.X + area.Z && middle.Y > area.Y && middle.Y < area.Y + area.W;
+        }
+        Require( shown && FleetHud.TransitProgress( Flight( 7, 40 ), 1500 ) == .25f,
+            "every flight between the stars has its place on the chart, from its source to its destination" );
+
+        // Zoomed in, a far star's worlds are worked out at the campaign's date from their orbits alone, with no system
+        // loaded or stepped: a quarter of the inner world's year moves it round its star.
+        const int far = 40;
+        var zoom = GalaxyView.Overview.ZoomAt( new( .5f ), 2 );
+        Span<Vector2> now = stackalloc Vector2[3], later = stackalloc Vector2[3];
+        int quarter = (int)(Exoplanets.Get( far ).InnerPeriod / 4 * SolarCatalog.TicksPerDay);
+        FleetHud.GalaxyOrreryPixels( far, 0, width, height, zoom, now );
+        FleetHud.GalaxyOrreryPixels( far, quarter, width, height, zoom, later );
+        var sun = FleetHud.GalaxyNodePixel( far, width, height, true, zoom );
+        Require( Vector2.Distance( now[0], later[0] ) > 4 && Vector2.Distance( now[0], sun ) is > 2 and < 80 && Vector2.Distance( now[1], sun ) < 120,
+            $"a far star's worlds sit round it at the campaign's date and move with it ({now[0]} to {later[0]} about {sun})" );
+
+        int pickable = 0;
+        var route = new GalaxyRoute( 0, 0, "", null, 0 );
+        var hulls = new int[CelestialSystem.SystemCount];
+        for ( int i = 0; i < CelestialSystem.SystemCount; ++i )
+            if ( FleetHud.HitGalaxy( FleetHud.GalaxyNodePixel( i, width, height, true ), width, height, true, hulls, route ) == new GalaxyHit( GalaxyAction.Star, i ) ) ++pickable;
+        Require( pickable >= CelestialSystem.SystemCount * 9 / 10, $"stars stay pickable at the starting tilt ({pickable} of {CelestialSystem.SystemCount})" );
+
+        // A pack can place a system by its slug; an unknown slug is refused.
+        var rows = JsonDocument.Parse( """{"chart":[{"id":"tilt","value":40},{"id":"tilt-min","value":20},{"id":"tilt-max","value":90},{"id":"camera-distance","value":3},{"id":"height-spread","value":0.05},{"id":"ring-spacing","value":0.1}]}""" ).RootElement;
+        var placed = GalaxyChart.Parse( rows, JsonDocument.Parse( """{"stars":[{"id":"proxima","x":0.3,"y":0.7,"height":-0.02}]}""" ).RootElement );
+        bool refused = false;
+        try { GalaxyChart.Parse( rows, JsonDocument.Parse( """{"stars":[{"id":"nowhere","x":0.3,"y":0.7,"height":0}]}""" ).RootElement ); }
+        catch ( InvalidDataException ) { refused = true; }
+        Require( placed.Stars[FleetSimulation.Proxima] == new Vector3( .3f, -.02f, .7f ) && placed.TiltDegrees == 40 && refused,
+            "galaxy.json can place a system by its slug and refuses one it doesn't know" );
+        Console.WriteLine( $"PASS: 3D galaxy chart ({off} stars off the plane, {pickable} of {CelestialSystem.SystemCount} pickable at {chart.TiltDegrees} degrees)." );
+    }
+
     private static void VerifyGlowTuning( ) {
         var glow = GlowTuning.Current;
         Require( glow.BloomNear > .34f && glow.BloomWide > .77f && glow.BloomSpill > .16f && glow.BloomStar > 1 && glow.SunGain > 1 &&

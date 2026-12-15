@@ -31,6 +31,7 @@
     <Compile Include="../../samples/FleetBattler/FreightCatalog.cs" Link="FreightCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/FreightLanes.cs" Link="FreightLanes.cs" />
     <Compile Include="../../samples/FleetBattler/RivalExpansion.cs" Link="RivalExpansion.cs" />
+    <Compile Include="../../samples/FleetBattler/GalaxyChart.cs" Link="GalaxyChart.cs" />
     <Compile Include="../../samples/FleetBattler/SystemCamera.cs" Link="SystemCamera.cs" />
     <Compile Include="../../samples/FleetBattler/ShipCamera.cs" Link="ShipCamera.cs" />
     <Compile Include="../../samples/FleetBattler/App/PlayerState.cs" Link="App/PlayerState.cs" />
