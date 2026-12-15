@@ -26,7 +26,7 @@ internal sealed partial class FleetHud {
         if ( exports ) {
             text.TryWrite( $"EXPORT STORE {stock}/{capacity} FOOD", out length );
             Line( text[..length], 0, White );
-            Line( "RESERVED FOR EXPORT / COLONIES HAVE LOCAL STORES", 1, Label );
+            Line( "FOR EXPORT / COLONIES KEEP THEIR OWN", 1, Label );
             text.TryWrite( $"+{week.Produced} SURPLUS  -{week.Exported} SHIPPED  +{week.Returned} BACK", out length );
             Line( text[..length], 2, SpaceDraw.Cyan );
             if ( week.Overflow > 0 ) {

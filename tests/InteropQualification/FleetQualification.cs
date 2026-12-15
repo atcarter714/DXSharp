@@ -103,6 +103,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyScienceBurn );
         AtDayWarp( VerifyResearchShelf );
         AtDayWarp( VerifyColonyOverview );
+        VerifyHudLabelsFit( );
         AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
         AtDayWarp( VerifyProximaColony );
@@ -823,6 +824,68 @@ internal static class FleetQualification {
         Require( player.Notices[0].Text is { } ceresNotice && ceresNotice.Contains( "CERES" ) && !ceresNotice.Contains( "CAN'T" ),
             $"a reachable target is ordered and named ({player.Notices[0].Text})" );
         Console.WriteLine( $"PASS: order reasons ({pallasNotice})." );
+    }
+
+    // Lays out the command tabs of a settled campaign at common window sizes and lists every label cut short.
+    private static List<string> HudCuts( FleetSimulation fleet, int width, int height ) {
+        var hud = new FleetHud( );
+        var cuts = new List<string>( );
+        hud.Canvas.Cuts = cuts;
+        var bodies = new Vector4[CelestialSystem.BodyCount];
+        var labels = new Vector4[CelestialSystem.BodyCount];
+        var badges = new Vector4[4096];
+        foreach ( var tab in new[] { CommandTab.Hidden, CommandTab.Economy, CommandTab.Research, CommandTab.Orders, CommandTab.Events } ) {
+            int views = tab == CommandTab.Economy ? FleetHud.WorldsView + 1 : tab == CommandTab.Research ? (int)ResearchBranch.Count : 1;
+            for ( int view = 0; view < views; ++view ) {
+                var panels = new HudPanels { CommandTab = tab, LedgerView = tab == CommandTab.Economy ? view : 0,
+                    ResearchBranch = tab == CommandTab.Research ? (ResearchBranch)view : ResearchBranch.Industry };
+                int before = cuts.Count;
+                hud.Compose( new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Bodies = bodies, BodyLabels = labels,
+                    SiteBadges = badges, Planet = FleetSimulation.Homeworld, Selected = new( 0 ), SelectionCount = -1 }, panels );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} {tab}/{view}: {cuts[i]}";
+            }
+        }
+        // The planet panel's pages for each worked world.
+        for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
+            if ( body != FleetSimulation.Homeworld && !fleet.SuppliesHome( body ) && fleet.Colony( body ).Population == 0 ) continue;
+            foreach ( var panels in new[] { new HudPanels( ), new HudPanels { BuildCatalog = true }, new HudPanels { BuildCatalog = true, CatalogLayer = SiteLayer.Surface },
+                         new HudPanels { ColonyView = true } } ) {
+                int before = cuts.Count;
+                hud.Compose( new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Bodies = bodies, BodyLabels = labels,
+                    SiteBadges = badges, Planet = body, Selected = new( 0 ), SelectionCount = -1 }, panels );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} planet {fleet.BodyName( body )}: {cuts[i]}";
+            }
+        }
+        // The research desk's three views, on every project.
+        var desk = new ResearchDesk( );
+        for ( int view = 0; view < 3; ++view )
+            for ( int topic = 0; topic < ResearchCatalog.Current.Count; ++topic ) {
+                desk.View = (ResearchView)view;
+                desk.Select( (ResearchTopic)topic );
+                int before = cuts.Count;
+                hud.ResearchStation( desk, fleet, width, height );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} desk {(ResearchView)view}: {cuts[i]}";
+            }
+        return cuts;
+    }
+
+    // Every HUD label fits its box at the common window sizes: tabs, the outliner, the ledgers, the planet pages and the
+    // research desk, with a project running and another paused, so nothing is cut short.
+    private static void VerifyHudLabelsFit( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        for ( int i = 0; i < 400; ++i ) fleet.Step( );
+        var sizes = new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) };
+        var cuts = new List<string>( );
+        foreach ( var (w, h) in sizes ) cuts.AddRange( HudCuts( fleet, w, h ) );
+        // One project paused on the shelf and another running.
+        int started = 0;
+        for ( int topic = 0; topic < ResearchCatalog.Current.Count && started < 2; ++topic )
+            if ( fleet.CanResearch( (ResearchTopic)topic ) && fleet.StartResearch( (ResearchTopic)topic ) ) ++started;
+        foreach ( var (w, h) in sizes ) cuts.AddRange( HudCuts( fleet, w, h ) );
+        var unique = cuts.Distinct( ).ToList( );
+        Require( started > 0 && unique.Count == 0,
+            $"every HUD label fits at 1280x720 to 2560x1440 ({started} started; {unique.Count} cut: {string.Join( "; ", unique.Take( 12 ) )})" );
     }
 
     internal static void VerifyScoutToMars( ) {

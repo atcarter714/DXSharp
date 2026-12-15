@@ -130,7 +130,7 @@ internal sealed class TechTreeView {
 internal sealed partial class FleetHud {
     private static readonly Vector4 Wire = new( 0.2f, 0.32f, 0.42f, 1 );
     private static readonly Vector4 LaneRule = new( 0.13f, 0.2f, 0.27f, 1 );
-    internal const float TreeTop = 122, TreePitch = 30, TreeCardHeight = 23, TreeLaneHeading = 13, TreeMinSlot = 128;
+    internal const float TreeTop = 122, TreePitch = 30, TreeCardHeight = 23, TreeLaneHeading = 13, TreeMinSlot = 183;
 
     private static (float Left, float Split, float Right, float Detail) TreeSplit( float w ) {
         float left = 16, detail = Math.Clamp( w * .27f, 170, 250 ), right = w - left - detail;
@@ -240,15 +240,15 @@ internal sealed partial class FleetHud {
                 string? locked = fleet?.EraLock( (ResearchEra)era );
                 bool current = era == (int)desk.Era;
                 _canvas.Rect( x, headTop, wide, 24, current ? Active : Well );
-                _canvas.Rect( x, headTop, 18, 24, locked is null ? ScienceTint * new Vector4( .45f, .45f, .45f, 1 ) : Disabled * new Vector4( .5f, .5f, .5f, 1 ), 3 );
-                _canvas.FitText( RomanEra[era], x + 3, headTop + 8, 14, .9f, White );
+                _canvas.Rect( x, headTop, 26, 24, locked is null ? ScienceTint * new Vector4( .45f, .45f, .45f, 1 ) : Disabled * new Vector4( .5f, .5f, .5f, 1 ), 3 );
+                _canvas.FitText( RomanEra[era], x + 2, headTop + 8, 23, .9f, White );
                 string heading = fleet is null ? ResearchDesk.EraTitles[era] : $"{ResearchDesk.EraTitles[era]}  {done}/{topics.Length}";
                 if ( era == (int)ResearchEra.Interstellar && fleet is not null && locked is null && catalog.Crossing.Length > 0 )
                     heading = $"{ResearchDesk.EraTitles[era]}  CROSSING {crossingDone}/{catalog.Crossing.Length}";
-                _canvas.FitText( heading, x + 23, headTop + 3, wide - 27, .9f, locked is null ? White : Disabled );
-                _canvas.FitText( locked is not null ? _canvas.ShortReason( locked, wide - 27, .72f ) : (done == topics.Length && topics.Length > 0 ? "COMPLETE" : "OPEN"), x + 23, headTop + 14, wide - 27, .72f,
+                _canvas.FitText( heading, x + 31, headTop + 3, wide - 35, .9f, locked is null ? White : Disabled );
+                _canvas.FitText( locked is not null ? _canvas.ShortReason( locked, wide - 35, .72f ) : (done == topics.Length && topics.Length > 0 ? "COMPLETE" : "OPEN"), x + 31, headTop + 14, wide - 35, .72f,
                     locked is null ? Label : EnergyTint );
-                if ( fleet is not null && topics.Length > 0 ) _canvas.Rect( x + 18, headTop + 22, (wide - 18) * done / topics.Length, 2,
+                if ( fleet is not null && topics.Length > 0 ) _canvas.Rect( x + 26, headTop + 22, (wide - 26) * done / topics.Length, 2,
                     done == topics.Length ? SpaceDraw.Cyan : ScienceTint, 3 );
                 // The arrow on to the next era.
                 if ( end < first + columns && era + 1 < (int)ResearchEra.Count ) Arrow( x + wide + 1, headTop + 12, 7, ScienceTint );

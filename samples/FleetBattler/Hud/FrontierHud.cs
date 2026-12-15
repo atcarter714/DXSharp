@@ -8,8 +8,16 @@ internal enum CommandAction { Toggle, Economy, Research, Fleet, Orders, Events,
 
 internal sealed partial class FleetHud {
     private const float OfficeWidth = 350;
-    private static readonly string[] TabNames = ["COLONY", "RESEARCH", "DESIGN", "ORDERS", "LOG"];
-    private static readonly HudIcon[] TabIcons = [HudIcon.Colony, HudIcon.Science, HudIcon.Design, HudIcon.Orders, HudIcon.Log];
+    private static readonly string[] TabNames = ["OVERVIEW", "RESEARCH", "DESIGN", "ORDERS", "LOG"];
+    // Each tab is as wide as its label needs at the coarsest glyph rounding (1600x900), so no label is cut.
+    private static readonly float[] TabWidths = [76, 76, 62, 62, 42];
+    private const float TabGap = 3, TabsWidth = 76 + 76 + 62 + 62 + 42 + 4 * TabGap;
+    private static float TabOffset( int tab ) {
+        float x = 0;
+        for ( int i = 0; i < tab; ++i ) x += TabWidths[i] + TabGap;
+        return x;
+    }
+    private static readonly HudIcon[] TabIcons = [HudIcon.Chart, HudIcon.Science, HudIcon.Design, HudIcon.Orders, HudIcon.Log];
     private static (float X, float Y) CommandOrigin( Layout layout, CommandTab tab ) => ((layout.Width - CommandWidth( layout, tab )) / 2, 61);
     private static float CommandHeight( Layout layout, CommandTab tab, FleetSimulation fleet, ResearchBranch researchBranch, int ledger ) => tab switch {
         CommandTab.Economy => Overview( layout, fleet, ledger ).Height,
@@ -27,7 +35,7 @@ internal sealed partial class FleetHud {
     private void CommandPanel( Layout layout, FleetSimulation fleet, CommandTab tab, int dispatch, float speed, ResearchBranch researchBranch, int ledger ) {
         if ( layout.Width >= 1110 ) {
             for ( int i = 0; i < TabNames.Length; ++i )
-                IconButton( layout.Width - 446 + i * 71, 19, 68, TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
+                IconButton( layout.Width - 94 - TabsWidth + TabOffset( i ), 19, TabWidths[i], TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
         } else IconButton( layout.Width - 172, 19, 83, HudIcon.Colony, tab == CommandTab.Hidden ? "COMMAND" : "CLOSE", true, tab != CommandTab.Hidden );
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return;
 
@@ -35,7 +43,7 @@ internal sealed partial class FleetHud {
         _canvas.Overlay = 1;
         PanelAt( x, y, CommandWidth( layout, tab ), CommandHeight( layout, tab, fleet, researchBranch, ledger ), SpaceDraw.Cyan );
         for ( int i = 0; i < TabNames.Length; ++i )
-            IconButton( x + 7 + i * 68, y + 8, 65, TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
+            IconButton( x + 7 + TabOffset( i ), y + 8, TabWidths[i], TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
         Span<char> label = stackalloc char[56];
         int length;
         switch ( tab ) {
@@ -106,13 +114,13 @@ internal sealed partial class FleetHud {
             var standing = standings[i];
             string rival = project.Organization == FactionId.Consortium ? "HELIX" : "CERES";
             _canvas.Rect( x, top, width, 20, Well );
-            _canvas.FitText( $"{rival} / {project.Milestone}", x + 5, top + 7, width * .585f, .91f, Label );
+            _canvas.FitText( project.Milestone, x + 5, top + 7, width * .55f, .91f, Label );
             string status = standing.Winner switch {
-                null => $"RIVAL ETA {TimeLeft( Math.Max( 1, standing.Deadline - fleet.Tick ), speed ):c}",
-                FactionId.Sol => "SOL FIRST / GRANT PAID",
-                _ => standing.PlayerCompleted ? "RIVAL FIRST / SOL COMPLETE" : "RIVAL FIRST / SOL PENDING"
+                null => $"{rival} ETA {TimeLeft( Math.Max( 1, standing.Deadline - fleet.Tick ), speed ):c}",
+                FactionId.Sol => "WON / GRANT PAID",
+                _ => standing.PlayerCompleted ? $"{rival} FIRST / DONE" : $"{rival} FIRST"
             };
-            _canvas.FitText( status, x + width * .613f, top + 7, width * .37f, .9f, standing.Winner == FactionId.Sol ? SpaceDraw.Cyan : EnergyTint );
+            _canvas.FitText( status, x + width * .57f, top + 7, width * .42f, .9f, standing.Winner == FactionId.Sol ? SpaceDraw.Cyan : EnergyTint );
         }
     }
 
@@ -144,14 +152,14 @@ internal sealed partial class FleetHud {
     private static HudHit HitCommand( Layout layout, Vector2 p, FleetSimulation fleet, CommandTab tab, int dispatch, ResearchBranch researchBranch, int ledger ) {
         if ( layout.Width >= 1110 ) {
             for ( int i = 0; i < TabNames.Length; ++i )
-                if ( Contains( p, layout.Width - 446 + i * 71, 19, 68, 21 ) )
+                if ( Contains( p, layout.Width - 94 - TabsWidth + TabOffset( i ), 19, TabWidths[i], 21 ) )
                     return Action( (CommandAction)((int)CommandAction.Economy + i) );
         } else if ( Contains( p, layout.Width - 172, 19, 83, 21 ) ) return Action( CommandAction.Toggle );
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return default;
         var (x, y) = CommandOrigin( layout, tab );
         if ( !Contains( p, x, y, CommandWidth( layout, tab ), CommandHeight( layout, tab, fleet, researchBranch, ledger ) ) ) return default;
         for ( int i = 0; i < TabNames.Length; ++i )
-            if ( Contains( p, x + 7 + i * 68, y + 8, 65, 21 ) )
+            if ( Contains( p, x + 7 + TabOffset( i ), y + 8, TabWidths[i], 21 ) )
                 return Action( (CommandAction)((int)CommandAction.Economy + i) );
         var relative = p - new Vector2( x, y );
         if ( tab == CommandTab.Economy ) return HitOverview( layout, relative, fleet, ledger );

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-// The Colony tab as an empire overview: a card per stockpile with its store, weekly net and half-year trend, the selected
+// The Overview tab: a card per stockpile with its store, weekly net and half-year trend, the selected
 // stockpile's books line by line (every world's output, every upkeep and draw, and the week's net), charts of the store
 // and of its weekly change, and a worlds page listing what each world makes. On a wide screen the panel spreads out so
 // the books and the charts sit side by side.
@@ -109,7 +109,7 @@ internal sealed partial class FleetHud {
         var plan = Overview( layout, fleet, view );
         Span<char> text = stackalloc char[64];
         int length;
-        _canvas.FitText( $"{fleet.SystemName} / COLONY OVERVIEW", x + 11, y + 42, plan.Width - 22, 1.25f, White );
+        _canvas.FitText( $"{fleet.SystemName} / OVERVIEW", x + 11, y + 42, plan.Width - 22, 1.25f, White );
         int cycle = Pacing.Table.ProductionCycleTicks;
         if ( fleet.FrontierProgression )
             text.TryWrite( $"WEEKLY FIGURES / NEXT SETTLEMENT IN {TimeLeft( cycle - fleet.Tick % cycle, speed )}", out length );

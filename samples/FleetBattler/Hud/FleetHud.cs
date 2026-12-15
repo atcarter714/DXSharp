@@ -21,6 +21,9 @@ internal sealed partial class FleetHud {
     // atlas is the art the panels show; icons the icon sheet from HudSprites.Load. Both, and any artwork a draw passes in
     // place of the atlas, must come from the same HudTextures so one descriptor heap holds them.
     internal FleetHud( SampledTexture2D atlas, SampledTexture2D icons ) => (_atlas, _icons) = (atlas, icons);
+    // A HUD with no textures, for laying out frames in tests; it can't Record.
+    internal FleetHud( ) => (_atlas, _icons) = (null!, null!);
+    internal HudCanvas Canvas => _canvas;
 
     internal void RecordWorldBodies( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, FleetSimulation fleet,
         ReadOnlySpan<Vector4> bodies, WorldPoint star, int width, int height, float interpolation, ViewAxes axes,
@@ -105,10 +108,16 @@ internal sealed partial class FleetHud {
     // Draws the flight HUD for one frame: frame says what is on screen, panels which panels are open.
     internal void Record( GraphicsCommandList commands, PipelineState pipeline, GpuResource upload, in FlightHudFrame frame, HudPanels panels,
         DepthTarget? sceneDepth = null ) {
-        var fleet = frame.Fleet;
         if ( frame.Width < 350 || frame.Height < 240 ) return;
         // Scene depth is finished. The overlay uses depth independently to order its panels and text.
         if ( sceneDepth is not null ) commands.ClearDepthStencil( sceneDepth );
+        Compose( frame, panels );
+        Submit( commands, pipeline, upload, frame.Width, frame.Height );
+    }
+
+    // Lays out the flight HUD for one frame on the canvas without touching the GPU, so tests can read what it drew.
+    internal void Compose( in FlightHudFrame frame, HudPanels panels ) {
+        var fleet = frame.Fleet;
         _calendar = fleet.FrontierProgression;
         _canvas.Begin( frame.Width, frame.Height );
         var layout = new Layout( frame.Width / _canvas.Scale, frame.Height / _canvas.Scale, panels );
@@ -135,17 +144,16 @@ internal sealed partial class FleetHud {
             ChartSummary( layout, fleet, frame.Planet );
             DrawMinorNotices( layout, frame.Notices, frame.NoticeNow );
             if ( frame.Briefing is { } chartBriefing ) DrawBriefing( layout, chartBriefing );
-            Submit( commands, pipeline, upload, frame.Width, frame.Height );
             return;
         }
 
         if ( HasOverlays( fleet ) ) DrawOverlayStrip( layout, panels.Layers );
         PanelAt( 14, 63, 157, layout.OutlinerHeight( fleet ), SpaceDraw.Cyan );
-        _canvas.FitText( "FLEET OUTLINER", 23, 73, 109, 1.35f, White );
+        _canvas.FitText( "FLEET OUTLINER", 23, 73, 112, 1, White );
         Button( 138, 64, 24, panels.OutlinerCollapsed ? "+" : "-", true );
         if ( !panels.OutlinerCollapsed ) {
             if ( fleet.Frontier ) {
-                text.TryWrite( $"{fleet.CyanCount} OWN / {fleet.AmberCount} FOES", out length );
+                text.TryWrite( $"{fleet.CyanCount} OWN {fleet.AmberCount} FOES", out length );
                 string filter = panels.OutlinerFilter switch { FleetFilter.Civilian => "CIV", FleetFilter.Naval => "NAVAL", _ => "ALL" };
                 Button( 111, 85, 51, filter, true, panels.OutlinerFilter != FleetFilter.All );
                 _canvas.FitText( text[..length], 23, 92, 86, .9f, Label );
@@ -451,7 +459,6 @@ internal sealed partial class FleetHud {
         if ( panels.CommandTab == CommandTab.Fleet && frame.Designer is not null ) DrawDesigner( layout, fleet, frame.Designer, frame.Pointer );
         if ( HasOverlays( fleet ) && frame.Briefing is null ) DrawOverlayHint( layout, panels.Layers, frame.Pointer );
         if ( frame.Briefing is { } prompt ) DrawBriefing( layout, prompt );
-        Submit( commands, pipeline, upload, frame.Width, frame.Height );
     }
 
     private static int CopyStatus( ReadOnlySpan<char> status, Span<char> destination ) {
@@ -591,6 +598,12 @@ internal sealed partial class FleetHud {
     private void Button( float x, float y, float width, ReadOnlySpan<char> label, bool enabled, bool selected = false ) {
         _canvas.Rect( x, y, width, 21, selected ? Active : Well );
         if ( selected ) _canvas.Rect( x, y, 2, 21, SpaceDraw.Cyan, 3 );
+        // A one- or two-letter label (+, -, <) centers in the whole button: its padding alone can leave no room for a glyph.
+        if ( label.Length <= 2 ) {
+            float w = _canvas.TextWidth( label.Length, 1.04f );
+            _canvas.Text( label, x + MathF.Max( 1, (width - w) / 2 ), y + 7, 1.04f, selected ? White : enabled ? SpaceDraw.Cyan : Disabled );
+            return;
+        }
         _canvas.FitText( label, x + 6, y + 7, width - 12, 1.04f, selected ? White : enabled ? SpaceDraw.Cyan : Disabled );
     }
 
