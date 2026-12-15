@@ -19,8 +19,8 @@ internal sealed class ComputeTraffic : IDisposable {
     private readonly GpuResource[] _jobBuffers;
     private readonly PipelineState? _summarize;
     private readonly GpuResource? _totals;
-    private readonly GpuResource?[] _readbacks = new GpuResource?[2];
-    private readonly int[] _pendingSystem = [-1, -1];
+    private readonly GpuResource?[] _readbacks;
+    private readonly int[] _pendingSystem;
     private readonly Vector4[] _partials;
     private int _lastSample;
     internal float? MeanSpeed { get; private set; }
@@ -52,9 +52,13 @@ internal sealed class ComputeTraffic : IDisposable {
         }
         """;
 
-    internal ComputeTraffic( GraphicsDevice device, ShaderCompiler compiler, int ships, int debris ) {
+    internal ComputeTraffic( GraphicsDevice device, ShaderCompiler compiler, int ships, int debris, int frameSlots = 2 ) {
         if ( ships is < 0 or > MaxAgents ) throw new ArgumentOutOfRangeException( nameof(ships) );
         if ( debris is < 0 or > MaxDebris ) throw new ArgumentOutOfRangeException( nameof(debris) );
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero( frameSlots );
+        _readbacks = new GpuResource?[frameSlots];
+        _pendingSystem = new int[frameSlots];
+        Array.Fill( _pendingSystem, -1 );
         ShipCount = (uint)ships;
         DebrisCount = (uint)debris;
         _bodyCount = PrimaryBodies + debris;

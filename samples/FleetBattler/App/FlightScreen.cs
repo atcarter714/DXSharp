@@ -59,7 +59,7 @@ internal sealed class FlightScreen : IAppScreen {
         var fleet = _player.Fleet;
         var selection = _player.Selection;
         var viewport = _view.Viewport;
-        var hudUpload = _assets.HudUploads[frame.FrameSlotIndex];
+        var hudUpload = _assets.Uploads[frame.FrameSlotIndex].Hud;
         SpaceDraw.RecordGalaxy( frame.Commands, _assets.Space, _assets.Moon, viewport.Width, viewport.Height, fleet.Frontier, _player.GalaxyView );
         var route = _player.RouteView();
         var hoverHit = _input.Mouse is { } chartCursor && _player.CurrentBriefing() is null ? FleetHud.HitGalaxy( new( chartCursor.X, chartCursor.Y ),

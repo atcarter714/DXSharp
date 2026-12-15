@@ -5,23 +5,26 @@ namespace FleetBattler;
 
 // Solves the AI's tactical picture on the GPU (see TacticalPicture). The simulation submits a sample; the next frame
 // uploads it, runs Shaders/Tactics.hlsl and copies the readings into that frame slot's readback buffer, and when the frame
-// loop comes back to the slot the readings are copied into the sample. That is two frames, well inside the picture's
-// twelve-tick lag at normal frame rates. A sample that isn't back when the simulation needs it is dropped here and solved
-// on the CPU instead, with the same result, so frame rate never changes the game.
+// loop comes back to the slot the readings are copied into the sample. When the simulation needs a sample before
+// its readback is ready, the CPU solves it with the same result, so frame rate never changes the game.
 //
 // Submit, Claim and Record all run on the frame loop's thread, the one that steps the simulation.
 internal sealed class ComputeTactics : ITacticalSolver, IDisposable {
     internal const int MaxContacts = 16_384, MaxProbes = 1_024;
-    private const int ContactBytes = 16, ReadingBytes = 32, FrameSlots = 2;
+    private const int ContactBytes = 16, ReadingBytes = 32;
     private const uint GroupSize = 64;
     private readonly PipelineState? _forces;
     private readonly GpuResource? _contacts, _probes, _readings;
     private readonly GpuResource[] _buffers;
-    private readonly GpuResource?[] _uploads = new GpuResource?[FrameSlots], _readbacks = new GpuResource?[FrameSlots];
-    private readonly (TacticalRequest? Request, int Generation)[] _inFlight = new (TacticalRequest?, int)[FrameSlots];
+    private readonly GpuResource?[] _uploads, _readbacks;
+    private readonly (TacticalRequest? Request, int Generation)[] _inFlight;
     private TacticalRequest? _queued;
 
-    internal ComputeTactics( GraphicsDevice device, ShaderCompiler compiler ) {
+    internal ComputeTactics( GraphicsDevice device, ShaderCompiler compiler, int frameSlots = 2 ) {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero( frameSlots );
+        _uploads = new GpuResource?[frameSlots];
+        _readbacks = new GpuResource?[frameSlots];
+        _inFlight = new (TacticalRequest?, int)[frameSlots];
         try {
             string source = File.ReadAllText( Path.Combine( AppContext.BaseDirectory, "Shaders", "Tactics.hlsl" ) );
             using var root = device.CreateRootSignature( 3, 4 );
@@ -29,7 +32,7 @@ internal sealed class ComputeTactics : ITacticalSolver, IDisposable {
             _contacts = device.CreateBuffer( MaxContacts * ContactBytes, unorderedAccess: true );
             _probes = device.CreateBuffer( MaxProbes * ContactBytes, unorderedAccess: true );
             _readings = device.CreateBuffer( MaxProbes * ReadingBytes, unorderedAccess: true );
-            for ( int slot = 0; slot < FrameSlots; ++slot ) {
+            for ( int slot = 0; slot < frameSlots; ++slot ) {
                 _uploads[slot] = device.CreateBuffer( (MaxContacts + MaxProbes) * ContactBytes, BufferMemory.Upload );
                 _readbacks[slot] = device.CreateBuffer( MaxProbes * ReadingBytes, BufferMemory.Readback );
             }
@@ -53,7 +56,7 @@ internal sealed class ComputeTactics : ITacticalSolver, IDisposable {
         // Too late: forget it. A readback still on its way is ignored when it lands, because the request will have moved on
         // to a new generation or been marked solved by the CPU.
         if ( ReferenceEquals( _queued, request ) ) _queued = null;
-        for ( int slot = 0; slot < FrameSlots; ++slot )
+        for ( int slot = 0; slot < _inFlight.Length; ++slot )
             if ( ReferenceEquals( _inFlight[slot].Request, request ) ) _inFlight[slot] = default;
         return false;
     }

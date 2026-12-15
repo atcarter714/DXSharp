@@ -33,7 +33,7 @@ static class FleetWindow {
         var qualification = new WindowQualification( settings, resizeTest, viewTest, flow, audio, display, hud, archive, camera, player, view, menus, names );
 
         var run = DesktopGame.Run( device, new( ) {
-            Title = "DXSharp · Fleet Battler", EnableDepth = true, FramesInFlight = assets.ShipUploads.Length, FrameLimit = frameLimit,
+            Title = "DXSharp · Fleet Battler", EnableDepth = true, FramesInFlight = assets.Uploads.Count, FrameLimit = frameLimit,
             ClientSize = viewTest ? new Size( 780, 490 ) : windowSize, ClearColor = new( 0.017f, 0.025f, 0.048f, 1 )
         }, host.Draw, ( window, result ) => {
             if ( result.Frames == 1 ) {
@@ -43,7 +43,7 @@ static class FleetWindow {
             }
             qualification.AfterFrame( window, result );
         } );
-        qualification.Finish( host.FrameSlotsUsed, flight );
+        qualification.Finish( host.FrameSlotsUsed, assets.Uploads.Count, flight );
         return run;
     }
 

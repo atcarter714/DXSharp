@@ -71,8 +71,10 @@ internal static class Program {
         }
         int trafficCount = frontier ? 0 : int.Parse( Option( args, "--traffic=", "0" ) );
         int debrisCount = int.Parse( Option( args, "--debris=", ComputeTraffic.DefaultDebris.ToString( ) ) );
+        int frameSlots = int.Parse( Option( args, "--frames-in-flight=", "2" ) );
+        if ( frameSlots is < 1 or > 3 ) throw new ArgumentOutOfRangeException( nameof(frameSlots), "Choose one to three frames in flight." );
 
-        return FleetGraphics.Run( args, settings, fleet, seed, scenario, frameLimit, resizeTest, viewTest, trafficCount, debrisCount );
+        return FleetGraphics.Run( args, settings, fleet, seed, scenario, frameLimit, resizeTest, viewTest, trafficCount, debrisCount, frameSlots );
     }
 
     private static string Option( string[] args, string prefix, string fallback ) =>

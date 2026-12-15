@@ -103,7 +103,7 @@ internal sealed class SystemView {
     internal void Draw( DesktopFrame frame, Scene scene, float elapsed ) =>
         _graph.Execute( frame.Commands, new( frame, scene, elapsed ) );
 
-    GpuResource Upload( DesktopFrame frame ) => _assets.ShipUploads[frame.FrameSlotIndex];
+    GpuResource Upload( DesktopFrame frame ) => _assets.Uploads[frame.FrameSlotIndex].Ships;
 
     void PrepareInstances( Scene scene ) {
         var fleet = scene.Fleet;
@@ -151,7 +151,7 @@ internal sealed class SystemView {
         var bodies = _view.ScreenBodies.AsSpan( 0, scene.Fleet.Bodies.Length );
         var axes = ViewAxes.Of( scene.Camera.View );
         float worldPerPixel = 2 * scene.Camera.HalfHeight / viewport.Height;
-        _hud.RecordWorldBodies( frame.Commands, _assets.Hud, _assets.HudUploads[frame.FrameSlotIndex], scene.Fleet, bodies, scene.Star,
+        _hud.RecordWorldBodies( frame.Commands, _assets.Hud, _assets.Uploads[frame.FrameSlotIndex].Hud, scene.Fleet, bodies, scene.Star,
             viewport.Width, viewport.Height, scene.Interpolation, axes, worldPerPixel, worldPerPixel / scene.Camera.Far );
     }
 
@@ -409,7 +409,7 @@ internal sealed class SystemView {
         if ( pulseCount + glowCount != 0 ) {
             // Solid effects first, then the glows after them in the same upload, drawn as light over everything solid.
             _glows.AsSpan( 0, glowCount ).CopyTo( _effects.AsSpan( pulseCount ) );
-            var pulses = _assets.EffectUploads[frame.FrameSlotIndex];
+            var pulses = _assets.Uploads[frame.FrameSlotIndex].Effects;
             pulses.Write<BattleEffect>( _effects.AsSpan( 0, pulseCount + glowCount ) );
             BattleDraw.Record( frame.Commands, _assets.Effects, pulses, (uint)pulseCount, viewProjection,
                 viewport.Width, viewport.Height, halfHeight, effects: true );
@@ -454,7 +454,7 @@ internal sealed class SystemView {
         var radius = scene.Radius;
         var halfHeight = scene.Camera.HalfHeight;
         var viewProjection = scene.Camera.ViewProjection;
-        var hudUpload = _assets.HudUploads[frame.FrameSlotIndex];
+        var hudUpload = _assets.Uploads[frame.FrameSlotIndex].Hud;
         var drag = _input.DragBox;
         Span<Vector2> kuiperLabels = stackalloc Vector2[8];
         if ( fleet.IsSol ) {

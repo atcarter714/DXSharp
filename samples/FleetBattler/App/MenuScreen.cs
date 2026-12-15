@@ -40,7 +40,7 @@ internal sealed class MenuScreen : IAppScreen {
     public void Draw( DesktopFrame frame ) {
         var viewport = _view.Viewport;
         bool pause = _flow.Screen == GameScreen.PauseMenu;
-        _hud.DrawMenu( frame.Commands, _assets.Hud, _assets.HudUploads[frame.FrameSlotIndex], _assets.MenuArt, viewport.Width, viewport.Height, _flow.Screen,
+        _hud.DrawMenu( frame.Commands, _assets.Hud, _assets.Uploads[frame.FrameSlotIndex].Hud, _assets.MenuArt, viewport.Width, viewport.Height, _flow.Screen,
             pause ? _player.Scenario?.Name ?? "SKIRMISH" : _flow.Scenario.Name,
             pause ? "RETURN TO FLIGHT OR ADJUST DISPLAY AND SOUND." : _flow.Scenario.Description,
             Labels( ), _flow.Focus, Quote );

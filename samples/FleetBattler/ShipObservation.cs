@@ -91,7 +91,7 @@ internal sealed class ShipObservation : IDisposable {
         commands.Clear( _target, ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W );
         commands.SetViewport( Width, Height );
 
-        var hudUpload = assets.ObservationHudUploads[frame.FrameSlotIndex];
+        var hudUpload = assets.Uploads[frame.FrameSlotIndex].ObservationHud;
         var sun = poses[0];
         Span<Vector3> stars = stackalloc Vector3[ShipCamera.Stars.Length];
         int starCount = 0;
@@ -129,7 +129,7 @@ internal sealed class ShipObservation : IDisposable {
             interpolation, ViewAxes.Of( view.View ) );
 
         // Independent per-frame uploads keep both cameras' instances alive through submission.
-        var upload = assets.ObservationUploads[frame.FrameSlotIndex];
+        var upload = assets.Uploads[frame.FrameSlotIndex].ObservationShips;
         if ( _instances.Length < fleet.Capacity ) _instances = new ShipInstance[fleet.Capacity];
         var instances = _instances.AsSpan( 0, fleet.ActiveCount );
         Span<int> counts = stackalloc int[assets.Hulls.RoleCount];

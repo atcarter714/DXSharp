@@ -8,7 +8,7 @@ namespace FleetBattler;
 // Owns the graphics resources for the duration of the window. The host drains before this scope exits.
 static class FleetGraphics {
     internal static int Run( string[] args, GameSettings settings, FleetSimulation fleet, uint seed,
-        FleetScenario? scenario, int frameLimit, bool resizeTest, bool viewTest, int trafficCount, int debrisCount ) {
+        FleetScenario? scenario, int frameLimit, bool resizeTest, bool viewTest, int trafficCount, int debrisCount, int frameSlots ) {
 #if DEBUG
         const bool debugLayer = true;
 #else
@@ -38,10 +38,10 @@ static class FleetGraphics {
         using var effects = BattleDraw.CreateEffects( device, battleRoot, compiler );
         using var glows = BattleDraw.CreateGlows( device, battleRoot, compiler );
         using var markers = BattleDraw.CreateMarkers( device, battleRoot, compiler );
-        using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount );
-        using var orbitTracks = new ComputeOrbitTracks( device, compiler, 2 );
+        using var traffic = new ComputeTraffic( device, compiler, trafficCount, debrisCount, frameSlots );
+        using var orbitTracks = new ComputeOrbitTracks( device, compiler, frameSlots );
         // The AI's tactical picture is solved on the GPU from here on; every system the campaign opens inherits it.
-        using var tactics = new ComputeTactics( device, compiler );
+        using var tactics = new ComputeTactics( device, compiler, frameSlots );
         fleet.TacticalSolver = tactics;
         using var audio = new FleetAudio( settings.Muted );
         using var spaceRoot = device.CreateTextureRootSignature( SpaceDraw.Constants, linearWrap: true );
@@ -49,16 +49,7 @@ static class FleetGraphics {
         using var hudRoot = HudRenderer.CreateRoot( device );
         using var hud = HudRenderer.CreatePipeline( device, hudRoot, compiler );
         ulong instanceBytes = (ulong)SystemView.InstanceSlots( fleet.Capacity ) * FleetDraw.InstanceStride;
-        using var first = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
-        using var second = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
-        using var firstObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
-        using var secondObservation = device.CreateBuffer( instanceBytes, BufferMemory.Upload );
-        using var firstObservationHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
-        using var secondObservationHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
-        using var firstHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
-        using var secondHud = device.CreateBuffer( HudRenderer.BufferBytes, BufferMemory.Upload );
-        using var firstEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
-        using var secondEffects = device.CreateBuffer( SystemView.EffectSlots * BattleDraw.EffectStride, BufferMemory.Upload );
+        using var uploads = new FleetFrameUploads( device, frameSlots, instanceBytes );
         using var queue = device.CreateCommandQueue( );
         using var allocator = device.CreateCommandAllocator( );
         using var commands = device.CreateCommandList( allocator );
@@ -76,7 +67,7 @@ static class FleetGraphics {
         using var menuArt = FleetHud.LoadMenuArtwork( hudTextures, commands );
         using var atlas = FleetHud.LoadAtlas( hudTextures, commands );
         using var icons = HudSprites.Load( hudTextures, commands );
-        using var particles = new SpaceParticles( device, commands, compiler, 2 );
+        using var particles = new SpaceParticles( device, commands, compiler, frameSlots );
         using var orbitReadback = viewTest && fleet.TrueScale
             ? device.CreateBuffer( ComputeOrbitTracks.QualificationBytes, BufferMemory.Readback ) : null;
         if ( orbitReadback is not null ) orbitTracks.RecordQualification( commands, fleet, orbitReadback );
@@ -85,9 +76,7 @@ static class FleetGraphics {
         if ( orbitReadback is not null ) ComputeOrbitTracks.VerifyQualification( orbitReadback );
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, icons, menuArt,
-            traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver,
-            [first, second], [firstHud, secondHud], [firstEffects, secondEffects], observation, [firstObservation, secondObservation],
-            [firstObservationHud, secondObservationHud] );
+            traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver, uploads, observation );
         var result = FleetWindow.Run( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );
         foreach ( string message in diagnostics.Messages ) Console.WriteLine( message );
