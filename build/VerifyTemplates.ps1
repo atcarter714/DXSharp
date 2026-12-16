@@ -41,6 +41,29 @@ try {
         foreach ($kind in @('vs','ps','cs','dxr','hlsli','workload','pass','layout')) {
             Invoke-Dotnet new "dxsharp-$kind" -n "Item$kind" -o $items --debug:custom-hive $hive
         }
+        $projectPath = Join-Path $items 'Items.csproj'
+        [xml]$project = Get-Content $projectPath -Raw
+        $group = $project.CreateElement('ItemGroup')
+        $reference = $project.CreateElement('PackageReference')
+        $reference.SetAttribute('Include', 'DXSharp.Tools.Builds')
+        $reference.SetAttribute('Version', '$(DXSharpVersion)')
+        $reference.SetAttribute('PrivateAssets', 'all')
+        [void]$group.AppendChild($reference)
+        foreach ($shader in @(
+            @{ File='Itemvs.hlsl'; Entry='VS'; Profile='vs_6_0' },
+            @{ File='Itemps.hlsl'; Entry='PS'; Profile='ps_6_0' },
+            @{ File='Itemcs.hlsl'; Entry='CS'; Profile='cs_6_0' },
+            @{ File='Itemdxr.hlsl'; Entry=''; Profile='lib_6_3' },
+            @{ File='Itemworkload.hlsl'; Entry='CS'; Profile='cs_6_0' }
+        )) {
+            $entry = $project.CreateElement('DXSharpShader')
+            $entry.SetAttribute('Include', $shader.File)
+            $entry.SetAttribute('Profile', $shader.Profile)
+            if ($shader.Entry) { $entry.SetAttribute('EntryPoint', $shader.Entry) }
+            [void]$group.AppendChild($entry)
+        }
+        [void]$project.Project.AppendChild($group)
+        $project.Save($projectPath)
         Invoke-Dotnet build $items -c Release
     } finally { Pop-Location }
     Write-Host 'PASS: template packaging, installation, generation and builds.'
