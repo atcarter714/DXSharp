@@ -1,6 +1,6 @@
 using DXSharp.Graphics;
 using DXSharp.MachineLearning;
-using TemplateProject;
+using DeviceOptions = TemplateProject.DeviceOptions;
 using var device = DeviceOptions.Create( args );
 using var ml = DirectMlDevice.Create( device );
 using var add = ml.CompileAdd( new TensorShape( 1, 1, 1, 4 ) );
