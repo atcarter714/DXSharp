@@ -41,7 +41,6 @@ internal sealed partial class FleetSimulation {
         return -1;
     }
 
-    internal const int CharterIncome = 3;
     internal bool SharedOutpost( int body ) => OutpostOwner( body ) >= 0 && (_orgs.LicensedOutposts & (1ul << body)) != 0;
 
     internal bool CharterOutpost( int body ) {
@@ -53,7 +52,7 @@ internal sealed partial class FleetSimulation {
 
     private void CollectCharterIncome( ) {
         for ( int org = 0; org < OrganizationCount; ++org ) {
-            int royalty = BitOperations.PopCount( _orgs.LicensedOutposts & _orgs.Outposts[org] ) * CharterIncome;
+            int royalty = BitOperations.PopCount( _orgs.LicensedOutposts & _orgs.Outposts[org] ) * Expansion.CharterIncome;
             int transfer = Math.Min( royalty, Math.Min( _orgs.Energy[org], Math.Max( 0, ResourceCapacity.Energy - Energy ) ) );
             _orgs.Energy[org] -= transfer;
             Energy += transfer;

@@ -33,6 +33,7 @@ internal sealed class CampaignFaction {
     internal int ColdCompute { get; private set; }
     internal int DeepColdCompute { get; private set; }
     internal int ComputeUpkeepCut { get; private set; }
+    internal int SolarYield { get; private set; }
     internal FactionId? ComputingPartner { get; private set; }
     internal EffectStyle? PulseEffect { get; private set; }
 
@@ -145,6 +146,7 @@ internal sealed class CampaignFaction {
         ColdCompute += project.ColdCompute;
         DeepColdCompute += project.DeepColdCompute;
         ComputeUpkeepCut += project.ComputeUpkeepCut;
+        SolarYield += project.SolarYield;
         ComputingPartner = project.ComputingPartner ?? ComputingPartner;
     }
 }

@@ -5454,7 +5454,7 @@ internal static class FleetQualification {
 
     private static void VerifyGlowTuning( ) {
         var glow = GlowTuning.Current;
-        Require( glow.BloomNear > .34f && glow.BloomWide > .77f && glow.BloomSpill > .16f && glow.BloomStar > 1 && glow.SunGain > 1 &&
+        Require( glow.BloomNear > .34f && glow.BloomWide > .77f && glow.BloomStar > 1 && glow.SunGain > 1 &&
                  glow.PlumeLength > 1 && glow.PlumeCore > 1 && glow.PlumeHalo > 1 && glow.PlumeSparks > 1,
             $"glow.json turns bloom, the Sun and plumes up from the old look ({glow})" );
         bool rejected = false;

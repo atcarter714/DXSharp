@@ -47,6 +47,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
                     ships.Shield[ship] = (byte)Math.Min( squads[ships.SquadOf[ship]].Design.Shield, ships.Shield[ship] + 2 );
         }
         if ( !fire ) return;
+        _inVolley = rules.TrueScale;
         for ( int ship = 0; ship < count; ++ship ) {
             if ( !Alive( ship ) || tick < ships.NextShot[ship] || (tick + ship) % 4 != 0 ) continue;
             if ( frontier && !IsArmed( ship ) ) continue;
@@ -68,6 +69,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
             LastEngagementTick = tick;
             effects.Add( ships.Positions[ship], ships.Positions[target], tick, side, burst: false, weapon.Effect );
         }
+        _inVolley = _sidesSorted = false;
 
         for ( int ship = 0; ship < count; ++ship ) {
             int damage = ships.Incoming[ship];
@@ -135,19 +137,51 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
     private float RangeSquared( WorldPoint a, WorldPoint b ) =>
         rules.TrueScale ? WorldPoint.Delta( a, b ).LengthSquared( ) : WorldPoint.DistanceSquared( a, b );
 
-    // A ship-scale spatial grid is sparse at system scale. Probe actual ships, rather than
-    // hundreds of thousands of largely empty cells for a long-range weapon.
+    // A ship-scale spatial grid is sparse at system scale, so true-scale targeting probes actual ships instead of hundreds
+    // of thousands of largely empty cells for a long-range weapon. The first gunner in a volley sorts the living ships by
+    // side, and each gunner then probes only the sides hostile to it: in Sol a handful of raiders, not every hull and station.
+    private int[] _bySide = [];
+    private int[] _sideStart = [];
+    private bool _sidesSorted, _inVolley;
+
+    private void SortTargetsBySide( int count ) {
+        int sides = 0;
+        for ( int ship = 0; ship < count; ++ship )
+            if ( Alive( ship ) ) sides = Math.Max( sides, SideOf( ship ) + 1 );
+        if ( _sideStart.Length < sides + 1 ) _sideStart = new int[sides + 1];
+        else Array.Clear( _sideStart );
+        if ( _bySide.Length < count ) _bySide = new int[count];
+        for ( int ship = 0; ship < count; ++ship )
+            if ( Alive( ship ) ) ++_sideStart[SideOf( ship ) + 1];
+        for ( int side = 1; side < _sideStart.Length; ++side ) _sideStart[side] += _sideStart[side - 1];
+        Span<int> fill = stackalloc int[_sideStart.Length];
+        _sideStart.CopyTo( fill );
+        for ( int ship = 0; ship < count; ++ship )
+            if ( Alive( ship ) ) _bySide[fill[SideOf( ship )]++] = ship;
+        _sidesSorted = true;
+    }
+
     private int FocusInSystem( int ship, int side, float range, bool combatOnly ) {
         var origin = ships.Positions[ship];
         float limit = range * range, best = limit;
         int target = -1, least = int.MaxValue;
-        for ( int other = 0; other < rules.SlotsInUse; ++other ) {
-            if ( !Alive( other ) || !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
+        void Probe( int other ) {
+            if ( !Alive( other ) || !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) return;
             float distance = RangeSquared( origin, ships.Positions[other] );
-            if ( distance >= limit ) continue;
+            if ( distance >= limit ) return;
             int left = ships.Hull[other] + ships.Shield[other] + ships.Armor[other] - ships.Incoming[other] - ships.RailIncoming[other];
-            if ( left <= 0 || left > least || left == least && distance >= best ) continue;
+            // Least fight left, then nearest, then the lowest slot, so the pick never depends on probing order.
+            if ( left <= 0 || left > least || left == least && (distance > best || distance == best && other > target) ) return;
             (target, least, best) = (other, left, distance);
+        }
+        if ( _inVolley && !_sidesSorted ) SortTargetsBySide( rules.SlotsInUse );
+        if ( !_sidesSorted ) {
+            for ( int other = 0; other < rules.SlotsInUse; ++other ) Probe( other );
+            return target;
+        }
+        for ( int enemy = 0; enemy + 1 < _sideStart.Length; ++enemy ) {
+            if ( !rules.IsHostile( side, enemy ) ) continue;
+            for ( int i = _sideStart[enemy]; i < _sideStart[enemy + 1]; ++i ) Probe( _bySide[i] );
         }
         return target;
     }

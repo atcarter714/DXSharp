@@ -2,8 +2,9 @@ using System.Text.Json;
 
 namespace FleetBattler;
 
-// How strongly bright things glow, from Content/glow.json: the bloom over the system view, the Sun, and drive plumes.
-internal sealed record GlowTuning( float BloomNear, float BloomWide, float BloomStar, float BloomSpill, float SunGain,
+// How strongly bright things glow, from Content/glow.json: the Sun's flare over the system view, the Sun, and drive plumes.
+// Older packs may still carry a bloom-spill row from the screen-space bloom; it is read past and ignored.
+internal sealed record GlowTuning( float BloomNear, float BloomWide, float BloomStar, float SunGain,
     float PlumeLength, float PlumeCore, float PlumeHalo, float PlumeSparks ) {
     private static GlowTuning? _current;
     internal static GlowTuning Current => _current ??= Load( );
@@ -21,7 +22,7 @@ internal sealed record GlowTuning( float BloomNear, float BloomWide, float Bloom
             float value = CatalogJson.Number( row, "value", 0, max, float.NaN );
             return float.IsNaN( value ) ? throw new InvalidDataException( $"glow.json row '{id}' requires a 'value' from 0 to {max}." ) : value;
         }
-        return new( Value( "bloom-near" ), Value( "bloom-wide" ), Value( "bloom-star" ), Value( "bloom-spill", 1 ), Value( "sun-gain" ),
+        return new( Value( "bloom-near" ), Value( "bloom-wide" ), Value( "bloom-star" ), Value( "sun-gain" ),
             Value( "plume-length" ), Value( "plume-core" ), Value( "plume-halo" ), Value( "plume-sparks" ) );
     }
 }

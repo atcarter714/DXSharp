@@ -129,7 +129,7 @@ internal sealed class SystemView {
         DrawShips( c.Frame, c.Scene, _instances.AsSpan( 0, _activeCount ), _roleCounts, Upload( c.Frame ) );
 
     void RecordBloom( SceneFrame c ) {
-        if ( !c.Scene.ShowResearchStation ) _assets.Bloom.Apply( c.Frame, _view.ScreenBodies[0] );
+        if ( !c.Scene.ShowResearchStation ) _assets.SunFlare.Apply( c.Frame, _view.ScreenBodies[0] );
     }
 
     void RecordHud( SceneFrame c ) {

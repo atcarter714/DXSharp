@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 // How campaign hulls turn, from Content/attitude.json. Rates are stored in radians per second for a hull with turn 1.
 internal sealed record AttitudeTuning( float SpinRate, float SpinAcceleration, float FaceBurnStart, float FaceBurnFull, float FormationSpin,
-    float DrawnWarpBoost = 3, float ExhaustAlignStart = .82f, float ExhaustAlignFull = .985f ) {
+    float DrawnWarpBoost = 3, float ExhaustAlignStart = .82f, float ExhaustAlignFull = .985f, float BurnPulseSeconds = .65f ) {
     private static AttitudeTuning? _current;
     internal static AttitudeTuning Current => _current ??= Load( );
 
@@ -32,7 +32,8 @@ internal sealed record AttitudeTuning( float SpinRate, float SpinAcceleration, f
         if ( alignFull <= alignStart ) throw new InvalidDataException( "attitude.json needs exhaust-align-start < exhaust-align-full." );
         return new( Value( "spin-rate", "degreesPerSecond", 1, 720 ) * Radians,
             Value( "spin-acceleration", "degreesPerSecondSquared", 1, 3600 ) * Radians, start, full,
-            Value( "formation-spin", "factor", .05f, 1 ), Optional( "drawn-warp-boost", "factor", 1, 16, 3 ), alignStart, alignFull );
+            Value( "formation-spin", "factor", .05f, 1 ), Optional( "drawn-warp-boost", "factor", 1, 16, 3 ), alignStart, alignFull,
+            Optional( "burn-pulse", "seconds", .05f, 5, .65f ) );
     }
 
     // How much of a burn's exhaust shows for a drawn nose this far off the simulated burn line, given as the cosine of

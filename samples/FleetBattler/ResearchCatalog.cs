@@ -15,7 +15,7 @@ internal sealed record Technology( string Name, string Benefit, string Descripti
     int Damage, int Range, int ScanRate, string? Exclusive, int UpkeepReduction, int ExtractionBonus, int SurveyBonus, EffectStyle? PulseEffect,
     int ExhaustPercent = 100, int ResearchThroughput = 0, FactionId? ComputingPartner = null, ResearchFieldwork? Fieldwork = null,
     ResearchEra Era = ResearchEra.Orbit, bool Crossing = false, int ComputeBonus = 0, string[]? Surveys = null,
-    int SerialCut = 0, int ColdCompute = 0, int DeepColdCompute = 0, int ComputeUpkeepCut = 0 ) {
+    int SerialCut = 0, int ColdCompute = 0, int DeepColdCompute = 0, int ComputeUpkeepCut = 0, int SolarYield = 0 ) {
     // Sol bodies research.json says must be surveyed before a campaign can start the project: field data from the place
     // itself, so the later projects send the player out to the far corners of the system.
     internal string[] Surveys { get; init; } = Surveys ?? [];
@@ -140,7 +140,9 @@ internal sealed class ResearchCatalog {
                 // Computing projects: points off Amdahl's serial share, compute at cold and deep-cold sites (computing.json),
                 // and weekly energy off every datacenter.
                 Number( item, "serialCut", 0, 50, 0 ), Number( item, "coldCompute", 0, 12, 0 ), Number( item, "deepColdCompute", 0, 12, 0 ),
-                Number( item, "computeUpkeepCut", 0, 20, 0 ) );
+                Number( item, "computeUpkeepCut", 0, 20, 0 ),
+                // Points of solar array efficiency, added to economy.json's solar-yield share.
+                Number( item, "solarYield", 0, 40, 0 ) );
             branches[(int)branch].Add( topic );
         }
         if ( projects.Any( item => item is null ) ) throw new InvalidDataException( "The research catalog must define every built-in project." );

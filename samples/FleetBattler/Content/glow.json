@@ -1,11 +1,10 @@
 {
   "version": 1,
-  "about": "How strongly bright things glow. Each value multiplies the look as it was before this file existed unless the note says otherwise, so 1 keeps that look. Bloom applies to the system view; the Sun and plume rows apply wherever they are drawn. A content pack can override any row by id.",
+  "about": "How strongly bright things glow. Each value multiplies the look as it was before this file existed unless the note says otherwise, so 1 keeps that look. The bloom rows shape the Sun's flare in the system view; the Sun and plume rows apply wherever they are drawn. A content pack can override any row by id.",
   "glow": [
-    { "id": "bloom-near", "value": 0.48, "note": "Share of the tight glow added back over the scene. Was 0.34." },
-    { "id": "bloom-wide", "value": 1.0, "note": "Share of the broad glow added back over the scene. Was 0.77." },
-    { "id": "bloom-star", "value": 1.4, "note": "How much of the Sun's own light feeds the glow around it." },
-    { "id": "bloom-spill", "value": 0.42, "note": "How much of anything else bright (plumes, explosions, lit hulls) feeds the glow. Was 0.16." },
+    { "id": "bloom-near", "value": 0.48, "note": "Brightness of the Sun's halo, the glow a few disc widths round it." },
+    { "id": "bloom-wide", "value": 1.0, "note": "Brightness of the Sun's veil, the faint glow that spreads across much of the frame." },
+    { "id": "bloom-star", "value": 1.4, "note": "Brightness of the whole flare: core, halo, veil, streak and the reflections across the frame." },
     { "id": "sun-gain", "value": 1.3, "note": "Brightness of the Sun's disc, corona and flare in the system view." },
     { "id": "plume-length", "value": 1.35, "note": "Length of a burning drive's plume." },
     { "id": "plume-core", "value": 1.6, "note": "Brightness of the plume's white-hot core." },

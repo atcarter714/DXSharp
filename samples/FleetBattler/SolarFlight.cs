@@ -289,17 +289,11 @@ internal sealed partial class FleetSimulation {
         double now = SolSeconds( WorldTick ), next = SolSeconds( WorldTick + 1 );
         if ( _preStepTons.Length < Capacity ) {
             Array.Resize( ref _preStepTons, Capacity );
-            Array.Resize( ref _burnPulseAt, Capacity );
-            Array.Resize( ref _burnPulseGeneration, Capacity );
+            Array.Resize( ref _burnTicks, Capacity );
         }
         flight.Tons.AsSpan( 0, Count ).CopyTo( _preStepTons );
         FlightSystem.Step( SolSystem, flight, now, next - now, Scheduler );
-        long pulseAt = Environment.TickCount64;
-        for ( int ship = 0; ship < Count; ++ship ) {
-            if ( !Alive( ship ) || flight.Tons[ship] >= _preStepTons[ship] - 1e-6 ) continue;
-            _burnPulseAt[ship] = pulseAt;
-            _burnPulseGeneration[ship] = ShipGeneration( ship );
-        }
+        NoteBurns( flight.Tons );
         Pilot.Step( SolSystem, flight, pilots, next );
         for ( int ship = 0; ship < Count; ++ship )
             if ( Alive( ship ) && !HeldOnVoyage( ship ) ) {

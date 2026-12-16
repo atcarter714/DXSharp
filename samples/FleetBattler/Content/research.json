@@ -427,7 +427,8 @@
       "energy": 25,
       "science": 42,
       "work": 1560,
-      "extractionBonus": 1
+      "extractionBonus": 1,
+      "solarYield": 15
     },
     {
       "id": "solar.mass-stream",
@@ -1389,6 +1390,7 @@
       "work": 3600,
       "deepColdCompute": 4,
       "computeUpkeepCut": 2,
+      "solarYield": 10,
       "surveys": [
         "miranda"
       ],

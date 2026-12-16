@@ -148,7 +148,7 @@ internal sealed partial class FleetSimulation : ICombatRules {
     internal void ApplyHullDamage( int ship, int damage ) => _weapons.ApplyHullDamage( ship, damage );
 
     // The weapon each ship carries this tick, with the player's research bonuses folded in.
-    internal int WeaponRangeScale => TrueScale ? 20 : 1;
+    internal float WeaponRangeScale => TrueScale ? SolarCatalog.Scale.TrueScaleWeaponRange : 1;
 
     private WeaponProfile Weapon( int ship ) {
         int side = SideOf( ship );

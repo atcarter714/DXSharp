@@ -6,7 +6,11 @@ using DXSharp.Shaders;
 
 namespace FleetBattler;
 
-internal sealed class SceneBloom : IDisposable {
+// The Sun's optical glow in the system view: its core, halo, veil, lens streak and the ghost and ember reflections across
+// the frame, drawn analytically in one additive pass over the scene, with no render-target copies or blur passes to pay
+// for. glow.json's bloom-near, bloom-wide and bloom-star rows scale the halo, the veil and the whole glow. Drive plumes
+// and explosions carry their own glow in their sprites, so nothing else feeds this pass.
+internal sealed class SunFlare : IDisposable {
     private readonly PipelineState _composite;
 
     private const string Shader = """
@@ -48,7 +52,7 @@ internal sealed class SceneBloom : IDisposable {
         }
         """;
 
-    internal SceneBloom( GraphicsDevice device, ShaderCompiler compiler ) {
+    internal SunFlare( GraphicsDevice device, ShaderCompiler compiler ) {
         using var root = device.CreateGraphicsConstantsRootSignature( 16 );
         var vertex = compiler.Compile( Shader, "VS", "vs_6_0" );
         var pixel = compiler.Compile( Shader, "Composite", "ps_6_0" );

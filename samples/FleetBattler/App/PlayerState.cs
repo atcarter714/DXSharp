@@ -448,7 +448,7 @@ internal sealed class PlayerState {
                             : "Helix's mission directors want a permanent observatory and a commercial partner to keep its experiments supplied.";
                         Offer( new( $"charter:{key}", HudIcon.Signal, $"{name} CHARTER", new( $"A SHARED CHARTER FOR {name}", charter.Exchange,
                             $"{account} Both sides can build and settle. They keep the outpost's output and can invest it elsewhere. " +
-                            $"They pay up to {FleetSimulation.CharterIncome} energy per week from their own account. Sol gives up the option of seizing the site while the charter holds.",
+                            $"They pay up to {table.CharterIncome} energy per week from their own account. Sol gives up the option of seizing the site while the charter holds.",
                             ContentArt.Receiver, "SIGN THE CHARTER", "DECLINE", $"NEEDS {table.BuyoutStanding} STANDING",
                             "KEEP THE EXISTING CLAIM", EscapeDismisses: false ), () => {
                                 if ( !sol.CharterOutpost( body ) ) { Notify( $"CHARTER REQUIRES {table.BuyoutStanding} STANDING" ); return false; }

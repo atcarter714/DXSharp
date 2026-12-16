@@ -20,9 +20,10 @@ internal sealed record OrganizationCharter( FactionId Faction, int Home, int Cla
 // with ClaimCost energy to spare past ReserveEnergy may send a claim ship to its next free prospect, at most MaxOutposts
 // held and one ship out at a time. The ship arrives on its transfer arc; Sol's colony, works or warships there first turn
 // it back. Sol takes an outpost by buying it out (BuyoutCost energy, at BuyoutStanding or better) or by holding the body
-// with more than OutpostGuard naval weight for SeizeWeeks campaign weeks, which costs SeizeLoss standing and any pact.
+// with more than OutpostGuard naval weight for SeizeWeeks campaign weeks, which costs SeizeLoss standing and any pact,
+// or at BuyoutStanding by chartering it: the owner keeps the outpost and pays Sol CharterIncome energy a week for it.
 internal sealed record ExpansionTable( int StartWeek, int Weight, int ClaimCost, int ReserveEnergy, int MaxOutposts, int BuyoutCost,
-    int BuyoutStanding, int OutpostGuard, int SeizeWeeks, int SeizeLoss ) {
+    int BuyoutStanding, int OutpostGuard, int SeizeWeeks, int SeizeLoss, int CharterIncome = 3 ) {
     internal static readonly ExpansionTable None = new( int.MaxValue, 0, 0, 0, 0, 0, 0, 0, 1, 0 );
 }
 
@@ -98,7 +99,8 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
             int energyCap = charters.Max( charter => charter.EnergyStorage );
             expansion = new( Int( grow, "startWeek", 0, 1000 ), Int( grow, "weight", 0, 1000 ), Int( grow, "claimCost", 0, energyCap ),
                 Int( grow, "reserveEnergy", 0, energyCap ), Int( grow, "maxOutposts", 0, 16 ), Int( grow, "buyoutCost", 0, 100_000 ),
-                Int( grow, "buyoutStanding", 0, 100 ), Int( grow, "outpostGuard", 0, 1000 ), Int( grow, "seizeWeeks", 1, 104 ), Int( grow, "seizeLoss", 0, 100 ) );
+                Int( grow, "buyoutStanding", 0, 100 ), Int( grow, "outpostGuard", 0, 1000 ), Int( grow, "seizeWeeks", 1, 104 ), Int( grow, "seizeLoss", 0, 100 ),
+                grow.TryGetProperty( "charterIncome", out _ ) ? Int( grow, "charterIncome", 0, 100 ) : 3 );
         }
         return new( [Int( market, "foodBase", 1, 1000 ), Int( market, "oreBase", 1, 1000 )], min, max, Int( market, "spreadPercent", 0, 90 ),
             Int( market, "pactSpreadPercent", 0, 90 ), Int( market, "impactPercent", 0, 50 ), Int( market, "driftPercent", 1, 100 ),
