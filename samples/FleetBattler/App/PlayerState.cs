@@ -88,6 +88,7 @@ internal sealed class PlayerState {
         Decisions.Clear( );
         _disputesOffered = 0;
         _outpostsOffered.Clear( );
+        _contractsPaidSeen = 0;
         PendingStories = scenario?.Events.ToList( ) ?? [];
         Designer = new ShipDesigner( );
         ResearchDesk = new ResearchDesk( );
@@ -214,6 +215,7 @@ internal sealed class PlayerState {
         OfferMerchants( );
         OfferDispute( );
         OfferOutposts( );
+        OfferContracts( );
         RefreshDecisions( );
     }
 
@@ -459,6 +461,67 @@ internal sealed class PlayerState {
                     }, () => sol.OutpostOwner( body ) == owner && !sol.SharedOutpost( body ) ) );
             }
         }
+    }
+
+    // Each contract a belt organization posts joins the decisions list once, keyed by its serial, and lapses with it.
+    // A bounty Sol takes leaves the list; its payment is announced when the survey lands.
+    private int _contractsPaidSeen;
+    private void OfferContracts( ) {
+        var sol = Home;
+        if ( !sol.OrganizationsActive ) return;
+        if ( sol.ContractsPaid > _contractsPaidSeen ) {
+            _contractsPaidSeen = sol.ContractsPaid;
+            Notify( "SURVEY CONTRACT PAID" );
+        }
+        for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org ) {
+            for ( var kind = ContractKind.Surplus; kind <= ContractKind.Bounty; ++kind ) {
+                var deal = sol.Contract( org, kind );
+                if ( deal.Kind == ContractKind.None || deal.Accepted ) continue;
+                int owner = org, serial = deal.Serial;
+                var contractKind = kind;
+                string holder = sol.OrganizationName( org ), exchange = sol.OrganizationCharterOf( org ).Exchange;
+                string goods = deal.Commodity == Commodity.Food ? "FOOD" : "ORE", lower = goods.ToLowerInvariant( );
+                bool Valid( ) => sol.Contract( owner, contractKind ) is { Kind: not ContractKind.None, Accepted: false } live && live.Serial == serial;
+                bool Take( ) {
+                    if ( sol.ContractBlock( owner, contractKind ) is { } reason ) { Notify( reason ); return false; }
+                    sol.TakeContract( owner, contractKind );
+                    return true;
+                }
+                bool Decline( ) {
+                    sol.DeclineContract( owner, contractKind );
+                    return true;
+                }
+                Briefing text = kind switch {
+                    ContractKind.Surplus => new( $"{deal.Units} {goods} AT A DISCOUNT", $"{exchange} / {holder.ToUpperInvariant( )}",
+                        $"The {holder}'s {lower} stores are nearly full and the excess will spoil or go to waste. They offer {deal.Units} {lower} " +
+                        $"for {deal.Energy} energy, well under the exchange's price. If Sol's stores can't hold it all, we take what fits at the same rate. " +
+                        (deal.Commodity == Commodity.Food ? "It lands in Earth's export store, where colony ships and freighters load." : "It goes straight into Sol's ore stores."),
+                        ContentArt.Receiver, $"BUY / {deal.Energy} ENERGY", "PASS", $"+{deal.Units} {goods}", "THEY KEEP THEIR STOCK", EscapeDismisses: false ),
+                    ContractKind.Shortfall => new( $"THE {holder.ToUpperInvariant( )} NEEDS {goods}", $"{exchange} / {holder.ToUpperInvariant( )}",
+                        (deal.Commodity == Commodity.Food && sol.OrganizationHungryWeeks( org ) > 0
+                            ? $"The {holder}'s people are on short rations. "
+                            : $"The {holder} is running out of {lower} and the other company has none to spare. ") +
+                        $"They ask Sol for {deal.Units} {lower} and will pay {deal.Energy} energy, well over the exchange's price, and remember who helped.",
+                        ContentArt.Receiver, $"SEND {deal.Units} {goods}", "DECLINE", $"+{deal.Energy} ENERGY / +{deal.Standing} STANDING", "THEY LOOK ELSEWHERE",
+                        EscapeDismisses: false ),
+                    _ => new( $"SURVEY {sol.BodyName( deal.Body )} FOR THE {holder.ToUpperInvariant( )}", $"{exchange} / {holder.ToUpperInvariant( )}",
+                        $"The {holder} wants survey data on {Proper( sol.BodyName( deal.Body ) )} before it commits ships there, and will pay {deal.Energy} energy " +
+                        $"for a full Sol survey. Take the contract and send a scout: it pays when the survey is done, if it is done before the offer runs out. " +
+                        "Bear in mind that they want the data because they mean to claim the place.",
+                        ContentArt.Receiver, "TAKE THE CONTRACT", "DECLINE", $"+{deal.Energy} ENERGY / +{deal.Standing} STANDING ON SURVEY", "THEY WAIT FOR THEIR OWN SHIPS",
+                        EscapeDismisses: false )
+                };
+                HudIcon icon = kind == ContractKind.Bounty ? HudIcon.Chart : deal.Commodity == Commodity.Food ? HudIcon.Food : HudIcon.Ore;
+                string summary = kind switch {
+                    ContractKind.Surplus => $"{goods} LOT / {deal.Energy} E",
+                    ContractKind.Shortfall => $"{goods} WANTED / +{deal.Energy} E",
+                    _ => $"SURVEY {sol.BodyName( deal.Body )}"
+                };
+                Offer( new( $"contract:{serial}", icon, summary, text, Take, Decline, Valid, deal.Expires ) );
+            }
+        }
+
+        static string Proper( string name ) => string.Join( ' ', name.Split( ' ' ).Select( word => word.Length <= 1 ? word : word[0] + word[1..].ToLowerInvariant( ) ) );
     }
 
     // Free merchants make their offer once a settlement has a surveyed prospect to supply.

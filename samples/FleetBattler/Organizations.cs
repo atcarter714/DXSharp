@@ -3,8 +3,9 @@ namespace FleetBattler;
 // The belt organizations of the Sol campaign: the Ceres Combine and the Helix Survey Consortium each keep their own
 // stores and science, work their home body once a campaign week, and take a bounded number of decisions drawn from a
 // generator seeded by the campaign seed, the organization and the week, so the same campaign always plays out the same
-// way. They trade food and ore with each other and with the player through the exchange, and press a claim they both
-// hold until it becomes a dispute the player can mediate or settle for one side. Every unit and every energy point that
+// way. They trade food and ore with each other and with the player through the exchange, put contracts to the player
+// (OrganizationContracts.cs), and press a claim they both hold until it becomes a dispute the player can mediate or
+// settle for one side. Every unit and every energy point that
 // changes hands in a trade leaves one store and arrives in another; production, use and spoilage are the only other
 // movements. Piracy is separate: raiders never touch these books.
 internal sealed partial class FleetSimulation {
@@ -244,6 +245,7 @@ internal sealed partial class FleetSimulation {
         SiegeOutposts( );
         if ( ExpansionActive ) CollectCharterIncome( );
         for ( int org = 0; org < OrganizationCount; ++org ) Produce( org );
+        SettleContracts( );
         for ( int org = 0; org < OrganizationCount; ++org ) {
             ulong state = DecisionSeed( org, week );
             orgs.Last.AsSpan( org * 4, 4 ).Clear( );
@@ -377,5 +379,6 @@ internal sealed partial class FleetSimulation {
         append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges ); append( (uint)_orgs.Seized );
         append( (uint)_reached ); append( (uint)(_reached >> 32) );
         AppendExpansion( append );
+        AppendContracts( append );
     }
 }

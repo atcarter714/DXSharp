@@ -115,6 +115,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyRivalExpansion );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
+        AtDayWarp( VerifyOrganizationContracts );
         AtDayWarp( VerifyCampaignEconomy );
         AtDayWarp( VerifyTankerRescue );
         AtDayWarp( VerifyCivilianAutomation );
@@ -3263,6 +3264,114 @@ internal static class FleetQualification {
             twin.LotAsk( Commodity.Food, helix ) < wideAsk && twin.LotBid( Commodity.Food, helix ) > wideBid && !twin.HasPact( combine ),
             $"after {lots} more lots Helix signs a trade pact and quotes a narrower spread" );
         Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other, and left alone to {sim.OrganizationName( sim.ClaimOwner )} in a third; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
+    }
+
+    // The belt organizations put their swings to Sol as contracts: a store near full becomes a cheap lot, a short store a
+    // well-paid request, and full accounts a survey bounty. Each moves goods and energy between books without creating
+    // any, a declined or lapsed contract hands back what it held, and the same seed posts the same contracts.
+    private static void VerifyOrganizationContracts( ) {
+        var table = FleetSimulation.Contracts;
+        var belt = FleetSimulation.Belt;
+        Require( table.StartWeek > 0 && table.SurplusPrice < 100 && table.ShortfallPrice > 100 && table.BountyEnergy > 0 && table.BountyWeeks > table.OfferWeeks,
+            "organizations.json offers lots under the exchange price, requests over it and survey bounties that stand longer" );
+        var scenario = ScenarioCatalog.Load( "belt-exchange" );
+        FleetSimulation Start( ) {
+            var sim = new FleetSimulation( 3, 37, frontier: true );
+            sim.StartScenario( scenario );
+            return sim;
+        }
+        var sim = Start( );
+        var twin = Start( );
+        int week = Pacing.Table.ProductionCycleTicks, firstWeek = -1, lapsed = 0;
+        var tested = new HashSet<ContractKind>( );
+        var notes = new List<string>( );
+        void Both( Action<FleetSimulation> act ) {
+            act( sim );
+            act( twin );
+        }
+        for ( int w = 1; w <= 208 && tested.Count < 3; ++w ) {
+            for ( int i = 0; i < week; ++i ) Both( s => s.Step( ) );
+            Require( sim.StateHash( ) == twin.StateHash( ), $"the same seed posts the same contracts (week {w})" );
+            lapsed = Math.Max( lapsed, sim.ContractsLapsed );
+            for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org ) {
+                var charter = belt.Charters[org];
+                for ( var kind = ContractKind.Surplus; kind <= ContractKind.Bounty; ++kind ) {
+                    var deal = sim.Contract( org, kind );
+                    if ( deal.Kind == ContractKind.None ) continue;
+                    if ( firstWeek < 0 ) firstWeek = w;
+                    Require( sim.OrganizationWeek >= table.StartWeek && sim.MetOrganization( org ), $"contracts wait for week {table.StartWeek} and for Sol to meet the organization" );
+                    if ( !tested.Add( kind ) ) continue;
+                    string name = sim.OrganizationName( org );
+                    switch ( kind ) {
+                        case ContractKind.Surplus: {
+                            int c = (int)deal.Commodity;
+                            Require( deal.Units > 0 && sim.OrganizationStock( org, deal.Commodity ) + deal.Units <= charter.Storage[c] &&
+                                deal.Energy * 100L < (long)sim.LotAsk( deal.Commodity, org ) * deal.Units / belt.Lot * 100,
+                                $"the {name}'s full {deal.Commodity} store offers {deal.Units} units for {deal.Energy} energy, under the exchange's ask" );
+                            Both( s => { s.PlayerFaction.Energy = Math.Max( s.PlayerFaction.Energy, deal.Energy + 10 ); if ( deal.Commodity == Commodity.Ore ) s.PlayerFaction.Ore = 0; } );
+                            if ( sim.SurplusUnits( deal ) == 0 ) {
+                                // Earth's ports or the ore stores are full: the lot says so, and selling at the exchange makes room.
+                                Require( sim.ContractBlock( org, kind ) is "NO ROOM IN EARTH'S PORTS" or "NO ROOM IN THE ORE STORES",
+                                    $"a lot Sol has no room for says so ({sim.ContractBlock( org, kind )})" );
+                                for ( int lots = 0; lots < 4; ++lots ) Both( s => { if ( s.SellLot( deal.Commodity, 1 - org ) == 0 ) s.SellLot( deal.Commodity, org ); } );
+                            }
+                            int energy = sim.Energy, theirs = sim.OrganizationEnergy( org ), stock = sim.OrganizationStock( org, deal.Commodity );
+                            int mine = deal.Commodity == Commodity.Food ? sim.FoodStock( FleetSimulation.Homeworld ) : sim.Ore;
+                            int units = sim.SurplusUnits( deal ), cost = sim.SurplusCost( deal );
+                            bool took = false;
+                            Both( s => took = s.TakeContract( org, kind ) );
+                            int after = deal.Commodity == Commodity.Food ? sim.FoodStock( FleetSimulation.Homeworld ) : sim.Ore;
+                            Require( took && units > 0 && cost <= deal.Energy && (long)cost * deal.Units >= (long)deal.Energy * units &&
+                                sim.Energy == energy - cost && after == mine + units &&
+                                sim.OrganizationStock( org, deal.Commodity ) == Math.Min( charter.Storage[c], stock + deal.Units - units ) &&
+                                sim.OrganizationEnergy( org ) == Math.Min( charter.EnergyStorage, theirs + cost ) &&
+                                sim.Contract( org, kind ).Kind == ContractKind.None && sim.ContractBlock( org, kind ) == "THE OFFER IS GONE",
+                                $"buying the lot moves the {units} of {deal.Units} {deal.Commodity} Sol has room for to Sol, {cost} energy to the {name} and the rest back to its store" );
+                            notes.Add( $"{units} of {deal.Units} {deal.Commodity} for {cost}" );
+                            break;
+                        }
+                        case ContractKind.Shortfall: {
+                            int theirs = sim.OrganizationEnergy( org ), held = sim.OrganizationStock( org, deal.Commodity );
+                            Require( deal.Units > 0 && deal.Energy > 0 && held + deal.Units <= charter.Storage[(int)deal.Commodity],
+                                $"the {name} asks for {deal.Units} {deal.Commodity} and sets aside {deal.Energy} energy to pay for it" );
+                            int energy = sim.Energy, standing = sim.Standing( org );
+                            if ( sim.ContractBlock( org, kind ) is { } block ) {
+                                Require( block.StartsWith( "NEED ", StringComparison.Ordinal ), $"a request Sol can't fill says what it lacks ({block})" );
+                                Both( s => s.DeclineContract( org, kind ) );
+                                Require( sim.OrganizationEnergy( org ) == Math.Min( charter.EnergyStorage, theirs + deal.Energy ) && sim.Contract( org, kind ).Kind == ContractKind.None,
+                                    $"declining the {name}'s request hands its {deal.Energy} energy back" );
+                                notes.Add( $"request for {deal.Units} {deal.Commodity} declined" );
+                                break;
+                            }
+                            bool took = false;
+                            Both( s => { s.PlayerFaction.Energy = Math.Min( s.PlayerFaction.Energy, s.ResourceCapacity.Energy - deal.Energy ); took = s.TakeContract( org, kind ); } );
+                            Require( took && sim.OrganizationStock( org, deal.Commodity ) == held + deal.Units && sim.Standing( org ) == Math.Min( 100, standing + deal.Standing ) &&
+                                sim.Energy == Math.Min( energy, sim.ResourceCapacity.Energy - deal.Energy ) + deal.Energy,
+                                $"filling the {name}'s request delivers {deal.Units} {deal.Commodity} for {deal.Energy} energy and {deal.Standing} standing" );
+                            notes.Add( $"{deal.Units} {deal.Commodity} sent for {deal.Energy}" );
+                            break;
+                        }
+                        case ContractKind.Bounty: {
+                            Require( charter.Prospects.Contains( deal.Body ) && !sim.Planet( deal.Body ).Surveyed && deal.Energy == table.BountyEnergy,
+                                $"the {name} posts a {deal.Energy}-energy bounty for a survey of {sim.BodyName( deal.Body )}, a world it wants" );
+                            int paid = sim.ContractsPaid, standing = sim.Standing( org );
+                            Both( s => s.TakeContract( org, kind ) );
+                            Require( sim.Contract( org, kind ).Accepted && sim.ContractBlock( org, kind ) == "ALREADY TAKEN", "a taken bounty waits for the survey" );
+                            Both( s => { s.PlayerFaction.Energy = 0; s.CompleteSurveyForTest( deal.Body ); } );
+                            for ( int i = 0; i < week; ++i ) Both( s => s.Step( ) );
+                            Require( sim.ContractsPaid == paid + 1 && sim.Contract( org, kind ).Kind == ContractKind.None &&
+                                sim.Standing( org ) >= Math.Min( 100, Math.Max( 0, standing - belt.DisputeLoss ) + deal.Standing ),
+                                $"the survey of {sim.BodyName( deal.Body )} pays the bounty at the next week" );
+                            notes.Add( $"{sim.BodyName( deal.Body )} bounty paid" );
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Require( tested.SetEquals( [ContractKind.Surplus, ContractKind.Shortfall, ContractKind.Bounty] ),
+            $"four years of Belt Exchange bring every kind of contract (saw {string.Join( ", ", tested )})" );
+        Console.WriteLine( $"PASS: organization contracts (Belt Exchange, seed 37: first in week {firstWeek}; {string.Join( "; ", notes )}; {lapsed} lapsed)." );
     }
 
     // economy.json raises campaign prices, makes research wait on lab output and caps science by the labs that hold it.

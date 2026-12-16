@@ -27,6 +27,17 @@ internal sealed record ExpansionTable( int StartWeek, int Weight, int ClaimCost,
     internal static readonly ExpansionTable None = new( int.MaxValue, 0, 0, 0, 0, 0, 0, 0, 1, 0 );
 }
 
+// The contracts an organization puts to Sol once it has met it (the "contracts" row; without it there are none), from
+// StartWeek: a surplus lot of SurplusShare percent of its storage at SurplusPrice percent of the exchange's mid price when
+// a store sits at SurplusPercent of its room; a shortfall request for ShortfallWeeks of its use at ShortfallPrice percent,
+// plus ShortfallStanding, while its people go hungry or a store runs under half its reserve; and, while its accounts sit
+// at BountyPercent of their room, a bounty of BountyEnergy energy and BountyStanding standing for a Sol survey of a world on
+// its prospects list. Lots and requests stand for OfferWeeks and bounties for BountyWeeks.
+internal sealed record ContractTable( int StartWeek, int SurplusPercent, int SurplusShare, int SurplusPrice, int ShortfallWeeks, int ShortfallPrice,
+    int ShortfallStanding, int BountyPercent, int BountyEnergy, int BountyStanding, int OfferWeeks, int BountyWeeks ) {
+    internal static readonly ContractTable None = new( int.MaxValue, 100, 0, 100, 0, 100, 0, 100, 0, 0, 1, 1 );
+}
+
 // The exchange, standing and decision tunables, and the two charters, in Organization order.
 internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int MaxPercent, int SpreadPercent, int PactSpreadPercent,
     int ImpactPercent, int DriftPercent, int Lot, int TargetWeeks, int StartStanding, int PactStanding, int TradeGain, int BackGain, int MediateCost,
@@ -37,6 +48,7 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
     // Weeks an open dispute runs before the side with the deeper accounts takes the claim without the player.
     internal int SettleWeeks { get; init; } = 8;
     internal ExpansionTable Expansion { get; init; } = ExpansionTable.None;
+    internal ContractTable Contracts { get; init; } = ContractTable.None;
     // The organizations, in Charters order.
     internal static readonly FactionId[] Members = [FactionId.Compact, FactionId.Consortium];
 
@@ -102,6 +114,12 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
                 Int( grow, "buyoutStanding", 0, 100 ), Int( grow, "outpostGuard", 0, 1000 ), Int( grow, "seizeWeeks", 1, 104 ), Int( grow, "seizeLoss", 0, 100 ),
                 grow.TryGetProperty( "charterIncome", out _ ) ? Int( grow, "charterIncome", 0, 100 ) : 3 );
         }
+        var contracts = ContractTable.None;
+        if ( rows.TryGetValue( "contracts", out var deal ) )
+            contracts = new( Int( deal, "startWeek", 0, 1000 ), Int( deal, "surplusPercent", 50, 100 ), Int( deal, "surplusShare", 1, 50 ),
+                Int( deal, "surplusPrice", 10, 100 ), Int( deal, "shortfallWeeks", 1, 26 ), Int( deal, "shortfallPrice", 100, 400 ),
+                Int( deal, "shortfallStanding", 0, 50 ), Int( deal, "bountyPercent", 10, 100 ), Int( deal, "bountyEnergy", 1, 10_000 ),
+                Int( deal, "bountyStanding", 0, 50 ), Int( deal, "offerWeeks", 1, 26 ), Int( deal, "bountyWeeks", 1, 208 ) );
         return new( [Int( market, "foodBase", 1, 1000 ), Int( market, "oreBase", 1, 1000 )], min, max, Int( market, "spreadPercent", 0, 90 ),
             Int( market, "pactSpreadPercent", 0, 90 ), Int( market, "impactPercent", 0, 50 ), Int( market, "driftPercent", 1, 100 ),
             Int( market, "lot", 1, 1000 ), Int( market, "targetWeeks", 1, 104 ), Int( standing, "start", 0, 100 ), Int( standing, "pact", 0, 100 ), Int( standing, "tradeGain", 0, 100 ),
@@ -110,7 +128,8 @@ internal sealed record OrganizationTable( int[] BasePrice, int MinPercent, int M
             (uint)Int( decisions, "salt", 0, int.MaxValue ), Int( decisions, "researchCost", 1, 10_000 ), Int( decisions, "levelBonusPercent", 0, 100 ),
             Int( decisions, "maxLevel", 0, 10 ), Int( decisions, "reserveWeeks", 0, 52 ), charters ) {
             SettleWeeks = CatalogJson.Int( standing, "settleWeeks", 1, 104, 8 ),
-            Expansion = expansion
+            Expansion = expansion,
+            Contracts = contracts
         };
     }
 }
