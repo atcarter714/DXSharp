@@ -105,6 +105,26 @@ internal sealed partial class FleetHud {
     private static bool ListsWorld( FleetSimulation fleet, int body ) =>
         (fleet.Established && body == FleetSimulation.Homeworld) || fleet.SuppliesHome( body );
 
+    private FleetSimulation? _eraGoalFleet;
+    private int _eraGoalTick = -1;
+    private string? _eraGoal;
+
+    // "NEXT / BELT RESEARCH OPENS WITH 2 MORE SURVEYS" for the first era still shut, or null once every era is open or
+    // the campaign does not gate research by era. Worked out again only when the clock has moved.
+    internal string? NextEraGoal( FleetSimulation fleet ) {
+        if ( !fleet.FrontierProgression ) return null;
+        if ( fleet == _eraGoalFleet && fleet.Tick == _eraGoalTick ) return _eraGoal;
+        _eraGoalFleet = fleet;
+        _eraGoalTick = fleet.Tick;
+        _eraGoal = null;
+        for ( var era = ResearchEra.Cislunar; era < ResearchEra.Count; ++era ) {
+            if ( fleet.EraLock( era ) is not { } lockText ) continue;
+            _eraGoal = $"NEXT / {ResearchDesk.EraLabels[(int)era]} RESEARCH {lockText}";
+            break;
+        }
+        return _eraGoal;
+    }
+
     private void ColonyOverview( Layout layout, float x, float y, FleetSimulation fleet, float speed, int view ) {
         var plan = Overview( layout, fleet, view );
         Span<char> text = stackalloc char[64];
@@ -114,7 +134,19 @@ internal sealed partial class FleetHud {
         if ( fleet.FrontierProgression )
             text.TryWrite( $"WEEKLY FIGURES / NEXT SETTLEMENT IN {TimeLeft( cycle - fleet.Tick % cycle, speed )}", out length );
         else text.TryWrite( $"FIGURES PER INCOME CYCLE", out length );
-        _canvas.FitText( text[..length], x + 11, y + 60, plan.Width - 22, 1, Label );
+        // The next era of research and what still stands before it sits at the right of the same line, so the
+        // campaign's next goal is always one glance from the ledgers.
+        float line = plan.Width - 22;
+        // A panel too narrow to show it whole at three-quarter size leaves it out rather than cut it.
+        if ( NextEraGoal( fleet ) is { } goal ) {
+            float room = line - 12 - _canvas.TextWidth( length, 1 );
+            float width = MathF.Min( room, _canvas.TextWidth( goal.Length, 1 ) );
+            if ( width > 0 && _canvas.TextWidth( goal.Length, _canvas.Fitted( goal.Length, width, 1 ) ) <= width + .5f ) {
+                _canvas.FitText( goal, x + 11 + line - width, y + 60, width, 1, White );
+                line -= width + 12;
+            }
+        }
+        _canvas.FitText( text[..length], x + 11, y + 60, line, 1, Label );
 
         for ( int card = 0; card < plan.Cards; ++card ) {
             int kind = card == plan.Cards - 1 ? WorldsView : card;

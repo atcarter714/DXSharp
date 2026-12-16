@@ -54,7 +54,13 @@
         "pluto-heart",
         "halley-dust",
         "iapetus-ridge",
-        "miranda-cliff"
+        "miranda-cliff",
+        "chapter-cislunar",
+        "chapter-inner",
+        "chapter-belt",
+        "chapter-jovian",
+        "chapter-outer",
+        "chapter-stars"
       ],
       "description": "Survey new worlds from Earth orbit. Build extraction sites, defend convoys and send your first expedition to Proxima.",
       "frontierProgression": true
@@ -89,7 +95,13 @@
         "pluto-heart",
         "halley-dust",
         "iapetus-ridge",
-        "miranda-cliff"
+        "miranda-cliff",
+        "chapter-cislunar",
+        "chapter-inner",
+        "chapter-belt",
+        "chapter-jovian",
+        "chapter-outer",
+        "chapter-stars"
       ],
       "description": "A peaceful survey commission with a stocked laboratory. Chart the outer worlds and investigate the signals in their shadows.",
       "startingSites": [

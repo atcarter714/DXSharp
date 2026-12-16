@@ -142,7 +142,8 @@ internal sealed class PlayerState {
             var text = origin.BriefingFor( story );
             Offer( new( $"story:{story.Id}", StoryIcon( text.Artwork ), text.Title.ToUpperInvariant( ), text,
                 () => { origin.ClaimDispatch( story.Accept ); return true; }, () => { origin.ClaimDispatch( story.Decline ); return true; },
-                Expires: Home.Tick + Pacing.Table.OfferLapseTicks ) );
+                // A chapter of the campaign's story waits for its answer; a side dispatch lapses like any offer.
+                Expires: story.Era is null ? Home.Tick + Pacing.Table.OfferLapseTicks : int.MaxValue ) );
         }
         while ( Campaign.TryTakeEvent( out var entry ) ) {
             var system = entry.System;

@@ -122,6 +122,7 @@ internal static class FleetQualification {
         AtDayWarp( VerifyHullFittings );
         AtDayWarp( VerifyResearchTree );
         VerifyEraGates( );
+        VerifyStoryChapters( );
         VerifySurveyFieldwork( );
         VerifyTechTree( );
         VerifySiteBadges( );
@@ -6000,6 +6001,45 @@ internal static class FleetQualification {
     // the tanks it had before its drive refit ran dry halfway through the capture and flew on past. Each scout here
     // brakes before the sphere where it must, settles into orbit and finishes the survey.
     // Later eras open with fieldwork in Sol: a share of the era before, surveyed worlds and settled ones.
+    // The campaign's story comes in chapters, one as each era of research opens, so the precursor signal is heard
+    // on Luna, traced through the inner system and the belt and found at Proxima as Sol's reach grows.
+    private static void VerifyStoryChapters( ) {
+        var catalog = ResearchCatalog.Current;
+        foreach ( string id in new[] { "frontier", "quiet-sun" } ) {
+            var scenario = ScenarioCatalog.Load( id );
+            var chapters = scenario.Events.Where( story => story.Era is not null ).ToArray( );
+            Require( chapters.Select( story => story.Era!.Value ).SequenceEqual( Enumerable.Range( 1, (int)ResearchEra.Count - 1 ).Select( era => (ResearchEra)era ) ),
+                $"the {scenario.Name} campaign tells one chapter as each era past Earth orbit opens, in order" );
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( scenario );
+            Require( fleet.FrontierProgression && !chapters.Any( fleet.MeetsTrigger ),
+                $"the {scenario.Name} campaign opens with no chapter waiting" );
+        }
+        var frontier = ScenarioCatalog.Load( "frontier" );
+        var story = frontier.Events.Where( entry => entry.Era is not null ).ToDictionary( entry => entry.Era!.Value );
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        sim.StartScenario( frontier );
+        var hud = new FleetHud( );
+        Require( hud.NextEraGoal( sim ) is { } shut && shut.StartsWith( "NEXT / CISLUNAR RESEARCH OPENS WITH", StringComparison.Ordinal ),
+            $"the Overview names the next era and what opens it ({hud.NextEraGoal( sim )})" );
+        foreach ( var topic in catalog.Era( ResearchEra.Orbit ) ) sim.PlayerFaction.Unlock( topic );
+        sim.Step( );
+        Require( hud.NextEraGoal( sim ) is { } next && next.StartsWith( "NEXT / INNER RESEARCH", StringComparison.Ordinal ),
+            $"the Overview moves on to the inner system once Earth and Moon research opens ({hud.NextEraGoal( sim )})" );
+        Require( sim.EraLock( ResearchEra.Cislunar ) is null && sim.MeetsTrigger( story[ResearchEra.Cislunar] ) &&
+            !sim.MeetsTrigger( story[ResearchEra.Inner] ) && !sim.MeetsTrigger( story[ResearchEra.Interstellar] ),
+            "the first chapter comes when Earth and Moon research opens, and the later ones wait for their eras" );
+        Require( story.Values.Count( entry => entry.Briefing.Dismiss != "DECLINE" ) >= 2 && story.Values.All( entry => entry.Briefing.Body.Length > 120 ),
+            "at least two chapters put a choice to the player, and every chapter carries its part of the story" );
+
+        // A campaign that does not gate research by era never tells the chapters, though every era is open to it.
+        var sandbox = new FleetSimulation( 3, 37 );
+        sandbox.StartScenario( ScenarioCatalog.Load( "assembly" ) );
+        Require( !sandbox.FrontierProgression && !story.Values.Any( sandbox.MeetsTrigger ) && hud.NextEraGoal( sandbox ) is null,
+            "the sandbox skips the campaign's story chapters and names no next era" );
+        Console.WriteLine( $"PASS: story chapters ({string.Join( ", ", story.Values.Select( entry => entry.Briefing.Title ) )})." );
+    }
+
     private static void VerifyEraGates( ) {
         var catalog = ResearchCatalog.Current;
         var fleet = new FleetSimulation( 3, 37, frontier: true );
