@@ -8,6 +8,16 @@ function Invoke-Dotnet {
     & dotnet @args
     if ($LASTEXITCODE -ne 0) { throw "dotnet $args failed ($LASTEXITCODE)" }
 }
+$failures = [System.Collections.Generic.List[string]]::new()
+function Test-Case([string]$Name, [scriptblock]$Body) {
+    Write-Host "=== $Name ==="
+    try { & $Body; Write-Host "PASS: $Name" }
+    catch {
+        $message = "${Name}: $($_.Exception.Message)"
+        $failures.Add($message)
+        Write-Warning $message
+    }
+}
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
     Invoke-Dotnet pack (Join-Path $root 'templates/DXSharp.Templates.csproj') -c Release -o $temp
@@ -23,19 +33,24 @@ try {
     Push-Location $temp
     try {
         foreach ($kind in @('blank','native','desktop','wpf','winui','game','compute','ml','library','engine','lab')) {
+            Test-Case "project/$kind" {
             $name = "Qualification$kind"
             $output = Join-Path $temp $name
             Invoke-Dotnet new "dxsharp-$kind" -n $name -o $output --framework "net$RuntimeMajor.0" --debug:custom-hive $hive
             Invoke-Dotnet build $output -c Release
             if ($Smoke -and $kind -in @('blank','compute','ml')) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp }
             if ($Smoke -and $kind -in @('native','desktop','wpf','winui','game')) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp --frames=4 }
+            }
         }
         foreach ($hostKind in @('native','winforms','wpf','winui')) {
+            Test-Case "precompiled/$hostKind" {
             $output = Join-Path $temp "Option$hostKind"
             Invoke-Dotnet new dxsharp-game -n "Option$hostKind" -o $output --framework "net$RuntimeMajor.0" --host $hostKind --shader-build true --debug:custom-hive $hive
             Invoke-Dotnet build $output -c Release
             if ($Smoke) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp --frames=4 }
+            }
         }
+        Test-Case "item generation and HLSL compilation" {
         $items = Join-Path $temp Items
         Invoke-Dotnet new dxsharp-library -n Items -o $items --framework "net$RuntimeMajor.0" --debug:custom-hive $hive
         foreach ($kind in @('vs','ps','cs','dxr','hlsli','workload','pass','layout')) {
@@ -65,6 +80,10 @@ try {
         [void]$project.Project.AppendChild($group)
         $project.Save($projectPath)
         Invoke-Dotnet build $items -c Release
+        }
     } finally { Pop-Location }
+    if ($failures.Count) {
+        throw ("Template qualification failed:" + [Environment]::NewLine + ($failures -join [Environment]::NewLine))
+    }
     Write-Host 'PASS: template packaging, installation, generation and builds.'
 } finally { Remove-Item $temp -Recurse -Force }
