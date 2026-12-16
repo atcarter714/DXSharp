@@ -75,9 +75,7 @@ internal sealed partial class FleetHud {
             if ( i == frame.Planet || extent >= 42 * worldPerUiPixel ) {
                 pinned[i] = extent <= 100 * worldPerUiPixel &&
                     OrbitLabelStationary( orbit.SemiMajorAxis, system.Period( i ), worldPerUiPixel, frame.Speed );
-                var delta = frame.Bodies[i] - frame.Bodies[host];
-                float threshold = 42 * scale;
-                if ( i == frame.Planet || pinned[i] || delta.X * delta.X + delta.Y * delta.Y >= threshold * threshold ) continue;
+                continue;
             }
             owner[i] = host;
         }
@@ -187,16 +185,23 @@ internal sealed partial class FleetHud {
         float top = 57, bottom = layout.Bottom - 4, left = 14, right = layout.Width - 14;
         var middle = new Vector2( layout.Width / 2, (top + bottom) / 2 );
         Span<char> tag = stackalloc char[16];
-        foreach ( var contact in frame.Contacts ) {
+        for ( int i = 0; i < frame.Contacts.Length; ++i ) {
+            var contact = frame.Contacts[i];
+            bool hostile = fleet.IsHostile( (int)FactionId.Sol, (int)contact.Faction );
+            bool inspected = frame.InspectedForeign is { } seen && fleet.SquadronOf( seen.Ship ) == contact.Squad;
+            var tint = hostile ? HostileTint : Label;
+            if ( inspected ) tint = SpaceDraw.Cyan;
+            if ( !contact.OnScreen && !hostile ) continue;
             var at = contact.Pixel / _canvas.Scale;
             int length = Tag( fleet.FactionName( contact.Faction ), contact, tag );
             if ( contact.OnScreen ) {
                 if ( Blocked( new( at.X - 6, at.Y - 6, 12, 12 ) ) ) continue;
-                Icon( HudIcon.Target, at.X - 6, at.Y - 6, 12, HostileTint );
+                if ( i < frame.ContactHits.Length ) frame.ContactHits[i] = true;
+                Icon( HudIcon.Target, at.X - 6, at.Y - 6, 12, tint );
                 var box = new Vector4( at.X + 9, at.Y - 7, _canvas.TextWidth( length, 0.85f ) + 6, 12 );
                 if ( box.X + box.Z <= layout.Width && !Blocked( box ) && _canvas.PlaceLabel( box ) ) {
                     _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
-                    _canvas.Text( tag[..length], box.X + 3, box.Y + 3, 0.85f, HostileTint );
+                    _canvas.Text( tag[..length], box.X + 3, box.Y + 3, 0.85f, tint );
                 }
                 continue;
             }
@@ -222,6 +227,26 @@ internal sealed partial class FleetHud {
 
         bool Blocked( Vector4 box ) => box.X < 0 || box.Y < 0 || box.X + box.Z > layout.Width ||
             layout.BlocksMapLabel( box, fleet, planet, selected, details, flightPlan );
+    }
+
+    private void DrawContactPath( Layout layout, in FlightHudFrame frame ) {
+        var fleet = frame.Fleet;
+        bool filed = frame.InspectedHaul is { } haul && MapContacts.FilesFlightPlan( fleet, haul );
+        var tint = filed ? new Vector4( .44f, .78f, .86f, .75f ) : new( .92f, .67f, .42f, .7f );
+        for ( int i = 1; i < frame.ContactPath.Length; ++i ) {
+            var start = frame.ContactPath[i - 1] / _canvas.Scale;
+            var end = frame.ContactPath[i] / _canvas.Scale;
+            float distance = Vector2.Distance( start, end );
+            if ( !float.IsFinite( distance ) || distance > layout.Width ) continue;
+            int steps = Math.Clamp( (int)(distance / (filed ? 3 : 8)), 1, 100 );
+            for ( int step = 0; step < steps; ++step ) {
+                var at = Vector2.Lerp( start, end, (float)step / steps );
+                var mark = new Vector4( at.X, at.Y, filed ? 1.4f : 2, filed ? 1.4f : 2 );
+                if ( at.X < 0 || at.X > layout.Width || at.Y < 57 || at.Y > layout.Bottom - 3 ||
+                     layout.BlocksMapLabel( mark, fleet, frame.Planet, false, false, false ) ) continue;
+                _canvas.Rect( mark.X, mark.Y, mark.Z, mark.W, tint, 1 );
+            }
+        }
     }
 
     // A contact's tag: the first word of its faction's name and how many ships it has.

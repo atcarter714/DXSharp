@@ -63,7 +63,7 @@ internal sealed class FoodStore {
         int consumed = Math.Min( stock, demand );
         int overflow = Math.Max( 0, stock - consumed - capacity );
         var closed = _week[body] with {
-            Produced = production, Consumed = consumed, Overflow = overflow, Demand = demand, Shortfall = demand - consumed
+            Produced = production, Consumed = consumed, Overflow = _week[body].Overflow + overflow, Demand = demand, Shortfall = demand - consumed
         };
         _stock[body] = stock - consumed - overflow;
         _last[body] = closed;
@@ -87,8 +87,15 @@ internal sealed class FoodStore {
         ++route.Trips;
     }
 
-    internal void ReturnCargo( ref FoodRoute route, int capacity ) =>
-        _week[route.Origin].Returned += UnloadCargo( ref route, route.Origin, capacity );
+    internal void ReturnCargo( ref FoodRoute route, int capacity, bool settleWeek = false ) {
+        ref var ledger = ref _week[route.Origin];
+        ledger.Returned += UnloadCargo( ref route, route.Origin, capacity );
+        if ( !settleWeek || route.Leg != RouteLeg.Returning ) return;
+        // A canceled route clears the hold in port by the next weekly settlement.
+        ledger.Returned += route.Aboard;
+        ledger.Overflow += route.Aboard;
+        route.Aboard = 0;
+    }
 
     int UnloadCargo( ref FoodRoute route, int body, int capacity ) {
         int amount = Math.Min( route.Aboard, FreeSpace( body, capacity ) );

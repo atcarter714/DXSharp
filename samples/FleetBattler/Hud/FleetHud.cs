@@ -5,7 +5,7 @@ namespace FleetBattler;
 
 internal enum PlanetAction { None, Survey, Mine, Lab, Research, Yard, Industry, CancelSurvey, Orbit, Inspect, Depot, Drive, Close, Construction, Flyby }
 internal readonly record struct BodyMenu( Vector2 Pixel, int Body );
-internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView, DeskTrade, SitePower, Decision }
+internal enum HudAction { None, Panel, Pause, Speed, Slower, Galaxy, Wing, Squad, Planet, Context, Command, OpenYard, CloseYard, BuildShip, CancelShip, BuildSite, CancelSite, MergeFleets, SplitFleets, ToggleBuildCatalog, Stance, ShipService, CycleModule, ResearchPage, BuildLayer, Colonize, CancelColony, DesignHull, ScrollFleet, Briefing, ShipDetails, ExpeditionRoute, ResearchDetails, UpgradeSite, ResearchStart, YardPage, Climate, Navigate, ToggleLayer, TransitObjective, ExpandFleet, SelectShip, ToggleOutliner, FilterOutliner, ToggleColonyView, Rations, FoodRoute, EndFoodRoute, Exchange, TradePact, Mediate, BackClaim, YardTab, Rescue, Automate, QuickOrder, ToggleFeed, LedgerView, DeskTrade, SitePower, Decision, CloseIntel }
 internal readonly record struct HudHit( HudAction Action, int Index = 0 );
 
 internal sealed partial class FleetHud {
@@ -326,6 +326,7 @@ internal sealed partial class FleetHud {
         }
 
         if ( HasOverlays( fleet ) ) {
+            DrawContactPath( layout, frame );
             if ( (panels.Layers & HudLayers.Traffic) != 0 ) DrawHauls( layout, frame, panels );
             if ( (panels.Layers & HudLayers.Contacts) != 0 ) DrawContacts( layout, frame, panels );
         }
@@ -370,6 +371,24 @@ internal sealed partial class FleetHud {
             if ( fleet.Frontier ) InspectPlanet( layout, fleet, frame.Planet, frame.SurveyUnit, frame.SelectedShips, frame.Speed, panels.BuildCatalog, panels.CatalogLayer, panels.ColonyView );
             else PlanetPanel( fleet, frame.Planet, right, frame.SurveyUnit );
         }
+        else if ( layout.PlanetVisible && (frame.InspectedHaul is not null || frame.Intel is not null) ) {
+            PanelAt( right, 147, 171, 91, SpaceDraw.Cyan );
+            _canvas.Text( "INTEL", right + 9, 156, 1.35f, White );
+            Button( right + 130, 151, 31, "X", true );
+            if ( frame.InspectedHaul is { } inspected ) {
+                bool hasFlightPlan = MapContacts.FilesFlightPlan( fleet, inspected );
+                _canvas.FitText( fleet.FactionName( inspected.Operator ), right + 9, 174, 153, 1.1f, Label );
+                _canvas.FitText( hasFlightPlan ? $"FILED / {fleet.BodyName( inspected.Origin )} TO {fleet.BodyName( inspected.Destination )}"
+                        : IntelDestination( fleet, frame.Intel ), right + 9, 189, 153, .9f, SpaceDraw.Cyan );
+                _canvas.FitText( $"HDG {inspected.Course:000} / {inspected.Speed:0.0} KM/S", right + 9, 203, 153, .9f, Label );
+                if ( hasFlightPlan ) _canvas.FitText( $"CARGO / {inspected.Load.Units} {inspected.Load.Cargo}", right + 9, 217, 153, .9f, Label );
+            } else if ( frame.Intel is { } observed ) {
+                _canvas.FitText( $"{fleet.FactionName( observed.Faction )} / {observed.Ships} CONTACTS", right + 9, 174, 153, 1.1f, Label );
+                _canvas.FitText( IntelDestination( fleet, observed ), right + 9, 189, 153, .9f, SpaceDraw.Cyan );
+                _canvas.FitText( $"HDG {observed.Course:000} / {observed.Speed:0.0} KM/S", right + 9, 203, 153, .9f, Label );
+                _canvas.Text( "ESTIMATED COAST TRACK", right + 9, 217, .9f, Label );
+            }
+        }
         else if ( layout.PlanetVisible ) {
             PanelAt( right, 147, 171, 91, SpaceDraw.Cyan );
             _canvas.Text( "SELECTION", right + 9, 156, 1.35f, White );
@@ -386,10 +405,15 @@ internal sealed partial class FleetHud {
                     right + 9, 192, 153, 1, SpaceDraw.Cyan );
             else if ( frame.SelectionCount != 0 ) {
                 var plan = fleet.Plan( frame.Selected );
-                if ( plan.Body >= 0 ) text.TryWrite( $"{(plan.Order == FlightOrder.Survey ? "SURVEY" : "ORBIT")} {fleet.BodyName( plan.Body )}", out length );
+                if ( fleet.FuelRecipient( frame.Selected ) is >= 0 and var recipient )
+                    text.TryWrite( $"FUEL / {fleet.ShipName( recipient ) ?? $"SHIP {recipient + 1:D2}"}", out length );
+                else if ( plan.Body >= 0 && fleet.Frontier )
+                    length = CopyStatus( ArrivalCaption( frame.Selected.IsShip ? fleet.ArrivalForShip( frame.Selected.Ship )
+                        : fleet.ArrivalForFleet( frame.Selected.Squad ), fleet, frame.Speed ), text );
+                else if ( plan.Body >= 0 ) text.TryWrite( $"ORBIT {fleet.BodyName( plan.Body )}", out length );
                 else if ( plan.Target >= 0 ) text.TryWrite( $"ATTACK SHIP {plan.Target + 1:D2}", out length );
                 else length = CopyStatus( plan.Order == FlightOrder.Move ? "MOVING TO WAYPOINT" : fleet.Frontier ? "PARKED IN ORBIT" : "HOLDING POSITION", text );
-                _canvas.Text( text[..length], right + 9, 192, 1.05f, SpaceDraw.Cyan );
+                _canvas.FitText( text[..length], right + 9, 192, 153, 1.05f, SpaceDraw.Cyan );
             }
             if ( frame.SelectionCount == 1 && frame.SurveyUnit is { } lead && fleet.Propellant( lead ) is { } fuel ) {
                 text.TryWrite( $"PROP {fuel.Fraction:P0} / {fuel.DeltaV:F1} KM/S LEFT", out length );
@@ -439,12 +463,20 @@ internal sealed partial class FleetHud {
         float instructionScale = layout.Width < 530 ? 1 : 1.16f;
         bool navigating = frame.NavigatorView is not null && Navigator( layout ) is not null;
         float instructionRight = navigating ? Navigator( layout )!.Value.X - 8 : layout.Width - 136;
-        if ( frame.InspectedHaul is { } haul ) {
+        if ( !layout.PlanetVisible && frame.InspectedHaul is { } haul ) {
             string operatorName = fleet.FactionName( haul.Operator ).ToUpperInvariant( );
-            instruction = $"{operatorName} / {(haul.Contact.Claim ? "CLAIM SHIP" : "FREIGHTER")} / {fleet.BodyName( haul.Origin )} TO {fleet.BodyName( haul.Destination )}";
-            string cargo = haul.Contact.Claim ? "" : $" / {haul.Load.Units} {haul.Load.Cargo.ToString().ToUpperInvariant()}";
+            bool filed = MapContacts.FilesFlightPlan( fleet, haul );
+            instruction = filed
+                ? $"INTEL / {operatorName} / FILED {fleet.BodyName( haul.Origin )} TO {fleet.BodyName( haul.Destination )}"
+                : $"INTEL / {operatorName} / EST. TRACK / DESTINATION UNKNOWN";
+            string cargo = filed ? $" / {haul.Load.Units} {haul.Load.Cargo.ToString().ToUpperInvariant()}" : "";
             _canvas.FitText( $"HDG {haul.Course:000} DEG / {haul.Speed:0.0} KM/S{cargo}", 23, layout.Bottom + 31,
                 instructionRight - 23, 1, Label );
+        } else if ( !layout.PlanetVisible && frame.Intel is { } intel ) {
+            instruction = $"INTEL / {fleet.FactionName( intel.Faction )} / {intel.Ships} CONTACTS";
+            string inferredDestination = IntelDestination( fleet, intel );
+            _canvas.FitText( $"HDG {intel.Course:000} DEG / {intel.Speed:0.0} KM/S / {inferredDestination}",
+                23, layout.Bottom + 31, instructionRight - 23, 1, Label );
         } else _canvas.FitText( navigating ? "F FOLLOW  /  SHIFT F SHIP VIEW  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : fleet.Frontier && layout.Width >= 650 ? "J MERGE  /  SHIFT J SPLIT  /  MID PAN  /  HOME RESET  /  END SYSTEM"
             : layout.Width >= 585 ? "MID PAN  /  SHIFT MID TILT  /  F FOCUS  /  HOME RESET"
@@ -582,13 +614,18 @@ internal sealed partial class FleetHud {
         return data.Parent > 0 ? 4 : data.Class is BodyClass.SmallBody or BodyClass.Moon ? 3 : 2;
     }
 
-    private void MapLabel( Vector2 pixel, string label, Layout layout, FleetSimulation fleet, int planet ) {
+    private static string IntelDestination( FleetSimulation fleet, ContactIntel? intel ) =>
+        intel is { Destination: >= 0 } seen ? $"POSSIBLE {fleet.BodyName( seen.Destination )} PASS" : "DESTINATION UNKNOWN";
+
+    private Vector4 MapLabel( Vector2 pixel, string label, Layout layout, FleetSimulation fleet, int planet ) {
         var p = pixel / _canvas.Scale;
         float width = _canvas.TextWidth( label.Length, 1 );
+        var box = new Vector4( p.X - width / 2 - 4, p.Y + 6, width + 8, 15 );
         if ( p.X - width < 0 || p.X + width > layout.Width || p.Y < 12 || p.Y >= layout.Bottom - 20 || layout.Blocks( p, fleet, planet ) ||
-             !_canvas.PlaceLabel( new( p.X - width / 2 - 4, p.Y + 6, width + 8, 15 ) ) ) return;
-        _canvas.Rect( p.X - width / 2 - 4, p.Y + 6, width + 8, 15, Panel, 1 );
+             !_canvas.PlaceLabel( box ) ) return default;
+        _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
         _canvas.Text( label, p.X - width / 2, p.Y + 9, 1, SpaceDraw.Neutral );
+        return box * _canvas.Scale;
     }
 
     private void ContextPanel( Layout layout, FleetSimulation fleet, BodyMenu menu, FleetSelection? unit, bool hasSelection ) {
@@ -697,6 +734,9 @@ internal sealed partial class FleetHud {
             var orders = HitFleetOrders( layout, p, fleet );
             if ( orders.Action != HudAction.None ) return orders;
         }
+        if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && !hasSelection &&
+             (panels.InspectedForeign is not null || panels.InspectedTraffic is not null) &&
+             Contains( p, layout.Right + 130, 151, 31, 21 ) ) return new( HudAction.CloseIntel );
         if ( fleet.Frontier && planet < 0 && layout.PlanetVisible && hasSelection ) {
             if ( Contains( p, layout.Right + 96, 151, 66, 21 ) ) return new( HudAction.ShipDetails );
             if ( fleet.TrueScale && panels.FeedsShown && HitFeeds( layout, p ) is { Action: not HudAction.None } feed ) return feed;

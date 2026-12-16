@@ -227,6 +227,13 @@ internal sealed class InputRouter {
         }
         var hit = FleetHud.Hit( pointer, _view.Viewport.Width, _view.Viewport.Height, _player.Fleet, _player.Planet, _player.Panels, _player.Selection.Count != 0, _player.CurrentBriefing( ), navigator: _view.Navigator is not null );
         if ( hit.Action != HudAction.None ) {
+            if ( e.Button == MouseButtons.Right && _player.Fleet.TrueScale && _player.Selection.Count > 0 &&
+                 (Control.ModifierKeys & Keys.Shift) != 0 && hit.Action is HudAction.Squad or HudAction.SelectShip ) {
+                int recipient = hit.Action == HudAction.SelectShip ? hit.Index : RescueTargetInSquad( hit.Index );
+                if ( recipient >= 0 ) DispatchFuel( recipient );
+                else _player.Notify( "EXPAND THE FLEET AND SHIFT-RIGHT-CLICK A SHIP" );
+                return;
+            }
             if ( e.Button == MouseButtons.Right && hit.Action == HudAction.Squad && _player.Fleet.Frontier ) {
                 _names.Rename( _window, true, hit.Index );
                 return;
@@ -241,6 +248,7 @@ internal sealed class InputRouter {
                     case HudAction.ToggleLayer:
                         _player.Panels.Layers ^= (HudLayers)hit.Index;
                         if ( (HudLayers)hit.Index == HudLayers.Traffic ) _player.Panels.InspectedTraffic = null;
+                        if ( (HudLayers)hit.Index == HudLayers.Contacts ) _player.Panels.InspectedForeign = null;
                         break;
                     case HudAction.Navigate when _view.Navigator is { } view:
                         int destination = hit.Index switch {
@@ -319,6 +327,10 @@ internal sealed class InputRouter {
                     case HudAction.Stance: _player.CycleStance( ); break;
                     case HudAction.ShipService: _player.Service( (ServiceOrder)hit.Index ); break;
                     case HudAction.YardPage: _player.Panels.YardPage = hit.Index; break;
+                    case HudAction.CloseIntel:
+                        _player.Panels.InspectedForeign = null;
+                        _player.Panels.InspectedTraffic = null;
+                        break;
                     case HudAction.Rescue: _player.Rescue( ); break;
                     case HudAction.Automate: _player.ToggleAutomation( ); break;
                     case HudAction.YardTab:
@@ -397,11 +409,7 @@ internal sealed class InputRouter {
         if ( _player.Fleet.TrueScale && (Control.ModifierKeys & Keys.Shift) != 0 && _player.Selection.Count > 0 ) {
             int recipient = CommandSelection.Hit( _player.Fleet, pointer, _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
             if ( recipient >= 0 ) {
-                int sent = 0;
-                for ( int ship = 0; ship < _player.Fleet.Count; ++ship )
-                    if ( _player.Selection.Ships[ship] && _player.Fleet.OrderFuelRendezvous( ship, recipient ) ) ++sent;
-                _player.Notify( sent > 0 ? $"FUEL RENDEZVOUS / {sent} SHIP(S) DISPATCHED" : "NO ELIGIBLE FUEL DONORS OR TARGET FULL" );
-                if ( sent > 0 ) _audio.Cue( SoundCue.Order );
+                DispatchFuel( recipient );
                 return;
             }
         }
@@ -420,6 +428,22 @@ internal sealed class InputRouter {
             _player.Notify( $"{_player.SelectionName( )} TRANSFER PLOTTED" );
         }
         _audio.Cue( SoundCue.Order );
+    }
+
+    private int RescueTargetInSquad( int squad ) {
+        if ( _player.Fleet.FleetStrength( squad ) != 1 ) return -1;
+        for ( int ship = _player.Fleet.FirstShip( squad ); ship >= 0 && ship < _player.Fleet.Count &&
+              _player.Fleet.SquadronOf( ship ) == squad; ++ship )
+            if ( _player.Fleet.Alive( ship ) ) return ship;
+        return -1;
+    }
+
+    private void DispatchFuel( int recipient ) {
+        int sent = 0;
+        for ( int ship = 0; ship < _player.Fleet.Count; ++ship )
+            if ( _player.Selection.Ships[ship] && _player.Fleet.OrderFuelRendezvous( ship, recipient ) ) ++sent;
+        _player.Notify( sent > 0 ? $"FUEL RENDEZVOUS / {sent} SHIP(S) DISPATCHED" : "NO ELIGIBLE FUEL DONORS OR TARGET FULL" );
+        if ( sent > 0 ) _audio.Cue( SoundCue.Order );
     }
 
     private void OnMouseLeave( object? sender, EventArgs e ) => Mouse = null;
@@ -478,28 +502,40 @@ internal sealed class InputRouter {
         var dimensions = new Vector2( _view.Viewport.Width, _view.Viewport.Height );
         if ( IsDrag( start, e.Location ) ) {
             _player.Panels.InspectedTraffic = null;
+            _player.Panels.InspectedForeign = null;
             _player.Selection.Box( _player.Fleet, DragRect( start, e.Location ), _view.ViewProjection, _view.Origin, dimensions, _dragMode, _view.Interpolation );
             _player.Planet = -1;
             _lastClickShip = -1;
         } else {
             int ship = CommandSelection.Hit( _player.Fleet, new( e.X, e.Y ), _view.ViewProjection, _view.Origin, dimensions, 0, _view.Interpolation );
-            if ( ship < 0 && _dragMode == SelectionMode.Replace && (_player.Panels.Layers & HudLayers.Traffic) != 0 &&
-                 _view.PickTraffic( _player.Fleet, new( e.X, e.Y ) ) is { } traffic ) {
+            var pixel = new Vector2( e.X, e.Y );
+            int bodyAt = _view.PickBody( _player.Fleet, e.Location );
+            var traffic = (_player.Panels.Layers & HudLayers.Traffic) != 0 ? _view.PickTraffic( _player.Fleet, pixel ) : null;
+            int hitSite = _player.Fleet.Frontier ? _view.PickSite( pixel ) : -1;
+            bool contactsShown = _player.Fleet.Frontier && (_player.Panels.Layers & HudLayers.Contacts) != 0;
+            var foreign = contactsShown ? _view.PickContact( _player.Fleet, pixel ) : null;
+            if ( contactsShown && ship < 0 && bodyAt < 0 && hitSite < 0 &&
+                 CommandSelection.Hit( _player.Fleet, pixel, _view.ViewProjection, _view.Origin, dimensions, -1, _view.Interpolation ) is >= 0 and var observed &&
+                 _player.Fleet.SideOf( observed ) != (int)FactionId.Sol )
+                foreign = new( observed, _player.Fleet.ShipGeneration( observed ) );
+            if ( ship < 0 && bodyAt < 0 && hitSite < 0 && _dragMode == SelectionMode.Replace && (traffic is not null || foreign is not null) ) {
                 _player.Selection.Clear( );
-                _player.Panels.InspectedTraffic = traffic;
+                _player.Panels.InspectedTraffic = foreign is null ? traffic : null;
+                _player.Panels.InspectedForeign = foreign;
                 _player.Planet = _player.Panels.YardInspector = -1;
                 _player.Panels.BuildCatalog = false;
                 _lastClickShip = _lastClickBody = -1;
                 return;
             }
             _player.Panels.InspectedTraffic = null;
-            int hitSite = _player.Fleet.Frontier ? _view.PickSite( new( e.X, e.Y ) ) : -1;
+            _player.Panels.InspectedForeign = null;
+
             if ( hitSite >= 0 && _view.ScreenSites[hitSite] is { Facility: PlanetFacility.Yard } yard && _player.Fleet.CanOpenYard( yard.Body ) ) {
                 _player.OpenYard( yard.Body );
                 _lastClickShip = -1;
                 return;
             }
-            int hitBody = ship < 0 ? hitSite >= 0 ? _view.ScreenSites[hitSite].Body : _view.PickBody( _player.Fleet, e.Location ) : -1;
+            int hitBody = ship < 0 ? hitSite >= 0 ? _view.ScreenSites[hitSite].Body : bodyAt : -1;
             if ( hitBody >= 0 ) {
                 long now = Environment.TickCount64;
                 var tolerance = SystemInformation.DoubleClickSize;

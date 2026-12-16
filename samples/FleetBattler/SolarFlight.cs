@@ -289,12 +289,25 @@ internal sealed partial class FleetSimulation {
         }
        
         double now = SolSeconds( WorldTick ), next = SolSeconds( WorldTick + 1 );
+        if ( _preStepTons.Length < Capacity ) {
+            Array.Resize( ref _preStepTons, Capacity );
+            Array.Resize( ref _burnPulseAt, Capacity );
+            Array.Resize( ref _burnPulseGeneration, Capacity );
+        }
+        flight.Tons.AsSpan( 0, Count ).CopyTo( _preStepTons );
         FlightSystem.Step( SolSystem, flight, now, next - now, Scheduler );
+        long pulseAt = Environment.TickCount64;
+        for ( int ship = 0; ship < Count; ++ship ) {
+            if ( !Alive( ship ) || flight.Tons[ship] >= _preStepTons[ship] - 1e-6 ) continue;
+            _burnPulseAt[ship] = pulseAt;
+            _burnPulseGeneration[ship] = ShipGeneration( ship );
+        }
         Pilot.Step( SolSystem, flight, pilots, next );
         for ( int ship = 0; ship < Count; ++ship )
             if ( Alive( ship ) && !HeldOnVoyage( ship ) ) {
                 WriteSolShip( ship );
                 Refuel( ship );
+                DrawFromFuelHold( ship );
             }
        
         for ( int i = 0; i < SquadCount; ++i ) {
@@ -648,7 +661,7 @@ internal sealed partial class FleetSimulation {
         if ( phase == PilotPhase.Stranded ) return NavigationPhase.Stranded;
         if ( phase == PilotPhase.Planning ) return NavigationPhase.Planning;
         if ( order.Enemy != 0 && order.Transfer.End <= Tick ) return NavigationPhase.Intercept;
-        if ( order.Transfer.End == 0 ) return NavigationPhase.Parked;
+        if ( order.Transfer.End == 0 && order.FuelTarget == 0 ) return NavigationPhase.Parked;
         bool burning = _flight!.Mode[ship] == FlightMode.Burn;
         return phase switch {
             PilotPhase.Idle or PilotPhase.Waiting => NavigationPhase.Window,
@@ -661,6 +674,7 @@ internal sealed partial class FleetSimulation {
             PilotPhase.Capturing when !burning && SolPlannedBurn( ship ) - SolNow > ApproachLead => NavigationPhase.Approach,
             PilotPhase.Capturing or PilotPhase.Trimming => burning && SolBurnAlignment( ship ) < -.25
                 ? NavigationPhase.Brake : NavigationPhase.Settling,
+            PilotPhase.Arrived when order.FuelTarget != 0 => NavigationPhase.Settling,
             _ => NavigationPhase.Parked
         };
     }

@@ -52,7 +52,13 @@ internal sealed class SystemView {
     // Effects drawn as light, one scanner cone per surveyed body; they ride in _effects' slots after the solid ones.
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
     // Hostile squads marked on the map this frame.
-    private readonly MapContact[] _contacts = new MapContact[64];
+    private readonly WorldPoint[] _intelPath = new WorldPoint[48];
+    private FleetSimulation? _intelFleet;
+    private CivilianContact? _intelTraffic;
+    private ForeignContact? _intelForeign;
+    private ContactIntel? _intel;
+    private int _intelPoints;
+    private long _intelRefresh;
 
     internal SystemView( SceneAssets assets, FleetHud hud, PlayerState player, FrameView view, SystemCamera camera, InputRouter input, int shipCapacity ) {
         _assets = assets;
@@ -92,8 +98,8 @@ internal sealed class SystemView {
         graph.AddPass( "Bodies", c => DrawWorldBodies( c.Frame, c.Scene ), layer: 300 );
         graph.AddPass( "Stations", RecordStations, layer: 400 );
         graph.AddPass( "Ships", RecordShips, layer: 500 );
-        graph.AddPass( "Effects", c => DrawEffects( c.Frame, c.Scene, _stations.Receiver ), layer: 600 ).After( "Stations" );
-        graph.AddPass( "Bloom", RecordBloom, layer: 700 );
+        graph.AddPass( "Bloom", RecordBloom, layer: 600 ).After( "Stations" );
+        graph.AddPass( "Effects", c => DrawEffects( c.Frame, c.Scene, _stations.Receiver ), layer: 700 ).After( "Bloom" );
         graph.AddPass( "HUD", RecordHud, layer: 800 ).After( "Stations" );
         graph.AddPass( "Designer", RecordDesigner, layer: 900 );
         graph.AddPass( "Observation", RecordObservation, layer: 1000 );
@@ -125,7 +131,7 @@ internal sealed class SystemView {
     }
 
     void RecordHud( SceneFrame c ) {
-        _view.TrafficCount = 0;
+        _view.TrafficCount = _view.ContactCount = 0;
         _view.TrafficFleet = c.Scene.Fleet;
         var hover = Hover( c.Scene );
         _view.BodyLabels.AsSpan().Clear();
@@ -435,7 +441,8 @@ internal sealed class SystemView {
              FleetHud.Hit( new( pointer.X, pointer.Y ), viewport.Width, viewport.Height, fleet, _player.Planet, _player.Panels, selection.Count != 0, _player.CurrentBriefing( ) ).Action == HudAction.None ) {
             var pixel = new Vector2( pointer.X, pointer.Y );
             var dimensions = new Vector2( viewport.Width, viewport.Height );
-            int ship = CommandSelection.Hit( fleet, pixel, viewProjection, scene.Origin, dimensions, -1, interpolation );
+            int side = (_player.Panels.Layers & HudLayers.Contacts) != 0 ? -1 : (int)FactionId.Sol;
+            int ship = CommandSelection.Hit( fleet, pixel, viewProjection, scene.Origin, dimensions, side, interpolation );
             if ( ship >= 0 )
                 hover = new( HoverKind.Ship, ship, CommandSelection.Project( fleet.VisualPosition( ship, interpolation ), scene.Origin, viewProjection, dimensions ), pixel );
             else if ( _view.PickSite( pixel ) is >= 0 and var site )
@@ -484,6 +491,28 @@ internal sealed class SystemView {
                 interpolation, panels.InspectedTraffic, _view.Traffic, out inspectedHaul );
             if ( inspectedHaul is null ) panels.InspectedTraffic = null;
         }
+        if ( selection.Count != 0 || _player.Planet >= 0 || (panels.Layers & HudLayers.Contacts) == 0 ||
+             !fleet.CanSeeContacts || panels.InspectedForeign is { } seen &&
+             (!fleet.Alive( seen.Ship ) || fleet.ShipGeneration( seen.Ship ) != seen.Generation) )
+            panels.InspectedForeign = null;
+        var dimensions = new Vector2( viewport.Width, viewport.Height );
+        if ( fleet.Frontier && (panels.Layers & HudLayers.Contacts) != 0 )
+            _view.ContactCount = MapContacts.Gather( fleet, viewProjection, scene.Origin, dimensions, interpolation, _view.Contacts );
+        var contactHits = _view.ContactsShown.AsSpan( 0, _view.ContactCount );
+        contactHits.Clear( );
+        long wall = Environment.TickCount64;
+        if ( fleet != _intelFleet || panels.InspectedTraffic != _intelTraffic || panels.InspectedForeign != _intelForeign || wall >= _intelRefresh ) {
+            (_intelFleet, _intelTraffic, _intelForeign) = (fleet, panels.InspectedTraffic, panels.InspectedForeign);
+            _intelPoints = MapContacts.Forecast( fleet, _intelTraffic, _intelForeign, interpolation, _intelPath, out _intel );
+            _intelRefresh = wall + 200;
+        }
+        Span<Vector2> intelPath = stackalloc Vector2[_intelPoints];
+        for ( int i = 0; i < intelPath.Length; ++i )
+            intelPath[i] = MapContacts.Place( _intelPath[i], scene.Origin, viewProjection, dimensions, out _ );
+        if ( intelPath.Length > 0 && inspectedHaul is { OnScreen: true } tracked )
+            intelPath[0] = tracked.Pixel;
+        else if ( intelPath.Length > 0 && panels.InspectedForeign is { } tracking )
+            intelPath[0] = MapContacts.Place( fleet.VisualPosition( tracking.Ship, interpolation ), scene.Origin, viewProjection, dimensions, out _ );
         var haulHits = _view.TrafficShown.AsSpan( 0, _view.TrafficCount );
         haulHits.Clear( );
         var hudFrame = new FlightHudFrame {
@@ -495,8 +524,9 @@ internal sealed class SystemView {
             WorldPerPixel = 2 * halfHeight / viewport.Height, TrackedBody = _camera.TrackedBody,
             Beacon = fleet.Frontier ? null : CommandSelection.Project( fleet.Site, scene.Origin, viewProjection, new( viewport.Width, viewport.Height ) ),
             Yard = yardPixel, Sites = _view.ScreenSites.AsSpan( 0, _view.SiteCount ), KuiperLabels = fleet.IsSol ? kuiperLabels : default, Drag = drag,
-            Contacts = fleet.Frontier && (panels.Layers & HudLayers.Contacts) != 0 ? _contacts.AsSpan( 0, MapContacts.Gather( fleet, viewProjection, scene.Origin,
-                new( viewport.Width, viewport.Height ), interpolation, _contacts ) ) : default,
+            Contacts = _view.Contacts.AsSpan( 0, _view.ContactCount ), ContactHits = contactHits,
+            InspectedForeign = panels.InspectedForeign, Intel = _intel,
+            ContactPath = (panels.Layers & HudLayers.Routes) != 0 ? intelPath : default,
             Hauls = _view.Traffic.AsSpan( 0, _view.TrafficCount ), HaulHits = haulHits, InspectedHaul = inspectedHaul,
             Speed = _player.Speed, Paused = _player.Paused, CampaignTick = _player.Home.Frontier ? _player.Home.Tick : fleet.Tick, Clock = _player.Clock.Sample,
             HostileAlert = _player.Alerts.Banner( Environment.TickCount64 ), OreShort = _player.OreShort,

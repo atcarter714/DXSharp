@@ -159,13 +159,15 @@ internal sealed partial class FleetSimulation {
                 if ( Alive( i ) ) { ship = i; break; }
         if ( ship >= 0 && VoyageOf( ship ) is not null ) return FleetDuty.Voyage;
         if ( RoutePhase( unit ) == NavigationPhase.Stranded ) return FleetDuty.Stranded;
+        // A single-ship fleet can be flying its detached member's rescue. Use that order in the outliner.
+        if ( !unit.IsShip && ship >= 0 && ShipCount( unit.Squad ) == 1 ) unit = new( unit.Squad, ship );
+        if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
         if ( Automated( unit.Squad ) ) return FleetDuty.Auto;
         switch ( Service( unit ) ) {
             case ServiceOrder.Repair: return FleetDuty.Repair;
             case ServiceOrder.Refit: return FleetDuty.Refit;
             case ServiceOrder.Retreat: return FleetDuty.Return;
         }
-        if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
         if ( AssignedSite( unit.Squad ) is not null ) return FleetDuty.Construct;
         var plan = Plan( unit );
         return plan.Order switch {

@@ -85,7 +85,7 @@ internal sealed class ShipObservation : IDisposable {
             _ship = unit.Ship;
         }
         var shot = Shot( fleet, unit, assets.Hulls, interpolation );
-        var view = _camera.Update( shot, (float)frame.Elapsed.TotalSeconds, (float)Width / Height );
+        var view = _camera.Update( shot, (float)frame.Elapsed.TotalSeconds, (float)Width / Height, keepShipInFrame: true );
         const int width = (int)Width, height = (int)Height;
         commands.SetRenderTarget( _target, _depth, clearDepth: true );
         commands.Clear( _target, ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W );
@@ -147,6 +147,8 @@ internal sealed class ShipObservation : IDisposable {
                 uint drawn = (uint)counts[role];
                 FleetDraw.Record( commands, assets.Ships, assets.Hulls[role], upload, drawn, view.ViewProjection, start,
                     new Vector3( star.X, star.Z, star.Y ), viewToward: toward );
+                FleetDraw.RecordThrusters( commands, assets.Thrusters, upload, drawn, view.ViewProjection,
+                    (Environment.TickCount64 % 60000) / 1000f, start, assets.Hulls.Emitters( role ) );
                 start += drawn;
             }
         }

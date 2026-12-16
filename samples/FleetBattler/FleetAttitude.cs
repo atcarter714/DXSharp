@@ -14,6 +14,15 @@ internal sealed partial class FleetSimulation {
     private float[] _drawnSpins = [];
     private bool[] _drawnLive = [];
     private bool _drawnAttitude;
+    private double[] _preStepTons = [];
+    private long[] _burnPulseAt = [];
+    private int[] _burnPulseGeneration = [];
+
+    private float RecentBurn( int ship ) {
+        if ( ship >= _burnPulseAt.Length || _burnPulseAt[ship] == 0 ||
+             _burnPulseGeneration[ship] != ShipGeneration( ship ) ) return 0;
+        return Math.Clamp( 1 - (Environment.TickCount64 - _burnPulseAt[ship]) / 650f, 0, 1 );
+    }
 
     // Moves every drawn hull toward its simulated heading for one frame. seconds is the real time since the last frame
     // and warp the clock speed (0 while paused, when drawn hulls still finish their turns).
@@ -69,7 +78,7 @@ internal sealed partial class FleetSimulation {
     // The share of a ship's thrust its exhaust shows: all of it while the drawn nose lies on the simulated burn line,
     // fading to none as the drawn hull is still swinging round toward it.
     internal float DrawnThrust( int ship, float interpolation ) {
-        float thrust = _ships.Thrust[ship];
+        float thrust = Math.Max( _ships.Thrust[ship], RecentBurn( ship ) );
         if ( thrust <= 0 || !_drawnAttitude || ship >= _drawnLive.Length || !_drawnLive[ship] ) return thrust;
         float cosine = Vector2.Dot( _drawnHeadings[ship], SimulatedHeading( ship, interpolation ) );
         return thrust * AttitudeTuning.Current.ExhaustShare( cosine );

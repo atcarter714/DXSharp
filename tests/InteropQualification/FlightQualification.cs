@@ -64,10 +64,10 @@ internal static class FlightQualification {
             titan.FullDeltaV < corvette.FullDeltaV && titan.FullAcceleration < corvette.FullAcceleration,
             "every hull has a real drive: scouts carry the most delta-v, capital ships the least, and big hulls accelerate slowly" );
         var tanker = hulls["Tanker"];
-        Require( tanker.CargoCapacity == 4000 && tanker.LoadedTons == 8800 &&
-            Math.Abs( tanker.FullDeltaV - 9 * Math.Log( 8800d / 5200d ) ) < 1e-9 &&
-            Math.Abs( tanker.FullAcceleration - 6000d / 8800d / 1000d ) < 1e-12 &&
-            tanker.FullDeltaV < scout.FullDeltaV,
+        Require( tanker.CargoCapacity == 4000 && tanker.LoadedTons == 10200 &&
+            Math.Abs( tanker.FullDeltaV - 12 * Math.Log( 10200d / 5200d ) ) < 1e-9 &&
+            Math.Abs( tanker.FullAcceleration - 6000d / 10200d / 1000d ) < 1e-12 &&
+            tanker.FullDeltaV > 8 && tanker.FullDeltaV < scout.FullDeltaV,
             "a loaded tanker includes cargo in its acceleration and rocket equation without burning its payload" );
         double tons = corvette.FullTons, flow = Drive.Flow( corvette.ThrustKn, corvette.ExhaustKmS );
         Require( Math.Abs( Drive.BurnSeconds( tons, corvette.FullDeltaV, corvette.ThrustKn, corvette.ExhaustKmS ) - corvette.PropellantTons / flow ) < 1e-6 &&

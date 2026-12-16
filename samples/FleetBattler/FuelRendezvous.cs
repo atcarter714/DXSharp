@@ -16,6 +16,33 @@ internal sealed partial class FleetSimulation {
 
     internal double FuelCargo( int ship ) => _flight is { } flight && Alive( ship ) ? flight.CargoTons[ship] : 0;
 
+    // Transfer from the delivery hold to the drive tanks without adding or dropping mass.
+    private void DrawFromFuelHold( int ship ) {
+        var flight = _flight!;
+        if ( flight.CargoTons[ship] <= 0 || flight.Mode[ship] != FlightMode.Coast ) return;
+        var pilots = _pilots!;
+        double capacity = ShipDrive( ship ).PropellantTons;
+        double driveFuel = Math.Max( 0, flight.Tons[ship] - flight.InertTons( ship ) );
+        bool stranded = pilots.Phase[ship] == PilotPhase.Stranded;
+        if ( !stranded && driveFuel >= capacity * LowPropellantFraction ) return;
+        double reserve = 0;
+        if ( !stranded && FuelRecipient( new( SquadronOf( ship ), ship ) ) is >= 0 and var recipient ) {
+            double targetFull = ShipDrive( recipient ).FullTons + flight.CargoTons[recipient];
+            reserve = Math.Max( 0, targetFull - flight.Tons[recipient] );
+        }
+        double refillTarget = stranded ? capacity : capacity * .45;
+        if ( FeedDriveFromHold( flight, ship, refillTarget, reserve ) > 0 && stranded )
+            pilots.Assign( flight, ship, pilots.Goal[ship] );
+    }
+
+    internal static double FeedDriveFromHold( FlightStore flight, int ship, double capacity, double reserve ) {
+        double available = Math.Max( 0, flight.CargoTons[ship] - reserve );
+        double tankSpace = capacity - (flight.Tons[ship] - flight.InertTons( ship ));
+        double amount = Math.Clamp( tankSpace, 0, available );
+        flight.CargoTons[ship] -= amount;
+        return amount;
+    }
+
     internal int CompletedFuelDeliveries { get; private set; }
     internal double DeliveredPropellantTons { get; private set; }
     internal int AbandonedFuelDeliveries { get; private set; }
@@ -27,6 +54,7 @@ internal sealed partial class FleetSimulation {
         if ( !TrueScale || donor == recipient || !Alive( donor ) || !Alive( recipient ) ||
              SideOf( donor ) != 0 || SideOf( recipient ) != 0 ) return false;
         var flight = _flight!;
+        if ( FuelRecipient( new( SquadronOf( donor ), donor ) ) == recipient ) return true;
         if ( (flight.CargoCapacity[donor] > 0 ? flight.CargoTons[donor] <= 0 : flight.Tons[donor] <= flight.InertTons( donor )) ||
              flight.Tons[recipient] >= ShipDrive( recipient ).FullTons + flight.CargoTons[recipient] )
             return false;
@@ -42,8 +70,7 @@ internal sealed partial class FleetSimulation {
     // Share of the recipient's shortfall a tanker loads on top, for what its own drive and the recipient's drift use up.
     internal const double DeliveryMargin = 1.25;
 
-    // A tanker leaving port takes on only the propellant the delivery needs, with a margin. A full hold is heavy enough
-    // to keep a laden tanker short of Mars; a scout's worth leaves it light enough to fly most of the inner system.
+    // A tanker leaving port unloads excess propellant to improve its range and leave room for its own reserve.
     private void LoadForDelivery( int donor, int recipient ) {
         var flight = _flight!;
         var pilots = _pilots!;

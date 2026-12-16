@@ -204,6 +204,12 @@ internal static class FleetQualification {
         food.LoadCargo( ref route, 10, 55 );
         food.LoseRoute( ref route );
         Require( !route.Active && food.StockAt( 0 ) == 55 && food.Lost == 39, "closing a wrecked route records its remaining cargo" );
+        route = new( 0, 0, 1, 5, 1, RouteLeg.Returning, 0, 0 );
+        food.ReturnCargo( ref route, 57, settleWeek: true );
+        food.SettleWeek( 0, demand: 0, production: 0, capacity: 57 );
+        Require( route.Aboard == 0 && food.StockAt( 0 ) == 57 &&
+                 food.LastWeek( 0 ) is { Returned: 5, Overflow: 3 },
+            "canceling closes a route with a full warehouse and records the returned overflow" );
         Console.WriteLine( "PASS: food inventory conservation across loading, delivery, returns, loss and weekly settlement." );
     }
 
@@ -660,6 +666,12 @@ internal static class FleetQualification {
         copy.AddCopy( flight, donor );
         Require( copy.CargoTons[0] == flight.CargoTons[donor] && copy.DeltaVLeft( 0 ) == flight.DeltaVLeft( donor ),
             "trajectory trial copies preserve cargo mass" );
+        copy.Tons[0] = copy.InertTons( 0 );
+        double strandedMass = copy.Tons[0];
+        double reserve = copy.CargoTons[0] / 2;
+        Require( FleetSimulation.FeedDriveFromHold( copy, 0, tanker.PropellantTons, reserve ) == reserve &&
+                 copy.CargoTons[0] == reserve && copy.Tons[0] == strandedMass && copy.DeltaVLeft( 0 ) > 0,
+            "a tanker can feed its empty drive while preserving mass and an outstanding delivery's reserve" );
     }
 
     private static void VerifyPropellantSharing( ) {
@@ -2233,8 +2245,12 @@ internal static class FleetQualification {
             "the freighter sets out loaded again", 4 * week );
         Require( fleet.CancelFoodRoute( freighter ) && fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Leg == RouteLeg.Returning,
             "a cancelled route with cargo turns for home" );
-        Until( () => fleet.FoodRouteOf( freighter ) < 0, "the returning freighter unloads and closes its route", Pacing.Ticks( 20 ) );
-        Require( fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == 0, "cancellation returns every unit it carried" );
+        int returningAt = fleet.Tick;
+        var returningShip = fleet.FirstShip( freighter );
+        for ( int i = 0; i < Pacing.Ticks( 20 ) + week && fleet.FoodRouteOf( freighter ) >= 0; ++i ) Step( );
+        int currentRoute = fleet.FoodRouteOf( freighter );
+        Require( currentRoute < 0, $"the returning freighter unloads and closes its route (from {returningAt} to {fleet.Tick}: {(currentRoute < 0 ? "CLOSED" : fleet.FoodRoutes[currentRoute].ToString())}; host {fleet.SolBody( returningShip )}, phase {fleet.SolPhase( returningShip )}, target {fleet.Plan( new( freighter ) ).Body}, Earth stock {fleet.FoodStock( earth )}/{fleet.FoodCapacity( earth )}, next settlement in {week - fleet.Tick % week})" );
+        Require( fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == 0, "cancellation accounts for every unit it carried" );
 
         // A destroyed freighter loses its cargo, once.
         Require( fleet.SetFoodRoute( freighter, earth, moon ), "the route restarts" );
@@ -2760,6 +2776,11 @@ internal static class FleetQualification {
         Require( early is { } && late is { OnScreen: true } && early.Value.Pixel != late.Value.Pixel &&
             late.Value.Heading.LengthSquared( ) > .95f && late.Value.Speed > 0 && late.Value.Contact == contact,
             "a stable voyage ID, heading and interpolated position survive between frames" );
+        Span<WorldPoint> flightPlan = stackalloc WorldPoint[48];
+        Require( late is { } filed && MapContacts.FilesFlightPlan( sim, filed ) &&
+                 MapContacts.Forecast( sim, contact, null, .75f, flightPlan, out _ ) == flightPlan.Length &&
+                 flightPlan[^1] == sim.HaulPosition( firstHaul, firstHaul.Arrive ),
+            "a public flight plan reaches the actual scheduled destination" );
         bool[] hits = new bool[shown];
         var hud = new FleetHud( );
         var panels = new HudPanels { Layers = HudLayers.Traffic, InspectedTraffic = contact };
@@ -3440,7 +3461,7 @@ internal static class FleetQualification {
         designer.Click( fleet, new( DesignerControl.Save ) );
         var lean = fleet.DesignDrive( HullRole.Tanker, fleet.Blueprint( HullBlueprint.Tanker ).Fit );
         Require( fleet.Blueprint( HullBlueprint.Tanker ).Fit == new HullFit( Hold: 2 ) && designer.Message == "DESIGN SAVED / NEW BUILDS AND REFITS" &&
-            stock.FullDeltaV < 5 && lean.FullDeltaV > 6, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
+            lean.CargoCapacity < stock.CargoCapacity && lean.FullDeltaV > stock.FullDeltaV + 1, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
 
         // Extended tanks wait for Lunar Propellant Plants.
         var logistics = ResearchCatalog.Current.Resolve( "sol.isru-propellant" );
@@ -5462,6 +5483,21 @@ internal static class FleetQualification {
         disc = view.ProjectBody( marsPose.Center, marsPose.Radius, width, height );
         Require( frames > 45 && steepest < 6 * MathF.PI / 180 && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2,
             $"a new subject eases in over {frames} frames, at most {steepest * 180 / MathF.PI:0.0} degrees a frame, and ends centred ({disc})" );
+
+        var live = new ShipCamera( );
+        var lookAhead = shot with { Subject = shot.Ship + new Vector3( 1e6f, 0, 0 ), Key = 200 };
+        var lookBack = lookAhead with { Subject = shot.Ship + new Vector3( -1e6f, 0, 0 ), Key = 201 };
+        var liveView = live.Update( lookAhead, frame, aspect, keepShipInFrame: true );
+        for ( int i = 0; i < 160; ++i ) {
+            var moving = lookBack with { Ship = lookBack.Ship + new Vector3( i * shot.Radius * 25, 0, 0 ) };
+            var nextView = live.Update( moving, frame, aspect, keepShipInFrame: true );
+            var hull = nextView.ProjectBody( moving.Ship, moving.Radius, width, height );
+            Require( hull.W is >= 0 and <= 1 && hull.X > 0 && hull.X < width && hull.Y > 0 && hull.Y < height &&
+                     Vector3.Dot( liveView.Forward, nextView.Forward ) > .99f,
+                "the live camera keeps the moving ship in frame through a gradual 180-degree target change" );
+            liveView = nextView;
+        }
+        Require( Vector3.Dot( liveView.Forward, -Vector3.UnitX ) > .99f, "the live camera settles onto the new target" );
 
         // Within one shot a sudden swing (a ship in open space turning hard for a burn) springs across instead of
         // cutting: no frame moves the eye more than a fraction of the whole swing, and it comes to rest dead behind.

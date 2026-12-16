@@ -93,6 +93,7 @@ internal sealed class ShipCamera {
     private bool _started;
     // The shot being left: its eye from the new shot's anchor, its rotation and its lens, held while the blend runs.
     private Vector3 _fromEye;
+    private bool _sweepAroundShip;
     private Quaternion _fromRotation;
     private float _fromFov, _blend = 1;
     private ShipView _last;
@@ -107,7 +108,7 @@ internal sealed class ShipCamera {
     internal float SwingRate => _rate;
     internal bool Blending => _blend < 1;
 
-    internal ShipView Update( in ShipShot shot, float seconds, float aspect ) {
+    internal ShipView Update( in ShipShot shot, float seconds, float aspect, bool keepShipInFrame = false ) {
         seconds = Math.Clamp( seconds, 0, .25f );
         var direction = Direction( shot );
         // How fast the subject swings round the ship as seen on screen. It rises at once and falls slowly, so one
@@ -117,7 +118,7 @@ internal sealed class ShipCamera {
             _rate = swing > _rate ? swing : _rate + (swing - _rate) * MathF.Min( 1, seconds * 1.5f );
         } else _rate = 0;
         _lastDirection = direction;
-        var mode = shot.Subject is not null && shot.SubjectRadius > 0 &&
+        var mode = !keepShipInFrame && shot.Subject is not null && shot.SubjectRadius > 0 &&
                    (_rate > OrbitEnter || _mode == ShipCameraMode.Orbit && shot.Key == _key && _rate > OrbitLeave)
             ? ShipCameraMode.Orbit : ShipCameraMode.Chase;
         var anchor = mode == ShipCameraMode.Orbit ? shot.Subject!.Value : shot.Ship;
@@ -125,7 +126,8 @@ internal sealed class ShipCamera {
         if ( !_started ) _blend = 1;
         else if ( shot.Key != _key || mode != _mode ) {
             // A new shot starts from exactly what the last frame showed.
-            _fromEye = ShipView.Render( WorldPoint.Delta( _last.Eye, anchor ) );
+            _sweepAroundShip = _mode == ShipCameraMode.Chase && mode == ShipCameraMode.Chase;
+            _fromEye = _sweepAroundShip ? _eye : ShipView.Render( WorldPoint.Delta( _last.Eye, anchor ) );
             _fromRotation = _last.Rotation;
             _fromFov = _last.FieldOfView;
             _blend = 0;
@@ -134,14 +136,29 @@ internal sealed class ShipCamera {
             _blend = MathF.Min( 1, _blend + seconds / TransitionSeconds );
             // Smootherstep: no jolt at either end of the move.
             float t = _blend * _blend * _blend * (_blend * (_blend * 6 - 15) + 10);
-            eye = Vector3.Lerp( _fromEye, eye, t );
-            rotation = Quaternion.Normalize( Quaternion.Slerp( _fromRotation, rotation, t ) );
+            if ( _sweepAroundShip ) {
+                var from = new Vector3( _fromEye.X, 0, _fromEye.Z );
+                var to = new Vector3( eye.X, 0, eye.Z );
+                float turn = MathF.Atan2( Vector3.Cross( from, to ).Y, Vector3.Dot( from, to ) );
+                var sweep = Quaternion.CreateFromAxisAngle( Vector3.UnitY, turn * t );
+                var fullSweep = Quaternion.CreateFromAxisAngle( Vector3.UnitY, turn );
+                eye = Vector3.Transform( Vector3.Lerp( _fromEye, Vector3.Transform( eye, Quaternion.Inverse( fullSweep ) ), t ), sweep );
+                var unswept = Quaternion.Concatenate( rotation, Quaternion.Inverse( fullSweep ) );
+                rotation = Quaternion.Normalize( Quaternion.Concatenate( Quaternion.Slerp( _fromRotation, unswept, t ), sweep ) );
+            } else {
+                eye = Vector3.Lerp( _fromEye, eye, t );
+                rotation = Quaternion.Normalize( Quaternion.Slerp( _fromRotation, rotation, t ) );
+            }
             fov = _fromFov + (fov - _fromFov) * t;
             (_eyeRate, _lookRate, _fovRate) = (Vector3.Zero, Vector3.Zero, 0);
         } else if ( _started && shot.Key == _key && mode == _mode ) {
             eye = Spring( _eye, eye, ref _eyeRate, seconds );
             rotation = SpringRotation( _rotation, rotation, ref _lookRate, seconds );
             fov = Spring( _fov, fov, ref _fovRate, seconds );
+        }
+        if ( keepShipInFrame ) {
+            float trail = MathF.Max( shot.Radius, 1e-4f ) * Trail;
+            eye = Vector3.Transform( new Vector3( 0, trail * Lift, trail ), rotation );
         }
         (_eye, _rotation, _fov) = (eye, rotation, fov);
         _key = shot.Key;
