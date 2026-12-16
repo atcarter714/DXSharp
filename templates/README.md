@@ -1,0 +1,20 @@
+# DXSharp Templates
+
+Official project, solution and item templates for Windows x64 .NET 10/11.
+
+Install development sources: `dotnet new install ./templates/content`. Pack: `dotnet pack templates/DXSharp.Templates.csproj -c Release`. Install the resulting .nupkg by path. Once published, install from NuGet.org with `dotnet new install DXSharp.Templates@0.4.0-preview.4`.
+
+Projects: dxsharp-blank, dxsharp-game, dxsharp-native, dxsharp-desktop, dxsharp-wpf, dxsharp-winui, dxsharp-compute, dxsharp-ml, dxsharp-library.
+Solutions: dxsharp-engine, dxsharp-lab.
+Items: dxsharp-vs, dxsharp-ps, dxsharp-cs, dxsharp-dxr, dxsharp-hlsli, dxsharp-workload, dxsharp-pass, dxsharp-layout.
+
+Every project/solution supports --framework net10.0|net11.0 and --sdk-version. Executable projects offer --gpu-validation. All windowed projects and solutions offer --host native|winforms|wpf|winui and --shader-build (runtime DXC by default).
+
+    dotnet new dxsharp-game -n MyGame --host winui --framework net11.0
+    dotnet new dxsharp-engine -n MyEngine --host native --shader-build true
+
+WinUI uses an unpackaged x64 apphost with self-contained Windows App SDK dependencies. Windows Desktop runtime is required for WPF/WinForms; graphics applications require a suitable Windows/D3D12 environment. WARP smoke flags: --warp --frames=4. Windows Graphics Tools is required for debug layer.
+
+Item templates produce source files; add shader build entries and bind resources as appropriate. Graphics pass is a recording helper, not a render graph API; DXR item is a shader library, not a complete pipeline. Visual Studio new-project discovery depends on IDE support; Add New Item integration requires separate IDE tooling.
+
+Run build/VerifyTemplates.ps1 on Windows. Default SDK package version is 0.4.0-preview.4; update template defaults alongside SDK releases. Publish a qualified .nupkg to NuGet.org using an authorized API key or trusted publishing; never commit credentials.

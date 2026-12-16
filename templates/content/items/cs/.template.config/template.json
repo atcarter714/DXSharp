@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Compute"
+  ],
+  "identity": "DXSharp.Templates.cs",
+  "name": "DXSharp Compute Shader",
+  "shortName": "dxsharp-cs",
+  "description": "Bounds-checked structured buffer kernel.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}

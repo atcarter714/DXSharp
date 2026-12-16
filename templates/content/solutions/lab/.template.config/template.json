@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Engine"
+  ],
+  "identity": "DXSharp.Templates.lab",
+  "name": "DXSharp Workload Laboratory",
+  "shortName": "dxsharp-lab",
+  "description": "Modular graphics and GPU compute experimentation solution.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "net10.0",
+      "replaces": "DXSHARP_TFM",
+      "description": "Target .NET version.",
+      "choices": [
+        {
+          "choice": "net10.0",
+          "description": ".NET 10 LTS"
+        },
+        {
+          "choice": "net11.0",
+          "description": ".NET 11"
+        }
+      ]
+    },
+    "sdk-version": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.4.0-preview.4",
+      "replaces": "DXSHARP_VERSION",
+      "description": "DXSharp package version."
+    },
+    "host": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "native",
+      "replaces": "DXSHARP_HOST",
+      "description": "Windowing/UI host.",
+      "choices": [
+        {
+          "choice": "native",
+          "description": "Native Win32"
+        },
+        {
+          "choice": "winforms",
+          "description": "Windows Forms"
+        },
+        {
+          "choice": "wpf",
+          "description": "WPF"
+        },
+        {
+          "choice": "winui",
+          "description": "WinUI 3"
+        }
+      ]
+    },
+    "gpu-validation": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "replaces": "DXSHARP_VALIDATION",
+      "description": "Enable the D3D12 debug layer by default."
+    },
+    "shader-build": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "replaces": "DXSHARP_SHADER_BUILD",
+      "description": "Compile shaders at build time instead of at runtime."
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(host != \"native\")",
+          "exclude": [
+            "apps/TemplateProject.App/Host.native.cs"
+          ]
+        },
+        {
+          "condition": "(host != \"winforms\")",
+          "exclude": [
+            "apps/TemplateProject.App/Host.winforms.cs"
+          ]
+        },
+        {
+          "condition": "(host != \"wpf\")",
+          "exclude": [
+            "apps/TemplateProject.App/Host.wpf.cs"
+          ]
+        },
+        {
+          "condition": "(host != \"winui\")",
+          "exclude": [
+            "apps/TemplateProject.App/Host.winui.cs"
+          ]
+        },
+        {
+          "condition": "(host != \"winui\")",
+          "exclude": [
+            "apps/TemplateProject.App/app.manifest"
+          ]
+        }
+      ]
+    }
+  ],
+  "primaryOutputs": [
+    {
+      "path": "TemplateProject.slnx"
+    }
+  ]
+}

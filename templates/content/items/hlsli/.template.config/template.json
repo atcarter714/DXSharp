@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Shader"
+  ],
+  "identity": "DXSharp.Templates.hlsli",
+  "name": "DXSharp Shader Include",
+  "shortName": "dxsharp-hlsli",
+  "description": "HLSL helper with include guard.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}

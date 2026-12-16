@@ -1,0 +1,26 @@
+name: DXSharp templates
+on:
+  push:
+    paths: ['templates/**', 'build/VerifyTemplates.ps1', '.github/workflows/templates.yml']
+  pull_request:
+    paths: ['templates/**', 'build/VerifyTemplates.ps1', '.github/workflows/templates.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['10', '11']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Pack, install, generate and build
+        shell: pwsh
+        run: ./build/VerifyTemplates.ps1 -RuntimeMajor ${{ matrix.runtime }}

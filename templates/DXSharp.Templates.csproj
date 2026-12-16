@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>DXSharp.Templates</PackageId>
+    <Description>DXSharp project, solution and item templates for Direct3D 12, compute, DirectML and custom game engines.</Description>
+    <PackageTags>dotnet-new;templates;DXSharp;Direct3D12;HLSL;Game;Compute</PackageTags>
+    <PackageType>Template</PackageType>
+    <PackageIcon>icon.png</PackageIcon>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SignAssembly>false</SignAssembly>
+    <IsPackable>true</IsPackable>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="$(RepoRootPath)README.md" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="content/**/*" Exclude="content/**/bin/**;content/**/obj/**" Pack="true" PackagePath="content/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="branding/icon.png" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

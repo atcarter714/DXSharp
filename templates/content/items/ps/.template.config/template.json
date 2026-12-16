@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Shader"
+  ],
+  "identity": "DXSharp.Templates.ps",
+  "name": "DXSharp Pixel Shader",
+  "shortName": "dxsharp-ps",
+  "description": "Forward interpolated vertex color.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}

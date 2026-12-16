@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Graphics"
+  ],
+  "identity": "DXSharp.Templates.pass",
+  "name": "DXSharp Graphics Pass",
+  "shortName": "dxsharp-pass",
+  "description": "Record a draw onto a caller-owned graphics command list.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}

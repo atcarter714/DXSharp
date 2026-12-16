@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Platform">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>DXSHARP_TFM-windows10.0.26100.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <DXSharpVersion>DXSHARP_VERSION</DXSharpVersion>
+    <DXSharpHost>DXSHARP_HOST</DXSharpHost>
+    <Platform>x64</Platform>
+    <DXSharpPrecompileShaders>DXSHARP_SHADER_BUILD</DXSharpPrecompileShaders>
+    <DefineConstants Condition="'$(DXSharpPrecompileShaders)' == 'true'">$(DefineConstants);DXSHARP_PRECOMPILED</DefineConstants>
+    <DXSharpCopyDxcRuntime Condition="'$(DXSharpPrecompileShaders)' == 'true'">false</DXSharpCopyDxcRuntime>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DXSharpHost)' == 'winforms'"><UseWindowsForms>true</UseWindowsForms></PropertyGroup>
+  <PropertyGroup Condition="'$(DXSharpHost)' == 'wpf'"><UseWPF>true</UseWPF></PropertyGroup>
+  <PropertyGroup Condition="'$(DXSharpHost)' == 'winui'">
+    <UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DXSharp.Framework" Version="$(DXSharpVersion)" Condition="'$(DXSharpHost)' == 'native'" />
+    <PackageReference Include="DXSharp.Framework.Desktop" Version="$(DXSharpVersion)" Condition="'$(DXSharpHost)' == 'winforms'" />
+    <PackageReference Include="DXSharp.Framework.Wpf" Version="$(DXSharpVersion)" Condition="'$(DXSharpHost)' == 'wpf'" />
+    <PackageReference Include="DXSharp.Framework.WinUI" Version="$(DXSharpVersion)" Condition="'$(DXSharpHost)' == 'winui'" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" Condition="'$(DXSharpHost)' == 'winui'" />
+
+    <EmbeddedResource Include="Shaders/Triangle.hlsl" LogicalName="DXSharpTemplate.Triangle.hlsl" Condition="'$(DXSharpPrecompileShaders)' != 'true'" />
+    <PackageReference Include="DXSharp.Tools.Builds" Version="$(DXSharpVersion)" PrivateAssets="all" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="VS" Profile="vs_6_0" LogicalName="DXSharpTemplate.VS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="PS" Profile="ps_6_0" LogicalName="DXSharpTemplate.PS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+  </ItemGroup>
+</Project>
