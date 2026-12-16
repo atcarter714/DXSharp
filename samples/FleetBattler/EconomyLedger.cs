@@ -136,6 +136,8 @@ internal sealed partial class FleetSimulation {
             int soletta = SiteRemaining( body, PlanetFacility.Soletta ) == 0 ? SiteOutput( body, PlanetFacility.Soletta ) : 0;
             if ( solar + soletta > 0 )
                 books.Add( LedgerSource.World, body, solar > 0 ? PlanetFacility.Solar : PlanetFacility.Soletta, 1, ProductionRate( SolarYield( solar + soletta, body ) ) );
+            int reactor = ReactorOutput( body );
+            if ( reactor > 0 ) books.Add( LedgerSource.World, body, PlanetFacility.SurfaceReactor, 1, ProductionRate( reactor ) );
         }
         if ( CharterEconomy == EconomicCharter.Power ) books.Add( LedgerSource.Charter, 0, null, 0, ProductionRate( 1 ) );
         int listed = 0;

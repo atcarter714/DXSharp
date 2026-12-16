@@ -10,7 +10,7 @@ internal readonly record struct MapContact( Vector2 Pixel, bool OnScreen, int Sq
 // Identifies a voyage even after arrivals compact the underlying lists.
 internal readonly record struct CivilianContact( int Route, double Launch, bool Back = false, bool Claim = false );
 internal readonly record struct MapHaul( CivilianContact Contact, Vector2 Pixel, Vector2 Heading, FactionId Operator,
-    FreightLoad Load, int Origin, int Destination, double Speed, double Course, bool OnScreen );
+    FreightLoad Load, int Origin, int Destination, double Speed, double Course, bool OnScreen, int OrbitFrame = 0 );
 
 internal readonly record struct ForeignContact( int Ship, int Generation );
 internal readonly record struct ContactIntel( FactionId Faction, int Ships, double Course, double Speed, int Destination );
@@ -20,8 +20,9 @@ internal static class MapContacts {
         (haul.Operator == FactionId.Merchants || fleet.Relationship( FactionId.Sol, haul.Operator ) == Disposition.Allied);
 
     internal static int Forecast( FleetSimulation fleet, CivilianContact? civilian, ForeignContact? foreign,
-        float interpolation, Span<WorldPoint> points, out ContactIntel? intel ) {
+        float interpolation, Span<WorldPoint> points, out ContactIntel? intel, Span<double> flightTimes = default, bool local = false ) {
         intel = null;
+        if ( !flightTimes.IsEmpty ) flightTimes[0] = double.NaN;
         if ( !fleet.TrueScale || points.Length < 2 ) return 0;
         double now = fleet.SolNow - (1 - (double)interpolation) * Pacing.CalendarMinutesPerTick * 60;
         if ( civilian is { Claim: false } filed ) {
@@ -33,7 +34,12 @@ internal static class MapContacts {
                 for ( int i = 0; i < points.Length; ++i ) {
                     double t = i == points.Length - 1 ? haul.Arrive : start + (haul.Arrive - start) * i / (points.Length - 1);
                     if ( fleet.HaulPosition( haul, t ) is not { } position ) return i;
+                    if ( local && haul.Center != 0 ) {
+                        var center = fleet.Physical.Ephemeris.PositionOf( haul.Center, t );
+                        position = position.Offset( -center.X, -center.Y, -center.Z );
+                    }
                     points[i] = position;
+                    if ( i < flightTimes.Length ) flightTimes[i] = t;
                 }
                 return points.Length;
             }
@@ -81,7 +87,8 @@ internal static class MapContacts {
     private static int Estimate( FleetSimulation fleet, CoastState state, WorldPoint start, Span<WorldPoint> points, out int encounter ) {
         var system = fleet.Physical.Ephemeris;
         var orbit = Kepler.Elements( state.Position, state.Velocity, system.Mu[state.Body], state.Time );
-        double horizon = state.Body == 0 ? 180 * Ephemeris.Day : 2 * Ephemeris.Day;
+        bool perception = ResearchCatalog.Current.TryResolve( "MachinePerception", out var topic ) && fleet.Researched( topic );
+        double horizon = (state.Body == 0 ? perception ? 270 : 180 : perception ? 4 : 2) * Ephemeris.Day;
         if ( state.Body != 0 && orbit.Bound && orbit.Apoapse < system.SphereOfInfluence[state.Body] )
             horizon = Math.Min( horizon, Math.PI * Math.Sqrt( Math.Pow( orbit.SemiMajorAxis, 3 ) / system.Mu[state.Body] ) );
         double step = horizon / (points.Length - 1);
@@ -145,25 +152,25 @@ internal static class MapContacts {
         foreach ( var haul in fleet.Hauls ) {
             if ( fleet.HaulState( haul, now ) is not { } state ) continue;
             var contact = new CivilianContact( haul.Lane, haul.Launch, haul.Back );
-            Add( contact, state, lanes[haul.Lane].Operator, haul.Load, haul.Origin, haul.Destination, output, ref count, ref inspected );
+            Add( contact, state, lanes[haul.Lane].Operator, haul.Load, haul.Origin, haul.Destination, haul.Center, output, ref count, ref inspected );
         }
         // A claim ship shows once Sol knows its organization: what it is racing for is news only then.
         foreach ( var voyage in fleet.ClaimVoyages ) {
             if ( !fleet.MetOrganization( voyage.Org ) || fleet.ClaimState( voyage, now ) is not { } state ) continue;
             var contact = new CivilianContact( voyage.Org, voyage.Launch, Claim: true );
             Add( contact, state, OrganizationTable.Members[voyage.Org], default, FleetSimulation.Belt.Charters[voyage.Org].Home,
-                voyage.Body, output, ref count, ref inspected );
+                voyage.Body, voyage.Center, output, ref count, ref inspected );
         }
         return count;
 
         void Add( CivilianContact contact, (WorldPoint Position, Vector3d Velocity) state, FactionId owner,
-            FreightLoad load, int from, int to, Span<MapHaul> markers, ref int next, ref MapHaul? inspection ) {
+            FreightLoad load, int from, int to, int frame, Span<MapHaul> markers, ref int next, ref MapHaul? inspection ) {
             var pixel = Place( state.Position, origin, viewProjection, dimensions, out bool visible );
             if ( !visible && contact != selected ) return;
             var velocity = state.Velocity;
             var heading = visible ? ProjectHeading( state.Position, velocity, origin, viewProjection, dimensions ) : default;
             double course = Course( velocity );
-            var marker = new MapHaul( contact, pixel, heading, owner, load, from, to, velocity.Length, course, visible );
+            var marker = new MapHaul( contact, pixel, heading, owner, load, from, to, velocity.Length, course, visible, frame );
             if ( contact == selected ) inspection = marker;
             if ( visible && next < markers.Length ) markers[next++] = marker;
         }

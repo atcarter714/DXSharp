@@ -145,6 +145,7 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceAggressiveOrders( ) {
         if ( !Frontier || !_battle || AmberCount == 0 || Tick % 30 != 0 ) return;
+        if ( TrueScale ) { PatrolSol( ); return; }
         for ( int ship = 0; ship < Count; ++ship ) {
             if ( !Alive( ship ) ) continue;
             int squad = SquadronOf( ship );
@@ -155,6 +156,47 @@ internal sealed partial class FleetSimulation {
             if ( order.Enemy != 0 || order.Service != ServiceOrder.None || order.Transfer.End != 0 ) continue;
             int target = ClosestHostile( ship, group.Faction, 30 );
             if ( target >= 0 ) Attack( unit, target );
+        }
+    }
+
+    private void PatrolSol( ) {
+        if ( !CanSeeContacts ) return;
+        var flight = _flight!;
+        // Tally armed strength once per patrol decision, then choose one objective per squad.
+        Span<int> resistance = stackalloc int[_bodyStore.Poses.Length];
+        Span<bool> stakes = stackalloc bool[resistance.Length];
+        resistance.Clear( );
+        stakes.Clear( );
+        for ( int body = 1; body < stakes.Length; ++body ) {
+            if ( body != Homeworld && Colony( body ).Population == 0 && RaidTarget( body ) is null ) continue;
+            stakes[body] = true;
+            if ( SolSystem.SphereOfInfluence[body] <= 0 && SolSystem.Parent[body] > 0 )
+                stakes[SolSystem.Parent[body]] = true;
+        }
+        for ( int target = 0; target < Count; ++target )
+            if ( Alive( target ) && IsHostile( 0, SideOf( target ) ) && IsWarship( Role( SquadronOf( target ) ) ) )
+                resistance[flight.Body[target]] += Hull( target ) + Armor( target ) + Shield( target );
+        for ( int squad = 0; squad < SquadCount; ++squad ) {
+            ref readonly var group = ref _squads[squad];
+            if ( group.Faction != 0 || group.Alive == 0 || !IsWarship( group.Role ) || group.Stance == FleetStance.Passive ) continue;
+            int lead = -1, strength = 0;
+            for ( int ship = group.First; ship < group.First + group.Count; ++ship ) {
+                if ( !Alive( ship ) || NeedsPropellant( ship ) || _ships.Orders[ship].Detached ) continue;
+                if ( lead < 0 ) lead = ship;
+                strength += Hull( ship ) + Armor( ship ) + Shield( ship );
+            }
+            if ( lead < 0 || group.Order.Enemy != 0 || group.Order.Service != ServiceOrder.None || group.Order.Transfer.End != 0 ) continue;
+            int best = -1;
+            double nearest = double.PositiveInfinity;
+            for ( int target = 0; target < Count; ++target ) {
+                if ( !Alive( target ) || !IsHostile( 0, SideOf( target ) ) ) continue;
+                int body = flight.Body[target];
+                if ( group.Stance == FleetStance.Normal && (!stakes[body] || flight.Body[lead] != body) ) continue;
+                if ( group.Stance == FleetStance.Aggressive && resistance[body] > strength * 1.25 ) continue;
+                double distance = WorldPoint.DistanceSquared( _ships.Positions[lead], _ships.Positions[target] );
+                if ( distance < nearest ) { nearest = distance; best = target; }
+            }
+            if ( best >= 0 ) Attack( new( squad ), best );
         }
     }
 }

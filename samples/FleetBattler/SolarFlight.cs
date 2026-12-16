@@ -215,7 +215,7 @@ internal sealed partial class FleetSimulation {
         if ( order.FuelTarget > 0 && Alive( order.FuelTarget - 1 ) &&
              ShipGeneration( order.FuelTarget - 1 ) == order.FuelGeneration )
             return PilotGoal.Meet( order.FuelTarget - 1, 5 );
-        if ( Alive( contact ) ) return PilotGoal.Meet( contact, StandOff( ship ) );
+        if ( Alive( contact ) ) return PilotGoal.Meet( contact, Weapon( ship ).Range * .65 ) with { Engagement = true };
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
             if ( order.Construction != 0 ) return ConstructionBerth( body, (PlanetFacility)(order.Construction - 1) );
@@ -225,8 +225,6 @@ internal sealed partial class FleetSimulation {
         float radius = MathF.Max( WorldPoint.Distance( order.Target, _bodyStore.Poses[host].Center ), SolParking( host, slot ) );
         return PilotGoal.Orbit( host, radius );
     }
-
-    private float StandOff( int ship ) => SideOf( ship ) == 0 && WeaponUpgrade ? 12 : 10;
 
     // An already flying unit keeps its current goal until a replacement can be planned from its current state.
     // Preview uses an independent flight row and pilot; a rejection never cancels burns or changes orders or AUTO.
@@ -371,7 +369,7 @@ internal sealed partial class FleetSimulation {
             Orbits.Steering.Retrograde => -velocity,
             _ => flight.BurnAxis[ship]
         };
-        else if ( flight.Planned[ship] ) {
+        else if ( flight.Planned[ship] && _pilots!.Phase[ship] != PilotPhase.Arrived ) {
             var burn = flight.Plan[ship];
             aim = burn.Steer switch {
                 Orbits.Steering.Prograde => velocity,

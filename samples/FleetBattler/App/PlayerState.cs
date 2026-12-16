@@ -432,17 +432,31 @@ internal sealed class PlayerState {
                     charter.OutpostOutput[0] > 0 ? $"{charter.OutpostOutput[0]} food" : null, charter.OutpostOutput[1] > 0 ? $"{charter.OutpostOutput[1]} ore" : null,
                     charter.OutpostScience > 0 ? $"{charter.OutpostScience} science" : null }.Where( part => part is not null ) );
                 Offer( new( $"outpost:{key}", HudIcon.Signal, $"{name} OUTPOST", new( $"THE {holder.ToUpperInvariant( )} HOLDS {name}", $"{charter.Exchange} / BELT EXCHANGE",
-                    $"The {holder} has planted an outpost on {place}. It adds {yields} to their week, and while it stands we can't settle or build there. " +
+                    $"The {holder} has planted an outpost on {place}. Their engineers expect {yields} each week. Sol can buy the site outright or grant a shared charter. " +
                     $"They will sell it to us for {table.BuyoutCost} energy if they think well enough of us: {table.BuyoutStanding} standing or better, and ours is {sol.Standing( org )}. " +
                     $"Or our warships can hold {place}: more than {table.OutpostGuard} naval weight in its orbit for {table.SeizeWeeks} weeks running and the outpost is ours, " +
                     $"though the {holder} won't forget it.",
-                    ContentArt.Receiver, $"BUY IT OUT / {table.BuyoutCost} ENERGY", "LEAVE IT FOR NOW",
-                    $"{name} OPENS TO SOL", $"OR HOLD IT WITH WARSHIPS FOR {table.SeizeWeeks} WEEKS", EscapeDismisses: false ), () => {
+                    ContentArt.Receiver, $"BUY IT OUT / {table.BuyoutCost} ENERGY", "NEGOTIATE A CHARTER",
+                    $"{name} OPENS TO SOL", "SHARED DEVELOPMENT / COMPANY KEEPS ITS OUTPOST", EscapeDismisses: false ), () => {
                         if ( sol.BuyoutBlock( body ) is { } reason ) { Notify( reason ); return false; }
                         sol.BuyOutpost( body );
                         Notify( $"{name} BOUGHT OUT / OPEN TO SOL" );
                         return true;
-                    }, () => true, () => sol.OutpostOwner( body ) == owner ) );
+                    }, () => {
+                        string account = owner == 0
+                            ? "The Combine's miners need a guaranteed port for their ore. Their board wants its workers to answer to Ceres."
+                            : "Helix's mission directors want a permanent observatory and a commercial partner to keep its experiments supplied.";
+                        Offer( new( $"charter:{key}", HudIcon.Signal, $"{name} CHARTER", new( $"A SHARED CHARTER FOR {name}", charter.Exchange,
+                            $"{account} Both sides can build and settle. They keep the outpost's output and can invest it elsewhere. " +
+                            $"They pay up to {FleetSimulation.CharterIncome} energy per week from their own account. Sol gives up the option of seizing the site while the charter holds.",
+                            ContentArt.Receiver, "SIGN THE CHARTER", "DECLINE", $"NEEDS {table.BuyoutStanding} STANDING",
+                            "KEEP THE EXISTING CLAIM", EscapeDismisses: false ), () => {
+                                if ( !sol.CharterOutpost( body ) ) { Notify( $"CHARTER REQUIRES {table.BuyoutStanding} STANDING" ); return false; }
+                                Notify( $"{name} / SHARED CHARTER SIGNED" );
+                                return true;
+                            }, () => true, () => sol.OutpostOwner( body ) == owner && !sol.SharedOutpost( body ) ) );
+                        return true;
+                    }, () => sol.OutpostOwner( body ) == owner && !sol.SharedOutpost( body ) ) );
             }
         }
     }

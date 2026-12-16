@@ -158,8 +158,24 @@ internal sealed partial class FleetSimulation {
     }
 
     // What a body's rated array output delivers: in a campaign, economy.json's share of it, raised or lowered by its sunlight.
-    internal int SolarYield( int rated, int body ) =>
-        FrontierProgression ? rated * Economy.SolarYieldPercent * ArraySunlight( body ) / 10_000 : rated;
+    internal int SolarYield( int rated, int body ) {
+        if ( !FrontierProgression || rated <= 0 ) return rated;
+        int efficiency = Economy.SolarYieldPercent;
+        if ( ResearchCatalog.Current.TryResolve( "solar.foils", out var foils ) && Researched( foils ) ) efficiency += 15;
+        if ( ResearchCatalog.Current.TryResolve( "sol.superconducting-logic", out var logic ) && Researched( logic ) ) efficiency += 10;
+        return rated * efficiency * ArraySunlight( body ) / 10_000;
+    }
+
+    internal int ReactorOutput( int body ) => SiteActive( body, PlanetFacility.SurfaceReactor )
+        ? SiteOutput( body, PlanetFacility.SurfaceReactor ) : 0;
+    internal int ReactorIncome {
+        get {
+            int sum = 0;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+                if ( _sites.Online( PlanetFacility.SurfaceReactor, body, Tick ) ) sum += ReactorOutput( body );
+            return sum;
+        }
+    }
 
     // Every online array's and soletta's delivered output.
     internal int SolarIncome {

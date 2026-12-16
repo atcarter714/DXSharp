@@ -148,6 +148,8 @@ internal sealed partial class FleetSimulation : ICombatRules {
     internal void ApplyHullDamage( int ship, int damage ) => _weapons.ApplyHullDamage( ship, damage );
 
     // The weapon each ship carries this tick, with the player's research bonuses folded in.
+    internal int WeaponRangeScale => TrueScale ? 20 : 1;
+
     private WeaponProfile Weapon( int ship ) {
         int side = SideOf( ship );
         if ( !Frontier ) {
@@ -156,12 +158,14 @@ internal sealed partial class FleetSimulation : ICombatRules {
         }
         var design = Loadout( ship );
         float range = design.Range + (side == 0 ? FireControlRange : 0);
+        range *= WeaponRangeScale;
         int damage = design.Damage + (side == 0 ? FireControlDamage : 0) + (Math.Max( 0, NavalWeight( Role( SquadronOf( ship ) ) ) - 1 ) * 7);
         var effect = design.ShotEffect;
         if ( side == (int)FactionId.Sol && effect == EffectStyle.Pulse && PlayerFaction.PulseEffect is { } researched ) effect = researched;
         return new( design.Weapon, range, damage, design.Reload, effect, design.Family );
     }
 
+    bool ICombatRules.TrueScale => TrueScale;
     int ICombatRules.Tick => Tick;
     int ICombatRules.SlotsInUse => Count;
     bool ICombatRules.IsHostile( int faction, int toward ) => IsHostile( faction, toward );
@@ -186,7 +190,11 @@ internal sealed partial class FleetSimulation : ICombatRules {
         for ( int ship = 0; ship < Count; ++ship ) {
             if ( Retired( _ships.Orders[ship].Pursuit ) )
                 _ships.Orders[ship] = EndPursuit( new( SquadronOf( ship ), ship ), _ships.Orders[ship], _ships.Positions[ship] );
-            if ( Targets( _ships.Orders[ship] ) ) ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
+            if ( Targets( _ships.Orders[ship] ) ) {
+                if ( Frontier && Alive( ship ) && SideOf( ship ) == 0 )
+                    _ships.Orders[ship] = ResumeOrbit( new( SquadronOf( ship ), ship ), _ships.Positions[ship] );
+                else ClearTarget( ref _ships.Orders[ship], _ships.Positions[ship] );
+            }
         }
 
         bool Retired( int contact ) => (uint)(contact - 1 - first) < (uint)count;

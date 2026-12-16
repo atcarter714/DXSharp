@@ -27,6 +27,7 @@ internal sealed class OrganizationStore {
     internal int Week, Decisions, Trades, Exchanges, Disputes, Settlements, Seized;
     // The bodies each organization holds as outposts, a bit per body; the claim ship each has out (-1 for none), and the
     // weeks Sol's warships have held each outpost body in a row.
+    internal ulong LicensedOutposts;
     internal readonly ulong[] Outposts = new ulong[Count];
     internal readonly int[] ClaimShip = [-1, -1];
     internal readonly int[] Siege = new int[64];

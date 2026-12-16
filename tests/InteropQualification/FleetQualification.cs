@@ -1270,6 +1270,18 @@ internal static class FleetQualification {
                      fleet.TrackedRouteTarget( unit, 1 ) is { } current && prior != current ) sawMovingIntercept = true;
             }
             fleet.Step( );
+            RecordAttackEndings( );
+            for ( int ship = 0; ship < fleet.Count; ++ship ) {
+                if ( !fleet.Alive( ship ) ) continue;
+                var faction = fleet.FactionOf( ship );
+                var loadout = fleet.Loadout( ship );
+                sawRaiders |= faction == FactionId.Raiders;
+                sawRival |= faction == FactionId.Rival;
+                sawRailBypass |= fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Corvette &&
+                    fleet.Armor( ship ) < loadout.Armor && fleet.Shield( ship ) == loadout.Shield;
+            }
+        }
+        void RecordAttackEndings( ) {
             for ( int squad = 0; squad < Math.Min( fleet.SquadCount, attacking.Length ); ++squad ) {
                 if ( !fleet.IsPlayerSquad( squad ) || fleet.Role( squad ) != HullRole.Corvette || fleet.ShipCount( squad ) == 0 ) continue;
                 var plan = fleet.Plan( new( squad ) );
@@ -1282,18 +1294,12 @@ internal static class FleetQualification {
                 }
                 attacking[squad] = plan.Order == FlightOrder.Attack;
             }
-            for ( int ship = 0; ship < fleet.Count; ++ship ) {
-                if ( !fleet.Alive( ship ) ) continue;
-                var faction = fleet.FactionOf( ship );
-                var loadout = fleet.Loadout( ship );
-                sawRaiders |= faction == FactionId.Raiders;
-                sawRival |= faction == FactionId.Rival;
-                sawRailBypass |= fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Corvette &&
-                    fleet.Armor( ship ) < loadout.Armor && fleet.Shield( ship ) == loadout.Shield;
-            }
         }
         // Half a minute on, each corvette still in the orbit it took up after its last fight is still at that planet.
-        for ( int i = 0; i < 1800; ++i ) fleet.Step( );
+        for ( int i = 0; i < 1800; ++i ) {
+            fleet.Step( );
+            RecordAttackEndings( );
+        }
         for ( int squad = 0; squad < Math.Min( fleet.SquadCount, settled.Length ); ++squad ) {
             int at = settled[squad].Host;
             if ( at == 0 || fleet.ShipCount( squad ) == 0 || fleet.Plan( new( squad ) ) is not { Order: FlightOrder.Orbit } plan || plan.Body != at ) continue;
@@ -1301,7 +1307,16 @@ internal static class FleetQualification {
                 "a corvette in orbit after a fight keeps pace with its planet" );
             sawHeldOrbit = true;
         }
-        Require( sawHeldOrbit, "a corvette settles into orbit at the planet where its fight ended" );
+        if ( !fleet.Won ) {
+            Console.WriteLine( $"Frontier combat at tick {fleet.Tick} with {fleet.ShotsFired} shots, {fleet.Ore} ore, {fleet.Energy} energy, and {fleet.ShipsLaunched} ships launched." );
+            for ( int ship = 0; ship < fleet.Count; ++ship ) {
+                if ( !fleet.Alive( ship ) ) continue;
+                int squad = fleet.SquadronOf( ship );
+                var unit = new FleetSelection( squad, ship );
+                Console.WriteLine( $"  {ship}/{squad} {fleet.FactionOf( ship )} {fleet.Role( squad )} {fleet.SolPhase( ship )} in {fleet.SolBody( ship )}, deltaV {fleet.SolDeltaV( ship ):F2}, HP {fleet.Hull( ship )}, {fleet.Plan( unit )}" );
+            }
+        }
+        Require( sawHeldOrbit, $"a corvette settles into orbit at the planet where its fight ended (won {fleet.Won}, raids {fleet.ActiveRaids}, hostile hulls {fleet.AmberCount})" );
         Require( sawRaiders && sawRival && sawRailBypass && sawMovingIntercept && fleet.Won && fleet.ActiveRaids == 2 &&
             fleet.Dispatch( fleet.DispatchCount - 1 ) == FrontierEvent.Secured,
             "pirates and rival military participate in both raids, piercing weapons work, and the frontier can be secured" );
@@ -2949,8 +2964,10 @@ internal static class FleetQualification {
         }
         bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy;
         int energy = bought.Energy;
+        Require( bought.CharterOutpost( target ) && bought.SharedOutpost( target ) && bought.OutpostOwner( target ) == org,
+            "a shared charter opens development while the organization keeps its outpost" );
         Require( bought.BuyoutBlock( target ) is null && bought.BuyOutpost( target ) && bought.Energy == energy - table.BuyoutCost &&
-            bought.OutpostOwner( target ) == -1 && bought.OutpostsBoughtOut == 1,
+            bought.OutpostOwner( target ) == -1 && bought.OutpostsBoughtOut == 1 && !bought.SharedOutpost( target ),
             $"after {lots} rounds of trade the {bought.OrganizationName( org )} sells its {bought.BodyName( target )} outpost for {table.BuyoutCost} energy" );
 
         int standing = sim.Standing( org );
@@ -3355,17 +3372,25 @@ internal static class FleetQualification {
             fleet.RescueUnderWay( scout ) && fleet.RescueBlock( selected ) == "TANKER ALREADY ON THE WAY" && !fleet.AvailableTanker( tanker ),
             "TANKER RESCUE sends that tanker to the scout once" );
         double shortfall = scoutDrive.FullTons - flight.Tons[scout];
-        Require( Math.Abs( flight.CargoTons[tanker] - shortfall * FleetSimulation.DeliveryMargin ) < 1e-6 &&
-            flight.DeltaVLeft( tanker ) > FleetBattler.Orbits.Drive.Hulls["Tanker"].FullDeltaV + 4,
-            "the tanker loads the scout's shortfall plus a margin, which leaves it light enough for Mars" );
+        var tankerDrive = FleetBattler.Orbits.Drive.Hulls["Tanker"];
+        double expected = Math.Min( tankerDrive.CargoCapacity, tankerDrive.PropellantTons * FleetSimulation.DeliveryReturnShare +
+            shortfall * FleetSimulation.DeliveryMargin );
+        Require( Math.Abs( flight.CargoTons[tanker] - expected ) < 1e-6 && flight.DeltaVLeft( tanker ) > tankerDrive.FullDeltaV,
+            "the tanker leaves port with the delivery and a separate return reserve" );
         int deliveries = fleet.CompletedFuelDeliveries, sent = fleet.Tick;
-        double cargo = flight.CargoTons[tanker];
-        AdvanceUntil( fleet, ( ) => fleet.CompletedFuelDeliveries > deliveries, "the tanker reaches Mars and transfers propellant", Pacing.Ticks( 1000 ) );
-        double delivered = cargo - flight.CargoTons[tanker];
+        double cargoDelivered = fleet.DeliveredPropellantTons;
+        int limit = fleet.Tick + Pacing.Ticks( 1000 );
+        while ( fleet.Tick < limit && fleet.CompletedFuelDeliveries == deliveries ) fleet.Step( );
+        Require( fleet.CompletedFuelDeliveries > deliveries, $"the tanker reaches Mars and transfers propellant ({fleet.SolPhase( tanker )}, body {fleet.SolBody( tanker )}, drive {fleet.SolDeltaV( tanker ):F2} km/s, cargo {fleet.FuelCargo( tanker ):F0} t, scout {fleet.SolPhase( scout )}, abandoned {fleet.AbandonedFuelDeliveries}, route {fleet.Plan( new( fleet.SquadronOf( tanker ), tanker ) )})" );
+        double delivered = fleet.DeliveredPropellantTons - cargoDelivered;
         Require( !fleet.NeedsPropellant( scout ) && delivered > 0 && !fleet.RescueUnderWay( scout ),
             "the scout is refuelled from the tanker's hold and the delivery ends" );
-        Console.WriteLine( $"PASS: tanker rescue (Frontier, seed 37: a tanker from Earth reached a scout at 5% propellant at Mars in " +
-            $"{(fleet.Tick - sent) / (double)Pacing.Ticks( 1 ):F0} days and delivered {delivered:F0} t)." );
+        int deliveryDays = (fleet.Tick - sent) / Pacing.TicksPerDay;
+        var tankerUnit = new FleetSelection( fleet.SquadronOf( tanker ), tanker );
+        Require( fleet.SolDeltaV( tanker ) > 0 && fleet.Orbit( tankerUnit, home ), "the tanker can plot its return after delivering" );
+        AdvanceUntil( fleet, () => fleet.SolBody( tanker ) == home && fleet.SolPhase( tanker ) == PilotPhase.Arrived,
+            "the tanker reaches its supply port after the Mars rescue", Pacing.Ticks( 1500 ) );
+        Console.WriteLine( $"PASS: Earth–Mars tanker rescue delivered {delivered:F0} t after {deliveryDays} days, then returned to Earth." );
     }
 
     // AUTO work: yard-launched prospectors and tankers start on it, a player's order takes a squad off it, and turning

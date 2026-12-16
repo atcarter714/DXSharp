@@ -28,7 +28,7 @@ internal static class HudSprites {
         PlanetFacility.Yard => HudSprite.Yard, PlanetFacility.Solar => HudSprite.Solar, PlanetFacility.Habitat => HudSprite.Habitat,
         PlanetFacility.Observatory => HudSprite.Observatory, PlanetFacility.Skimmer => HudSprite.Skimmer,
         PlanetFacility.SurfaceStore => HudSprite.SurfaceStore, PlanetFacility.OrbitalStore => HudSprite.OrbitalStore,
-        PlanetFacility.Soletta => HudSprite.Soletta, PlanetFacility.Platform => HudSprite.Platform,
+        PlanetFacility.SurfaceReactor => HudSprite.Solar, PlanetFacility.Soletta => HudSprite.Soletta, PlanetFacility.Platform => HudSprite.Platform,
         PlanetFacility.MassDriver => HudSprite.MassDriver, PlanetFacility.Hydroponics => HudSprite.Hydroponics,
         PlanetFacility.Greenhouse => HudSprite.Greenhouse, PlanetFacility.Bioreactor => HudSprite.Bioreactor,
         PlanetFacility.ComputeStation => HudSprite.ComputeStation,
@@ -52,7 +52,7 @@ internal static class HudSprites {
     // The colour a structure's icon takes: what it makes or does.
     internal static SiteRole Role( PlanetFacility facility ) => facility switch {
         PlanetFacility.Mine or PlanetFacility.Skimmer or PlanetFacility.MassDriver => SiteRole.Ore,
-        PlanetFacility.Solar or PlanetFacility.Soletta => SiteRole.Energy,
+        PlanetFacility.Solar or PlanetFacility.Soletta or PlanetFacility.SurfaceReactor => SiteRole.Energy,
         PlanetFacility.Lab or PlanetFacility.Observatory or PlanetFacility.Datacenter or PlanetFacility.ComputeStation => SiteRole.Science,
         PlanetFacility.Hydroponics or PlanetFacility.Greenhouse or PlanetFacility.Bioreactor => SiteRole.Food,
         PlanetFacility.Habitat => SiteRole.People,

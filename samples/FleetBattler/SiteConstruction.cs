@@ -30,7 +30,7 @@ internal sealed partial class FleetSimulation {
         PlanetFacility.Yard, PlanetFacility.Depot, PlanetFacility.Solar, PlanetFacility.Habitat,
         PlanetFacility.SurfaceStore, PlanetFacility.OrbitalStore, PlanetFacility.Soletta, PlanetFacility.Platform, PlanetFacility.MassDriver,
         PlanetFacility.Hydroponics, PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter,
-        PlanetFacility.ComputeStation
+        PlanetFacility.ComputeStation, PlanetFacility.SurfaceReactor
     ];
     internal SiteOrder LastStartedSite { get; private set; }
     // Sites set aside when their constructor took another order or was lost, for the alert feed.
@@ -45,7 +45,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // Emergency commissioning uses extra prefabricated hardware when the grid cannot supply the startup draw.
-    internal bool EmergencySolar( PlanetFacility facility ) => facility == PlanetFacility.Solar && PowerShortage;
+    internal bool EmergencySolar( PlanetFacility facility ) => facility is (PlanetFacility.Solar or PlanetFacility.SurfaceReactor) && PowerShortage;
     internal ResourceCost ConstructionCost( PlanetFacility facility ) {
         var cost = SitePlan( facility ).Cost;
         return EmergencySolar( facility ) ? cost with { Ore = cost.Ore + 2 * cost.Energy, Energy = 0 } : cost;
@@ -176,7 +176,7 @@ internal sealed partial class FleetSimulation {
         if ( body <= 0 || body >= _bodyStore.Poses.Length || !Planet( body ).Surveyed ) return "SURVEY THIS BODY FIRST";
         if ( !FitsBody( body, facility ) ) return "INCOMPATIBLE BODY TYPE";
         // A belt organization's outpost keeps Sol from building there until Sol buys it out or takes it.
-        if ( OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
+        if ( !SharedOutpost( body ) && OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
         if ( SiteRemaining( body, facility ) >= 0 ) return SitePaused( body, facility ) ? ResumeBlock( body, unit ) : "SITE ALREADY ASSIGNED";
         var plan = SitePlan( facility );
         int used = OccupiedSlots( body, plan.Layer );

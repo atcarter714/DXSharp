@@ -288,10 +288,12 @@ internal sealed partial class FleetHud {
                 int satelliteRow = 0;
                 for ( int moon = host + 1; moon < i; ++moon )
                     if ( pinnedMoons[moon] && fleet.CatalogBody( moon ).Parent == host ) ++satelliteRow;
-                float edge = MathF.Max( parent.Z, _canvas.TextWidth( fleet.BodyName( host ).Length, 1 ) / 2 ) + 12;
+                float orbitPixels = (float)(fleet.Physical.Ephemeris.Orbits[i].Apoapse / (frame.WorldPerPixel * _canvas.Scale));
+                float edge = MathF.Max( MathF.Min( orbitPixels, 116 ), MathF.Max( parent.Z,
+                    _canvas.TextWidth( fleet.BodyName( host ).Length, 1 ) / 2 ) ) + 12;
                 y = parent.Y + 6 + 26 * satelliteRow;
                 x = parent.X + edge;
-                if ( x + textWidth > layout.Width || layout.Blocks( new( x + textWidth / 2, y ), fleet, frame.Planet ) )
+                if ( parent.X > layout.Width * .62f )
                     x = parent.X - edge - textWidth;
             }
             var labelBox = new Vector4( x - 4, y - 3, textWidth + 8, 7 * _canvas.GlyphPitch( 1 ) / _canvas.Scale + 6 );
@@ -865,9 +867,10 @@ internal sealed partial class FleetHud {
         for ( int other = 0; other < fleet.Count; ++other ) {
             if ( other == ship || !fleet.Alive( other ) ) continue;
             var delta = WorldPoint.Delta( fleet.Positions[other], origin );
-            if ( delta.LengthSquared() > range * range ) continue;
+            if ( delta.LengthSquared() > range * range || !fleet.CanSeeContacts && fleet.SideOf( other ) != fleet.SideOf( ship ) ) continue;
             ++contacts;
-            var tint = fleet.SideOf( other ) == 0 ? SpaceDraw.Cyan : SpaceDraw.Amber;
+            var tint = fleet.IsHostile( fleet.SideOf( ship ), fleet.SideOf( other ) ) ? HostileTint :
+                fleet.SideOf( other ) == fleet.SideOf( ship ) ? SpaceDraw.Cyan : Label;
             _canvas.Rect( cx + delta.X / range * radius - 2, cy - delta.Y / range * radius - 2, 4, 4, tint, 3 );
         }
         _canvas.Rect( cx - 2, cy - 2, 5, 5, White, 3 );

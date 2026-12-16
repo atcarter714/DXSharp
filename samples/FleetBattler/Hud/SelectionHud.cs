@@ -44,7 +44,8 @@ internal sealed partial class FleetHud {
                 FleetSimulation.IsWarship( role ) ? EnergyTint : ScienceTint );
             _canvas.FitText( definition.Purpose, x + 74, y + 32, 212, .8f, Label );
             var order = fleet.Plan( unit );
-            var phase = PhaseName( navigation );
+            var phase = navigation == NavigationPhase.Parked && fleet.TrueScale && order.Body > 0 &&
+                fleet.Physical.Ephemeris.SphereOfInfluence[order.Body] <= 0 ? "HOLD STATION" : PhaseName( navigation );
             string position = order.Body >= 0 ? fleet.BodyName( order.Body ) : order.Target >= 0 ? "HOSTILE CONTACT" : "OPEN SPACE";
             _canvas.FitText( $"{position} / {phase}", x + 74, y + 43, 212, 1, SpaceDraw.Cyan );
         } else {

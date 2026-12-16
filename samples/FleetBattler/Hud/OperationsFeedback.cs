@@ -108,7 +108,7 @@ internal sealed partial class FleetHud {
         if ( fleet.TrueScale )
             for ( int i = 1; i < owner.Length; ++i ) {
                 if ( owner[i] != i || i == frame.Planet || i == frame.TrackedBody || fleet.CatalogBody( i ).Parent is not (> 0 and var host) ) continue;
-                if ( fleet.Physical.Ephemeris.Orbits[i].Apoapse < AnnotationFold * frame.WorldPerPixel * _canvas.Scale )
+                if ( pinnedMoons[i] || fleet.Physical.Ephemeris.Orbits[i].Apoapse < AnnotationFold * frame.WorldPerPixel * _canvas.Scale )
                     owner[i] = host;
             }
         for ( int i = 0; i < owner.Length; ++i ) while ( owner[owner[i]] != owner[i] ) owner[i] = owner[owner[i]];

@@ -23,14 +23,16 @@ internal sealed partial class FleetSimulation {
         var pilots = _pilots!;
         double capacity = ShipDrive( ship ).PropellantTons;
         double driveFuel = Math.Max( 0, flight.Tons[ship] - flight.InertTons( ship ) );
-        bool stranded = pilots.Phase[ship] == PilotPhase.Stranded;
-        if ( !stranded && driveFuel >= capacity * LowPropellantFraction ) return;
+        var phase = pilots.Phase[ship];
+        bool stranded = phase == PilotPhase.Stranded;
+        bool closing = phase is PilotPhase.Closing or PilotPhase.Capturing;
+        if ( !stranded && driveFuel >= capacity * (closing ? .45 : LowPropellantFraction) ) return;
         double reserve = 0;
-        if ( !stranded && FuelRecipient( new( SquadronOf( ship ), ship ) ) is >= 0 and var recipient ) {
+        if ( FuelRecipient( new( SquadronOf( ship ), ship ) ) is >= 0 and var recipient ) {
             double targetFull = ShipDrive( recipient ).FullTons + flight.CargoTons[recipient];
             reserve = Math.Max( 0, targetFull - flight.Tons[recipient] );
         }
-        double refillTarget = stranded ? capacity : capacity * .45;
+        double refillTarget = stranded ? capacity : capacity * (closing ? .70 : .45);
         if ( FeedDriveFromHold( flight, ship, refillTarget, reserve ) > 0 && stranded )
             pilots.Assign( flight, ship, pilots.Goal[ship] );
     }
@@ -68,7 +70,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // Share of the recipient's shortfall a tanker loads on top, for what its own drive and the recipient's drift use up.
-    internal const double DeliveryMargin = 1.25;
+    internal const double DeliveryMargin = 1.25, DeliveryReturnShare = .12;
 
     // A tanker leaving port unloads excess propellant to improve its range and leave room for its own reserve.
     private void LoadForDelivery( int donor, int recipient ) {
@@ -77,7 +79,8 @@ internal sealed partial class FleetSimulation {
         if ( flight.CargoCapacity[donor] <= 0 || flight.Mode[donor] != FlightMode.Coast || !RefuelsAt( flight.Body[donor] ) ||
              pilots.Phase[donor] is not (PilotPhase.Planning or PilotPhase.Arrived or PilotPhase.Trimming) ) return;
         double full = ShipDrive( recipient ).FullTons + flight.CargoTons[recipient];
-        double load = Math.Min( flight.CargoCapacity[donor], Math.Max( 0, full - flight.Tons[recipient] ) * DeliveryMargin );
+        double reserve = RefuelsAt( flight.Body[recipient] ) ? 0 : ShipDrive( donor ).PropellantTons * DeliveryReturnShare;
+        double load = Math.Min( flight.CargoCapacity[donor], Math.Max( 0, full - flight.Tons[recipient] ) * DeliveryMargin + reserve );
         double unload = flight.CargoTons[donor] - load;
         if ( unload <= 0 ) return;
         flight.CargoTons[donor] = load;
@@ -188,10 +191,7 @@ internal sealed partial class FleetSimulation {
     // propellant; this is a conservative sharing policy, not a guaranteed return budget.
     internal static double SharePropellant( FlightStore flight, int donor, int recipient, double recipientFullTons ) {
         if ( donor == recipient || (uint)donor >= (uint)flight.Count || (uint)recipient >= (uint)flight.Count ||
-             flight.Mode[donor] != FlightMode.Coast || flight.Mode[recipient] != FlightMode.Coast ||
-             flight.Body[donor] != flight.Body[recipient] ||
-             (flight.Position[donor] - flight.Position[recipient]).Length > 15 ||
-             (flight.Velocity[donor] - flight.Velocity[recipient]).Length > .020 ) return 0;
+             !CanTransferFuel( flight, donor, recipient ) ) return 0;
         double cargo = flight.CargoTons[donor];
         double available = flight.CargoCapacity[donor] > 0 ? cargo : Math.Max( 0, flight.Tons[donor] - flight.InertTons( donor ) ) * .5;
         double amount = Math.Min( available, Math.Max( 0, recipientFullTons + flight.CargoTons[recipient] - flight.Tons[recipient] ) );
@@ -201,6 +201,12 @@ internal sealed partial class FleetSimulation {
         flight.Tons[recipient] += amount;
         return amount;
     }
+
+    private static bool CanTransferFuel( FlightStore flight, int donor, int recipient ) =>
+        flight.Mode[donor] == FlightMode.Coast && flight.Mode[recipient] == FlightMode.Coast &&
+        flight.Body[donor] == flight.Body[recipient] &&
+        (flight.Position[donor] - flight.Position[recipient]).LengthSquared <= 15 * 15 &&
+        (flight.Velocity[donor] - flight.Velocity[recipient]).LengthSquared <= .020 * .020;
 
     private void AdvanceFuelRendezvous( ) {
         if ( !TrueScale ) return;
@@ -213,13 +219,14 @@ internal sealed partial class FleetSimulation {
             int recipient = order.FuelTarget - 1;
             bool valid = Alive( recipient ) && ShipGeneration( recipient ) == order.FuelGeneration &&
                 SideOf( donor ) == 0 && SideOf( recipient ) == 0;
-            if ( valid && pilots.Phase[donor] == PilotPhase.Stranded ) {
+            bool ready = valid && CanTransferFuel( flight, donor, recipient );
+            if ( valid && !ready && pilots.Phase[donor] == PilotPhase.Stranded ) {
                 // The donor can't make the trip (or ran its own tanks dry on the way): end the delivery so the ship it
                 // was flying to can call another tanker, and so the donor shows up as a ship needing rescue itself.
                 ++AbandonedFuelDeliveries;
                 LastAbandonedRecipient = recipient;
                 valid = false;
-            } else if ( valid && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
+            } else if ( valid && !ready && pilots.Phase[donor] != PilotPhase.Arrived ) continue;
             if ( valid ) {
                 double full = ShipDrive( recipient ).FullTons;
                 if ( flight.Tons[recipient] < full + flight.CargoTons[recipient] && (flight.CargoTons[donor] > 0 || flight.CargoCapacity[donor] == 0 && flight.Tons[donor] > flight.InertTons( donor )) ) {
@@ -230,6 +237,9 @@ internal sealed partial class FleetSimulation {
                         pilots.Assign( flight, donor, PilotGoal.Meet( recipient, 5 ) );
                         continue;
                     }
+                    // Move the remaining reserve into the drive before planning the next leg.
+                    if ( flight.CargoCapacity[donor] > 0 )
+                        FeedDriveFromHold( flight, donor, ShipDrive( donor ).PropellantTons, 0 );
                     ++CompletedFuelDeliveries;
                     DeliveredPropellantTons += amount;
                     if ( pilots.Phase[recipient] == PilotPhase.Stranded )

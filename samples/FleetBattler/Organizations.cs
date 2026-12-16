@@ -242,6 +242,7 @@ internal sealed partial class FleetSimulation {
             }
         }
         SiegeOutposts( );
+        if ( ExpansionActive ) CollectCharterIncome( );
         for ( int org = 0; org < OrganizationCount; ++org ) Produce( org );
         for ( int org = 0; org < OrganizationCount; ++org ) {
             ulong state = DecisionSeed( org, week );

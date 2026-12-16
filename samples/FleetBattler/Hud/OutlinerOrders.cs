@@ -28,6 +28,8 @@ internal sealed partial class FleetHud {
             FleetDuty.Refit => $"REFIT AT {at}{eta}",
             FleetDuty.Return => $"RETURN TO {at}{eta}",
             FleetDuty.FuelRun => "FUEL DELIVERY",
+            FleetDuty.Orbiting when arrival.Status == ArrivalStatus.Parked && fleet.TrueScale && body > 0 &&
+                fleet.Physical.Ephemeris.SphereOfInfluence[body] <= 0 && fleet.CatalogBody( body ).Parent == arrival.Body => $"AT {at}",
             FleetDuty.Orbiting when arrival.Status == ArrivalStatus.Parked => arrival.Body >= 0 ? $"ORBIT {fleet.BodyName( arrival.Body )}" : "PARKED",
             FleetDuty.Orbiting => ArrivalCaption( arrival, fleet, speed ),
             FleetDuty.Transfer when arrival.Status == ArrivalStatus.Settling => $"INSERTION AT {at}",

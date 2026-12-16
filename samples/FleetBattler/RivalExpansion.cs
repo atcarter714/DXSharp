@@ -41,6 +41,25 @@ internal sealed partial class FleetSimulation {
         return -1;
     }
 
+    internal const int CharterIncome = 3;
+    internal bool SharedOutpost( int body ) => OutpostOwner( body ) >= 0 && (_orgs.LicensedOutposts & (1ul << body)) != 0;
+
+    internal bool CharterOutpost( int body ) {
+        int org = OutpostOwner( body );
+        if ( org < 0 || SharedOutpost( body ) || Orgs.Standing[org] < Expansion.BuyoutStanding ) return false;
+        _orgs.LicensedOutposts |= 1ul << body;
+        return true;
+    }
+
+    private void CollectCharterIncome( ) {
+        for ( int org = 0; org < OrganizationCount; ++org ) {
+            int royalty = BitOperations.PopCount( _orgs.LicensedOutposts & _orgs.Outposts[org] ) * CharterIncome;
+            int transfer = Math.Min( royalty, Math.Min( _orgs.Energy[org], Math.Max( 0, ResourceCapacity.Energy - Energy ) ) );
+            _orgs.Energy[org] -= transfer;
+            Energy += transfer;
+        }
+    }
+
     internal int OutpostCount( int org ) => BitOperations.PopCount( Orgs.Outposts[org] );
     internal ulong OutpostsOf( int org ) => ExpansionActive ? Orgs.Outposts[org] : 0;
     // The body org's claim ship is bound for, or -1.
@@ -123,6 +142,7 @@ internal sealed partial class FleetSimulation {
             while ( held != 0 ) {
                 int body = BitOperations.TrailingZeroCount( held );
                 held &= held - 1;
+                if ( SharedOutpost( body ) ) { _orgs.Siege[body] = 0; continue; }
                 var (_, guard) = PortWatch( body );
                 if ( guard - PlatformGuard( body ) <= table.OutpostGuard ) { _orgs.Siege[body] = 0; continue; }
                 if ( ++_orgs.Siege[body] < table.SeizeWeeks ) continue;
@@ -151,6 +171,7 @@ internal sealed partial class FleetSimulation {
         Energy -= Expansion.BuyoutCost;
         _orgs.Energy[org] = Math.Min( Belt.Charters[org].EnergyStorage, _orgs.Energy[org] + Expansion.BuyoutCost );
         _orgs.Outposts[org] &= ~(1ul << body);
+        _orgs.LicensedOutposts &= ~(1ul << body);
         _orgs.Siege[body] = 0;
         ++_orgs.BoughtOut;
         LastTaken = (org, body);
@@ -166,6 +187,8 @@ internal sealed partial class FleetSimulation {
 
     private void AppendExpansion( Action<uint> append ) {
         if ( !ExpansionActive ) return;
+        append( (uint)_orgs.LicensedOutposts );
+        append( (uint)(_orgs.LicensedOutposts >> 32) );
         foreach ( ulong held in _orgs.Outposts ) { append( (uint)held ); append( (uint)(held >> 32) ); }
         foreach ( int body in _orgs.ClaimShip ) append( (uint)body );
         foreach ( int weeks in _orgs.Siege ) if ( weeks != 0 ) append( (uint)weeks );

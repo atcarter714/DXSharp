@@ -9,6 +9,7 @@ internal readonly record struct WeaponProfile( WeaponKind Kind, float Range, int
 // The campaign rules weapons need but don't own: diplomacy, research, crew orders and fleet bookkeeping.
 internal interface ICombatRules {
     int Tick { get; }
+    bool TrueScale => false;
     // Ship slots in use. Slots past this have never held a ship.
     int SlotsInUse { get; }
     bool IsHostile( int faction, int toward );
@@ -54,7 +55,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
             int preferred = (ships.Orders[ship].Detached ? ships.Orders[ship].Enemy : squads[ships.SquadOf[ship]].Order.Enemy) - 1;
             bool canAutoFire = !frontier || rules.CanAutoFire( ship );
             int target = Alive( preferred ) && rules.IsHostile( side, SideOf( preferred ) ) &&
-                WorldPoint.DistanceSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
+                RangeSquared( ships.Positions[preferred], ships.Positions[ship] ) <= weapon.Range * weapon.Range
                 ? preferred : canAutoFire ? FocusTarget( ship, side, weapon.Range, combatOnly: frontier && side == (int)FactionId.Raiders ) : -1;
             if ( target < 0 ) continue;
             // Kinetic rounds skip the shields; a missile's warhead puts half its damage past them.
@@ -106,6 +107,7 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
     // squad's volleys finish one ship and move to the next instead of spreading damage or wasting rounds. combatOnly skips
     // unarmed hulls. Searched cell by cell through the spatial grid, like ClosestHostile.
     internal int FocusTarget( int ship, int side, float range, bool combatOnly = false ) {
+        if ( rules.TrueScale ) return FocusInSystem( ship, side, range, combatOnly );
         var origin = ships.Positions[ship];
         var cell = grid.Cell( origin );
         int reach = (int)MathF.Ceiling( range / grid.CellSize ) + 1;
@@ -126,6 +128,26 @@ internal sealed class WeaponSystem( ShipStore ships, SquadStore squads, SpatialG
                     target = other;
                 }
             }
+        }
+        return target;
+    }
+
+    private float RangeSquared( WorldPoint a, WorldPoint b ) =>
+        rules.TrueScale ? WorldPoint.Delta( a, b ).LengthSquared( ) : WorldPoint.DistanceSquared( a, b );
+
+    // A ship-scale spatial grid is sparse at system scale. Probe actual ships, rather than
+    // hundreds of thousands of largely empty cells for a long-range weapon.
+    private int FocusInSystem( int ship, int side, float range, bool combatOnly ) {
+        var origin = ships.Positions[ship];
+        float limit = range * range, best = limit;
+        int target = -1, least = int.MaxValue;
+        for ( int other = 0; other < rules.SlotsInUse; ++other ) {
+            if ( !Alive( other ) || !rules.IsHostile( side, SideOf( other ) ) || combatOnly && !IsArmed( other ) ) continue;
+            float distance = RangeSquared( origin, ships.Positions[other] );
+            if ( distance >= limit ) continue;
+            int left = ships.Hull[other] + ships.Shield[other] + ships.Armor[other] - ships.Incoming[other] - ships.RailIncoming[other];
+            if ( left <= 0 || left > least || left == least && distance >= best ) continue;
+            (target, least, best) = (other, left, distance);
         }
         return target;
     }

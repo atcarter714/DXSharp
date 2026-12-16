@@ -53,6 +53,8 @@ internal sealed class SystemView {
     private readonly BattleEffect[] _glows = new BattleEffect[CelestialSystem.BodyCount];
     // Hostile squads marked on the map this frame.
     private readonly WorldPoint[] _intelPath = new WorldPoint[48];
+    private readonly double[] _intelTimes = new double[48];
+    private int _intelOrbitFrame;
     private FleetSimulation? _intelFleet;
     private CivilianContact? _intelTraffic;
     private ForeignContact? _intelForeign;
@@ -503,12 +505,22 @@ internal sealed class SystemView {
         long wall = Environment.TickCount64;
         if ( fleet != _intelFleet || panels.InspectedTraffic != _intelTraffic || panels.InspectedForeign != _intelForeign || wall >= _intelRefresh ) {
             (_intelFleet, _intelTraffic, _intelForeign) = (fleet, panels.InspectedTraffic, panels.InspectedForeign);
-            _intelPoints = MapContacts.Forecast( fleet, _intelTraffic, _intelForeign, interpolation, _intelPath, out _intel );
+            _intelOrbitFrame = inspectedHaul is { } known && MapContacts.FilesFlightPlan( fleet, known ) ? known.OrbitFrame : 0;
+            _intelPoints = MapContacts.Forecast( fleet, _intelTraffic, _intelForeign, interpolation, _intelPath, out _intel,
+                _intelTimes, local: _intelOrbitFrame > 0 );
             _intelRefresh = wall + 200;
         }
-        Span<Vector2> intelPath = stackalloc Vector2[_intelPoints];
-        for ( int i = 0; i < intelPath.Length; ++i )
-            intelPath[i] = MapContacts.Place( _intelPath[i], scene.Origin, viewProjection, dimensions, out _ );
+        int firstPoint = 0;
+        if ( _intelPoints > 1 && double.IsFinite( _intelTimes[0] ) ) {
+            double now = fleet.SolNow - (1 - (double)interpolation) * 60 * Pacing.CalendarMinutesPerTick;
+            while ( firstPoint + 1 < _intelPoints && _intelTimes[firstPoint + 1] <= now ) ++firstPoint;
+        }
+        var anchor = _intelOrbitFrame > 0 ? fleet.VisualBody( _intelOrbitFrame, interpolation ).Center : default;
+        Span<Vector2> intelPath = stackalloc Vector2[_intelPoints - firstPoint];
+        for ( int i = 0; i < intelPath.Length; ++i ) {
+            var point = _intelPath[i + firstPoint];
+            intelPath[i] = MapContacts.Place( point.Offset( anchor.X, anchor.Y, anchor.Z ), scene.Origin, viewProjection, dimensions, out _ );
+        }
         if ( intelPath.Length > 0 && inspectedHaul is { OnScreen: true } tracked )
             intelPath[0] = tracked.Pixel;
         else if ( intelPath.Length > 0 && panels.InspectedForeign is { } tracking )

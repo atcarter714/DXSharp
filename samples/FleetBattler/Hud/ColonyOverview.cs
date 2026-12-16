@@ -138,8 +138,8 @@ internal sealed partial class FleetHud {
     private void CommodityDesk( FleetSimulation fleet, int view, float x, float y, float width ) {
         var buy = (Stockpile)view;
         int pressure = fleet.DeskPressure( buy );
-        _canvas.FitText( pressure > 0 ? $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} AT A LOSS / PRICE +{pressure}%"
-            : $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} AT A LOSS", x, y + 2, width, .95f, Label );
+        _canvas.FitText( pressure > 0 ? $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} / DEMAND +{pressure}%"
+            : $"COMMODITY DESK / BUY {FleetSimulation.DeskName( buy )} / ROTATE WHAT YOU SELL", x, y + 2, width, .95f, Label );
         Span<Stockpile> sellers = stackalloc Stockpile[(int)Stockpile.Count];
         int count = DeskSellers( fleet, view, sellers );
         float button = (width + 4) / count - 4;

@@ -171,7 +171,7 @@ internal sealed partial class FleetHud {
             int remaining = fleet.ClimateRemaining( body );
             Button( x + 9, y + 61, 104, remaining > 0 ? $"CLIMATE {TimeLeft( remaining, speed ):c}" :
                 remaining == 0 ? "CLIMATE +20" : "CONDITION WORLD", remaining < 0 );
-        } else if ( !ShowsColonyPage( fleet, body ) ) {
+        } else if ( FoodButton( layout, fleet, body ) is null ) {
             text.TryWrite( $"S {surface}/{fleet.SurfaceWorkLimit( body )}  O {orbital}/{slots.Orbit}", out length );
             _canvas.Text( text[..length], x + 10, y + 68, 1, Label );
         }
@@ -216,7 +216,7 @@ internal sealed partial class FleetHud {
             float detailX = x + (singleLine ? width * .57f : 45);
             float detailWidth = x + width - detailX;
             float titleWidth = singleLine ? detailX - x - 49 : width - 77;
-            _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? "EMERGENCY SOLAR ARRAY" : plan.Name,
+            _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? $"EMERGENCY {plan.Name}" : plan.Name,
                 x + 45, titleY, titleWidth, textSize, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );
@@ -248,7 +248,8 @@ internal sealed partial class FleetHud {
                     PlanetFacility.SurfaceStore => (250, "ORE CAP / 100 ENERGY"),
                     PlanetFacility.OrbitalStore => (180, "ORE CAP / 250 ENERGY"),
                     PlanetFacility.Lab or PlanetFacility.Observatory => (fleet.SiteOutput( body, facility ), "SCI / CYCLE"),
-                    PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
+                    PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SolarYield( fleet.SiteOutput( body, facility ), body ), $"EN / CYCLE / {fleet.ArraySunlight( body )}% SUN"),
+                    PlanetFacility.SurfaceReactor => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
                     PlanetFacility.Platform => (fleet.SiteOutput( body, facility ), "GUARD RATING"),
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.FarmOutput( body, facility ), fleet.PowerShortage ? "FOOD/WK / BROWNOUT" : "FOOD / WEEK"),
@@ -261,7 +262,7 @@ internal sealed partial class FleetHud {
                 if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : fleet.Energy == 0 ? "REPAIR NEEDS POWER" : "REPAIRING")}", out length );
                 else if ( fleet.CrewShortfall( body, facility ) is { } shortHanded ) {
                     // Short of hands: say so in amber, so the reason for the low figure is on the row.
-                    text.TryWrite( $"+{(kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount):0.##} {shortHanded}", out length );
+                    text.TryWrite( $"+{(kindText.Contains( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount):0.##} {shortHanded}", out length );
                     _canvas.FitText( text[..length], detailX, detailY, detailWidth - 57, textSize, SpaceDraw.Amber );
                     continue;
                 }
@@ -269,7 +270,7 @@ internal sealed partial class FleetHud {
                     text.TryWrite( $"REFIT {fleet.NextUpgradeName( body, facility )} / {TimeLeft( upgrade, speed )}", out length );
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
                 else {
-                    decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
+                    decimal displayed = kindText.Contains( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
                     int level = fleet.SiteUpgradeLevel( body, facility );
                     text.TryWrite( $"+{displayed:0.##} {kindText}{(level > 0 ? LevelMarks[Math.Min( level, LevelMarks.Length - 1 )] : "")}", out length );
                 }

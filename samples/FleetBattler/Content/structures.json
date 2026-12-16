@@ -271,6 +271,22 @@
         { "name": "Cryogenic core", "requires": "sol.cryogenic-cmos" },
         { "name": "Superconducting core", "requires": "sol.superconducting-logic", "note": "An autonomous station needs no crew and no ground, so it can circle the gas and ice giants, where the coldest sites are. It goes by the body's bare temperature, not its surface's, and adds compute but not the datacenters' manufacturing cut." }
       ]
+    },
+    {
+      "id": "SurfaceReactor",
+      "name": "Surface fission plant",
+      "layer": "Surface",
+      "ore": 86,
+      "energy": 16,
+      "ticks": 420,
+      "output": 12,
+      "upgradeBonus": 8,
+      "buildRequires": "SurfaceEngineering",
+      "requires": "HeavyIndustry",
+      "upgradeOre": 65,
+      "upgradeEnergy": 20,
+      "upgradeTicks": 450,
+      "upgradeName": "Closed-cycle turbines"
     }
   ]
 }

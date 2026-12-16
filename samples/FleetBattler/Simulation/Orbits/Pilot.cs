@@ -6,7 +6,7 @@ namespace FleetBattler.Orbits;
 internal enum TransitObjective : byte { Fuel, Balanced, Time }
 
 internal readonly record struct PilotGoal( int Body, double Radius, int Ship = -1, double Standoff = 10, double BerthPhase = double.NaN,
-    double Epoch = 0, TransitObjective Objective = TransitObjective.Fuel, OrbitalElements? BerthOrbit = null ) {
+    double Epoch = 0, TransitObjective Objective = TransitObjective.Fuel, OrbitalElements? BerthOrbit = null, bool Engagement = false ) {
     internal static PilotGoal Orbit( int body, double radius ) => new( body, radius );
     internal static PilotGoal Meet( int ship, double standoff = 10 ) => new( -1, 0, ship, standoff );
     internal bool HasBerth => Radius > 0 && (BerthOrbit.HasValue || double.IsFinite( BerthPhase ));
@@ -110,7 +110,8 @@ internal static class Pilot {
     // there before the pilot trims again. Burns smaller than MinBurn (km/s) aren't worth flying.
     private const double Tolerance = .02, Hold = .05, MinBurn = 5e-4;
     // Station-keeping trims are far smaller: a centimetre a second, enough to keep a held station for many orbits.
-    private const double KeepBurn = 1e-5;
+    private const double KeepBurn = .00025;
+    private const double BerthBurn = 1e-5;
     // An orbit rounder than this has no apsis worth waiting for.
     private const double Circle = .005;
     // The slowest a ship leaves a planet's sphere, so a climb to a radius near the planet's own still gets out.
@@ -901,7 +902,13 @@ internal static class Pilot {
     private static void Close( in Context c ) {
         var (position, velocity) = c.TargetAt( c.Now );
         double distance = (c.Position - position).Length, drift = (c.Velocity - velocity).Length;
-        double beside = (c.Position - (position + velocity.Normalized * c.Standoff)).Length;
+        var target = position + velocity.Normalized * c.Standoff;
+        double beside = (c.Position - target).Length;
+        if ( c.Goal.Engagement && beside >= c.Standoff * .55 && beside <= c.Standoff * 1.35 && drift < .1 ) {
+            c.Phase = PilotPhase.Arrived;
+            c.Leg = default;
+            return;
+        }
         double near = Math.Max( c.Standoff * .5, 5 ), slow = .005, around = c.Standoff;
         // A held station swings a little about its place, as two orbits a few kilometres apart do, so it holds with slack.
         if ( c.Phase == PilotPhase.Arrived ) (near, slow, around) = (near * 4, slow * 4, around * 3);
@@ -919,7 +926,7 @@ internal static class Pilot {
             c.Leg = default;
             if ( c.Goal.BerthOrbit is not null ) return;
             if ( c.CircularBerth ) KeepBerth( c );
-            else Keep( c, position + velocity.Normalized * c.Standoff, velocity );
+            else if ( !c.Goal.Engagement ) Keep( c, target, velocity );
             return;
         }
         if ( c.Body != 0 ) {
@@ -956,7 +963,14 @@ internal static class Pilot {
     private static void Keep( in Context c, Vector3d target, Vector3d targetVelocity ) {
         double r = c.Position.Length, speed = targetVelocity.LengthSquared + 2 * c.Mu * (1 / r - 1 / target.Length);
         if ( !(speed > 0) || targetVelocity.LengthSquared < 1e-18 ) return;
-        var dv = targetVelocity.Normalized * Math.Sqrt( speed ) - c.Velocity;
+        var normal = Vector3d.Cross( target, targetVelocity ).Normalized;
+        var radial = c.Position.Normalized;
+        var tangent = Vector3d.Cross( normal, radial ).Normalized;
+        if ( !(tangent.LengthSquared > .5) ) return;
+        // Match the orbital energy and use the tangent here. The target's tangent at a
+        // different orbital phase would introduce a radial impulse at every correction.
+        double radialSpeed = Vector3d.Dot( targetVelocity, target.Normalized );
+        var dv = tangent * Math.Sqrt( Math.Max( 0, speed - radialSpeed * radialSpeed ) ) + radial * radialSpeed - c.Velocity;
         if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
         c.Flight.Schedule( c.Ship, new( c.Now + 30 + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
     }
@@ -970,7 +984,7 @@ internal static class Pilot {
         if ( speedSquared <= 0 ) return;
         var tangent = new Vector3d( -position.Y, position.X, 0 ).Normalized;
         var dv = tangent * Math.Sqrt( speedSquared ) - velocity;
-        if ( dv.Length < KeepBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
+        if ( dv.Length < BerthBurn || dv.Length > c.Flight.DeltaVLeft( c.Ship ) ) return;
         c.Flight.Schedule( c.Ship, new( c.Now + lead + c.Flight.BurnSeconds( c.Ship, dv.Length ) / 2, dv ) );
     }
 

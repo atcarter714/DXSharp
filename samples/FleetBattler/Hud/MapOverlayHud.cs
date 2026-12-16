@@ -73,8 +73,9 @@ internal sealed partial class FleetHud {
             var orbit = system.Orbits[i];
             double extent = orbit.Apoapse;
             if ( i == frame.Planet || extent >= 42 * worldPerUiPixel ) {
-                pinned[i] = extent <= 100 * worldPerUiPixel &&
-                    OrbitLabelStationary( orbit.SemiMajorAxis, system.Period( i ), worldPerUiPixel, frame.Speed );
+                // Short-period moons keep names on the side of the parent's orbit at map zoom.
+                // The moon itself continues to move and remains selectable by its pinned name.
+                pinned[i] = extent <= 420 * worldPerUiPixel && system.Period( i ) < 3 * 86400;
                 continue;
             }
             owner[i] = host;
@@ -132,33 +133,43 @@ internal sealed partial class FleetHud {
         }
     }
 
-    private byte[] _trafficCells = [];
+    private Vector2?[] _trafficCells = [];
+    private HashSet<CivilianContact> _drawnTraffic = [], _previousTraffic = [];
+    private FleetSimulation? _trafficSystem;
 
     // Small neutral marks keep civilian traffic readable without competing with names or hostile alerts.
     // One mark per screen cell, with the inspected contact taking priority over other traffic.
     private void DrawHauls( Layout layout, in FlightHudFrame frame, HudPanels panels ) {
-        if ( frame.Hauls.IsEmpty ) return;
         var fleet = frame.Fleet;
+        if ( fleet != _trafficSystem ) {
+            _trafficSystem = fleet;
+            _drawnTraffic.Clear( );
+        }
+        (_drawnTraffic, _previousTraffic) = (_previousTraffic, _drawnTraffic);
+        _drawnTraffic.Clear( );
+        if ( frame.Hauls.IsEmpty ) return;
         int planet = frame.Planet;
         bool selected = frame.SelectionCount != 0, flightPlan = frame.SurveyUnit is not null, details = panels.ShipDetails;
         const float cellSize = 12;
         int columns = (int)MathF.Ceiling( layout.Width / cellSize );
         int cells = columns * (int)MathF.Ceiling( layout.Bottom / cellSize );
-        if ( cells > _trafficCells.Length ) _trafficCells = new byte[cells];
+        if ( cells > _trafficCells.Length ) _trafficCells = new Vector2?[cells];
         _trafficCells.AsSpan( 0, cells ).Clear( );
         int inspected = -1;
         for ( int i = 0; i < frame.Hauls.Length; ++i )
             if ( frame.Hauls[i].Contact == panels.InspectedTraffic ) { inspected = i; break; }
-        for ( int order = -1; order < frame.Hauls.Length; ++order ) {
-            int i = order < 0 ? inspected : order;
+        for ( int order = -1; order < frame.Hauls.Length * 2; ++order ) {
+            int i = order < 0 ? inspected : order % frame.Hauls.Length;
             if ( i < 0 || order >= 0 && i == inspected ) continue;
             var haul = frame.Hauls[i];
+            bool alreadyVisible = _previousTraffic.Contains( haul.Contact );
+            if ( order >= 0 && (order < frame.Hauls.Length) != alreadyVisible ) continue;
             var at = haul.Pixel / _canvas.Scale;
             if ( Blocked( new( at.X - 4, at.Y - 4, 8, 8 ) ) ) continue;
             int cell = (int)(at.Y / cellSize) * columns + (int)(at.X / cellSize);
-            if ( _trafficCells[cell] != 0 ) continue;
-            _trafficCells[cell] = 1;
+            if ( !ReserveMark( at, cell, alreadyVisible ? 9 : 12 ) ) continue;
             frame.HaulHits[i] = true;
+            _drawnTraffic.Add( haul.Contact );
             bool focused = i == inspected;
             Vector4 tint = focused ? SpaceDraw.Cyan : new( .55f, .68f, .72f, .75f );
             float radius = focused ? 3 : 2;
@@ -170,6 +181,18 @@ internal sealed partial class FleetHud {
                 int wedge = ((int)MathF.Round( MathF.Atan2( haul.Heading.Y, haul.Heading.X ) / (MathF.PI / 4) ) + 8) % 8;
                 _canvas.Icon( Pointers[wedge], arrow.X - 4, arrow.Y - 4, 8, tint );
             }
+        }
+
+        bool ReserveMark( Vector2 at, int cell, float gap ) {
+            int row = cell / columns, column = cell % columns;
+            for ( int y = Math.Max( 0, row - 1 ); y <= row + 1 && y * columns < cells; ++y )
+                for ( int x = Math.Max( 0, column - 1 ); x <= Math.Min( columns - 1, column + 1 ); ++x ) {
+                    int slot = y * columns + x;
+                    if ( slot >= cells || _trafficCells[slot] is not { } mark ) continue;
+                    if ( slot == cell || Vector2.DistanceSquared( at, mark ) < gap * gap ) return false;
+                }
+            _trafficCells[cell] = at;
+            return true;
         }
 
         bool Blocked( Vector4 box ) => box.X < 0 || box.Y < 57 || box.X + box.Z > layout.Width || box.Y + box.W > layout.Bottom ||

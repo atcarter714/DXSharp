@@ -84,7 +84,7 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier || !Colonizable( body ) ) return "NO SETTLEMENT SITE";
         if ( !Planet( body ).Surveyed ) return "SURVEY THE BODY FIRST";
         if ( _population[body] > 0 ) return "COLONY ALREADY ESTABLISHED";
-        if ( OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
+        if ( !SharedOutpost( body ) && OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
         if ( FrontierProgression && Habitability( body ) < 70 ) {
             if ( !HabitationUpgrade ) return "RESEARCH HABITAT ENGINEERING";
             if ( Habitability( body ) < 38 && !Researched( ResearchTopic.ClosedEcology ) )

@@ -100,7 +100,7 @@ internal sealed partial class FleetSimulation {
     internal int CorvettesLaunched { get; private set; }
     // A campaign's homeworld grid and arrays deliver economy.json's share; a skirmish or sandbox keeps the catalogue figures.
     internal int EnergyIncome => (Established ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
-        SolarIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
+        SolarIncome + ReactorIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     // Earth's share of its own grid this week: a starting bonus that tapers as the campaign goes on (economy.json).
     internal int HomeworldGrid => Economy.HomeworldEnergyOn( Pacing.DaysOf( Tick ) );
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (FrontierProgression ? CampaignUpkeep( ) : (NavalUsed + 1) / 2 +
@@ -157,7 +157,7 @@ internal sealed partial class FleetSimulation {
     internal BodyOutput OutputAt( int body ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         int energy = (Established && body == Homeworld ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
-            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body );
+            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body ) + ReactorOutput( body );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
         int Online( PlanetFacility facility ) => SiteActive( body, facility ) ? SiteOutput( body, facility ) : 0;

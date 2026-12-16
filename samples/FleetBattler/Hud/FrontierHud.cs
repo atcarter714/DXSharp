@@ -37,6 +37,18 @@ internal sealed partial class FleetHud {
             for ( int i = 0; i < TabNames.Length; ++i )
                 IconButton( layout.Width - 94 - TabsWidth + TabOffset( i ), 19, TabWidths[i], TabIcons[i], TabNames[i], true, (int)tab == i + 1 );
         } else IconButton( layout.Width - 172, 19, 83, HudIcon.Colony, tab == CommandTab.Hidden ? "COMMAND" : "CLOSE", true, tab != CommandTab.Hidden );
+        var research = fleet.PlayerFaction.ResearchSystem ?? fleet;
+        if ( research.ActiveResearch is { } topic ) {
+            float width = layout.Width >= 1110 ? TabsWidth : 146;
+            float xResearch = MathF.Max( layout.ClockX + 188, layout.Width - 94 - width );
+            width = MathF.Max( 0, layout.Width - 94 - xResearch );
+            float progress = Math.Clamp( research.ResearchProgress, 0, 1 );
+            string researchLabel = $"{FleetSimulation.Tech( topic ).Name} / {progress:P0}";
+            if ( width > 32 ) {
+                _canvas.FitText( researchLabel, xResearch, 42, width, .78f, ScienceTint );
+                Progress( new( xResearch, 50 ), width, progress, ScienceTint );
+            }
+        }
         if ( tab is CommandTab.Hidden or CommandTab.Fleet ) return;
 
         var (x, y) = CommandOrigin( layout, tab );

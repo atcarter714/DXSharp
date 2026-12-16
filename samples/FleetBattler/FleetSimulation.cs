@@ -686,6 +686,7 @@ internal sealed partial class FleetSimulation {
             foreach ( byte level in _sites.Levels ) Append( (uint)level );
             foreach ( bool idle in _sites.Idle ) Append( idle ? 1u : 0u );
             foreach ( int pressure in _deskPressure ) Append( (uint)pressure );
+            foreach ( int supply in _deskSupply ) Append( (uint)supply );
             foreach ( var hull in WarshipBlueprints ) AppendDesign( Blueprint( hull ) );
             AppendCivilFits( Append );
             Append( _expeditionArrived ? 1u : 0u ); Append( _expeditionDeparted ? 1u : 0u );
