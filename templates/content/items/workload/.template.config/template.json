@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Compute"
+  ],
+  "identity": "DXSharp.Templates.workload",
+  "name": "DXSharp Compute Workload",
+  "shortName": "dxsharp-workload",
+  "description": "C# dispatch/readback and matching HLSL.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}
