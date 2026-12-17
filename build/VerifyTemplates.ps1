@@ -9,9 +9,9 @@ function Invoke-Dotnet {
     if ($LASTEXITCODE -ne 0) { throw "dotnet $args failed ($LASTEXITCODE)" }
 }
 $failures = [System.Collections.Generic.List[string]]::new()
-function Test-ShaderAssets([string]$Output, [string]$Application, [bool]$Precompiled) {
+function Test-ShaderAssets([string]$Output, [string]$Application, [bool]$Precompiled, [switch]$Published) {
     $executables = @(Get-ChildItem $Output -Filter "$Application.exe" -File -Recurse |
-        Where-Object { $_.FullName -match '[\\/]bin[\\/]' })
+        Where-Object { $Published -or $_.FullName -match '[\\/]bin[\\/]' })
     if ($executables.Count -ne 1) { throw "Expected one built apphost for $Application; got $($executables.Count)" }
     $shaderDir = Join-Path $executables[0].DirectoryName 'Shaders'
     $required = if ($Precompiled) { @('Triangle.VS.dxil','Triangle.PS.dxil') } else { @('Triangle.hlsl') }
@@ -92,6 +92,21 @@ try {
                 Invoke-Dotnet new "dxsharp-$kind" -n $name -o $output --framework "net$RuntimeMajor.0" --host winui --shader-build true --debug:custom-hive $hive
                 Invoke-Dotnet build $output -c Release
                 Test-ShaderAssets (Join-Path $output "apps/$name.App") "$name.App" $true
+            }
+        }
+        foreach ($precompiled in @($false,$true)) {
+            Test-Case "clean-and-publish/winui/precompiled=$precompiled" {
+                $name = if ($precompiled) { 'PublishedDxil' } else { 'PublishedHlsl' }
+                $output = Join-Path $temp $name
+                $published = Join-Path $temp "$name-publish"
+                $shaderBuild = $precompiled.ToString().ToLowerInvariant()
+                Invoke-Dotnet new dxsharp-game -n $name -o $output --framework "net$RuntimeMajor.0" --host winui --shader-build $shaderBuild --debug:custom-hive $hive
+                Invoke-Dotnet build $output -c Release
+                Invoke-Dotnet clean $output -c Release
+                Invoke-Dotnet build $output -c Release
+                Test-ShaderAssets $output $name $precompiled
+                Invoke-Dotnet publish $output -c Release -o $published --no-build
+                Test-ShaderAssets $published $name $precompiled -Published
             }
         }
         Test-Case "item generation and HLSL compilation" {

@@ -20,6 +20,7 @@
     <UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <CustomAfterMicrosoftCommonTargets Condition="'$(DesignTimeBuild)' == 'true' and '$(CustomAfterMicrosoftCommonTargets)' == ''">$(MSBuildProjectDirectory)/WinUI.DesignTime.targets</CustomAfterMicrosoftCommonTargets>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DXSharp.Framework" Version="$(DXSharpVersion)" Condition="'$(DXSharpHost)' == 'native'" />
