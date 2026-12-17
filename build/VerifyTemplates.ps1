@@ -9,6 +9,33 @@ function Invoke-Dotnet {
     if ($LASTEXITCODE -ne 0) { throw "dotnet $args failed ($LASTEXITCODE)" }
 }
 $failures = [System.Collections.Generic.List[string]]::new()
+function Test-ShaderAssets([string]$Output, [string]$Application, [bool]$Precompiled) {
+    $executables = @(Get-ChildItem $Output -Filter "$Application.exe" -File -Recurse |
+        Where-Object { $_.FullName -match '[\\/]bin[\\/]' })
+    if ($executables.Count -ne 1) { throw "Expected one built apphost for $Application; got $($executables.Count)" }
+    $shaderDir = Join-Path $executables[0].DirectoryName 'Shaders'
+    $required = if ($Precompiled) { @('Triangle.VS.dxil','Triangle.PS.dxil') } else { @('Triangle.hlsl') }
+    foreach ($name in $required) {
+        $file = Join-Path $shaderDir $name
+        if (-not (Test-Path $file -PathType Leaf)) { throw "Missing deployed shader: $file" }
+        $bytes = [IO.File]::ReadAllBytes($file)
+        if ($bytes.Length -eq 0) { throw "Empty shader: $file" }
+        if ($Precompiled -and ($bytes.Length -lt 32 -or [Text.Encoding]::ASCII.GetString($bytes,0,4) -ne 'DXBC')) {
+            throw "Invalid compiled shader: $file"
+        }
+    }
+    Write-Host "PASS: deployed shader assets for $Application"
+    if ($Smoke) {
+        $process = Start-Process -FilePath $executables[0].FullName -ArgumentList @('--warp','--frames=4') -PassThru -NoNewWindow
+        try {
+            if (-not $process.WaitForExit(120000)) {
+                $process.Kill($true)
+                throw "Graphics smoke test timed out: $Application"
+            }
+            if ($process.ExitCode -ne 0) { throw "Graphics smoke test failed: $Application ($($process.ExitCode))" }
+        } finally { $process.Dispose() }
+    }
+}
 function Test-Case([string]$Name, [scriptblock]$Body) {
     Write-Host "=== $Name ==="
     try { & $Body; Write-Host "PASS: $Name" }
@@ -39,7 +66,8 @@ try {
             Invoke-Dotnet new "dxsharp-$kind" -n $name -o $output --framework "net$RuntimeMajor.0" --debug:custom-hive $hive
             Invoke-Dotnet build $output -c Release
             if ($Smoke -and $kind -in @('blank','compute','ml')) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp }
-            if ($Smoke -and $kind -in @('native','desktop','wpf','winui','game')) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp --frames=4 }
+            if ($kind -in @('native','desktop','wpf','winui','game')) { Test-ShaderAssets $output $name $false }
+            if ($kind -in @('engine','lab')) { Test-ShaderAssets (Join-Path $output "apps/$name.App") "$name.App" $false }
             }
         }
         foreach ($hostKind in @('native','winforms','wpf','winui')) {
@@ -47,7 +75,7 @@ try {
             $output = Join-Path $temp "Option$hostKind"
             Invoke-Dotnet new dxsharp-game -n "Option$hostKind" -o $output --framework "net$RuntimeMajor.0" --host $hostKind --shader-build true --debug:custom-hive $hive
             Invoke-Dotnet build $output -c Release
-            if ($Smoke) { Invoke-Dotnet run --project $output -c Release --no-build -- --warp --frames=4 }
+            Test-ShaderAssets $output "Option$hostKind" $true
             }
         }
         Test-Case "item generation and HLSL compilation" {

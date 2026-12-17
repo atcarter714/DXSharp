@@ -18,3 +18,7 @@ WinUI uses an unpackaged x64 apphost with self-contained Windows App SDK depende
 Item templates produce source files; add shader build entries and bind resources as appropriate. Graphics pass is a recording helper, not a render graph API; DXR item is a shader library, not a complete pipeline. Visual Studio new-project discovery depends on IDE support; Add New Item integration requires separate IDE tooling.
 
 Run build/VerifyTemplates.ps1 on Windows. Default SDK package version is 0.4.0-preview.4; update template defaults alongside SDK releases. Publish a qualified .nupkg to NuGet.org using an authorized API key or trusted publishing; never commit credentials.
+
+### Shader deployment
+
+Windowed templates deploy HLSL source as ordinary files under the application output Shaders directory in runtime-DXC mode. Build-time DXC mode deploys compiled Triangle.VS.dxil and Triangle.PS.dxil files instead. Both modes load assets relative to AppContext.BaseDirectory, not the process working directory or WinUI resource names. Qualification checks deployed assets and runs the actual generated apphosts with WARP and bounded presentation.

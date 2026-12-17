@@ -11,13 +11,14 @@
     <DXSharpVersion>DXSHARP_VERSION</DXSharpVersion>
     <DXSharpPrecompileShaders>DXSHARP_SHADER_BUILD</DXSharpPrecompileShaders>
     <DefineConstants Condition="'$(DXSharpPrecompileShaders)' == 'true'">$(DefineConstants);DXSHARP_PRECOMPILED</DefineConstants>
+    <DXSharpEmbedShaders Condition="'$(DXSharpPrecompileShaders)' == 'true'">false</DXSharpEmbedShaders>
     <DXSharpCopyDxcRuntime Condition="'$(DXSharpPrecompileShaders)' == 'true'">false</DXSharpCopyDxcRuntime>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DXSharp.Core" Version="$(DXSharpVersion)" />
-    <EmbeddedResource Include="Shaders/Triangle.hlsl" LogicalName="DXSharpTemplate.Triangle.hlsl" Condition="'$(DXSharpPrecompileShaders)' != 'true'" />
+    <None Update="Shaders/Triangle.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(DXSharpPrecompileShaders)' != 'true'" />
     <PackageReference Include="DXSharp.Tools.Builds" Version="$(DXSharpVersion)" PrivateAssets="all" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
-    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="VS" Profile="vs_6_0" LogicalName="DXSharpTemplate.VS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
-    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="PS" Profile="ps_6_0" LogicalName="DXSharpTemplate.PS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="VS" Profile="vs_6_0" TargetPath="Shaders/Triangle.VS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="PS" Profile="ps_6_0" TargetPath="Shaders/Triangle.PS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
   </ItemGroup>
 </Project>

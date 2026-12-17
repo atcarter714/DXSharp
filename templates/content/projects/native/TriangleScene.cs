@@ -11,19 +11,24 @@ public sealed class TriangleScene : IDisposable {
         root = device.CreateRootSignature();
         try {
 #if DXSHARP_PRECOMPILED
-            using var vs = typeof(TriangleScene).Assembly.GetManifestResourceStream( "DXSharpTemplate.VS.dxil" )!;
-            using var ps = typeof(TriangleScene).Assembly.GetManifestResourceStream( "DXSharpTemplate.PS.dxil" )!;
-            pipeline = device.CreateGraphicsPipeline( root, ShaderBytecode.Load( vs ), ShaderBytecode.Load( ps ) );
+            pipeline = device.CreateGraphicsPipeline( root,
+                ShaderBytecode.Load( ShaderPath( "Triangle.VS.dxil" ) ),
+                ShaderBytecode.Load( ShaderPath( "Triangle.PS.dxil" ) ) );
 #else
-            using var stream = typeof(TriangleScene).Assembly.GetManifestResourceStream( "DXSharpTemplate.Triangle.hlsl" )!;
-            using var reader = new StreamReader( stream );
-            string source = reader.ReadToEnd();
+            string source = File.ReadAllText( ShaderPath( "Triangle.hlsl" ) );
             using var compiler = new ShaderCompiler();
             pipeline = device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ).RequireSuccess(),
                 compiler.Compile( source, "PS", "ps_6_0" ).RequireSuccess() );
 #endif
         } catch { root.Dispose(); throw; }
     }
+    static string ShaderPath( string name ) {
+        string path = Path.Combine( AppContext.BaseDirectory, "Shaders", name );
+        if ( !File.Exists( path ) )
+            throw new FileNotFoundException( $"Required shader asset '{name}' is missing from the application output. Rebuild the project and verify shader asset deployment.", path );
+        return path;
+    }
+
     public void Draw( GraphicsCommandList commands ) { commands.SetGraphicsPipeline( pipeline ); commands.Draw( 3 ); }
     public void Dispose() { pipeline.Dispose(); root.Dispose(); }
 }
