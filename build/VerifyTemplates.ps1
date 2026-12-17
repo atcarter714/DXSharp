@@ -78,6 +78,22 @@ try {
             Test-ShaderAssets $output "Option$hostKind" $true
             }
         }
+        Test-Case "debug/winui/precompiled/dashed-name" {
+            $name = 'DXSharp-Demo-1'
+            $output = Join-Path $temp 'WinUIDebug'
+            Invoke-Dotnet new dxsharp-game -n $name -o $output --framework "net$RuntimeMajor.0" --host winui --shader-build true --debug:custom-hive $hive
+            Invoke-Dotnet build $output -c Debug
+            Test-ShaderAssets $output $name $true
+        }
+        foreach ($kind in @('engine','lab')) {
+            Test-Case "precompiled/$kind/winui" {
+                $name = "Precompiled$kind"
+                $output = Join-Path $temp $name
+                Invoke-Dotnet new "dxsharp-$kind" -n $name -o $output --framework "net$RuntimeMajor.0" --host winui --shader-build true --debug:custom-hive $hive
+                Invoke-Dotnet build $output -c Release
+                Test-ShaderAssets (Join-Path $output "apps/$name.App") "$name.App" $true
+            }
+        }
         Test-Case "item generation and HLSL compilation" {
         $items = Join-Path $temp Items
         Invoke-Dotnet new dxsharp-library -n Items -o $items --framework "net$RuntimeMajor.0" --debug:custom-hive $hive

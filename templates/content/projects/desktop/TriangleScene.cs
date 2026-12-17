@@ -1,25 +1,15 @@
 using System.IO;
 using DXSharp.Graphics;
-using DXSharp.Shaders;
 
 namespace TemplateProject;
 
-public sealed class TriangleScene : IDisposable {
+public sealed partial class TriangleScene : IDisposable {
     readonly RootSignature root;
     readonly PipelineState pipeline;
     public TriangleScene( GraphicsDevice device ) {
         root = device.CreateRootSignature();
         try {
-#if DXSHARP_PRECOMPILED
-            pipeline = device.CreateGraphicsPipeline( root,
-                ShaderBytecode.Load( ShaderPath( "Triangle.VS.dxil" ) ),
-                ShaderBytecode.Load( ShaderPath( "Triangle.PS.dxil" ) ) );
-#else
-            string source = File.ReadAllText( ShaderPath( "Triangle.hlsl" ) );
-            using var compiler = new ShaderCompiler();
-            pipeline = device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ).RequireSuccess(),
-                compiler.Compile( source, "PS", "ps_6_0" ).RequireSuccess() );
-#endif
+            pipeline = CreatePipeline( device, root );
         } catch { root.Dispose(); throw; }
     }
     static string ShaderPath( string name ) {

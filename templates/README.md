@@ -22,3 +22,5 @@ Run build/VerifyTemplates.ps1 on Windows. Default SDK package version is 0.4.0-p
 ### Shader deployment
 
 Windowed templates deploy HLSL source as ordinary files under the application output Shaders directory in runtime-DXC mode. Build-time DXC mode deploys compiled Triangle.VS.dxil and Triangle.PS.dxil files instead. Both modes load assets relative to AppContext.BaseDirectory, not the process working directory or WinUI resource names. Qualification checks deployed assets and runs the actual generated apphosts with WARP and bounded presentation.
+
+Shader mode is selected at MSBuild time via conditional Compile Remove items, not C# preprocessor directives in template content. This keeps the generated source consistent with the selected shader assets and allows switching modes by changing DXSharpPrecompileShaders and rebuilding. The unused partial implementation is retained in the project directory but excluded from compilation.
