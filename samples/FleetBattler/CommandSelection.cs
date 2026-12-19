@@ -102,6 +102,37 @@ internal sealed class CommandSelection {
         return result;
     }
 
+    // The first reason the selected squads or ships would refuse an orbit order, grouped as Issue groups them, or null.
+    internal string? OrbitBlock( FleetSimulation fleet, int body ) {
+        Prune( fleet );
+        if ( Count == 0 || fleet.Lost ) return null;
+        Span<int> selectedPerSquad = stackalloc int[fleet.SquadCount];
+        selectedPerSquad.Clear( );
+        for ( int i = 0; i < fleet.Count; ++i )
+            if ( _ships[i] && fleet.Alive( i ) ) ++selectedPerSquad[fleet.SquadronOf( i )];
+        for ( int squad = 0; squad < selectedPerSquad.Length; ++squad ) {
+            if ( selectedPerSquad[squad] == 0 || selectedPerSquad[squad] != fleet.ShipCount( squad ) ) continue;
+            if ( fleet.OrbitBlock( new( squad ), body ) is { } block ) return block;
+            selectedPerSquad[squad] = 0;
+        }
+        for ( int ship = 0; ship < fleet.Count; ++ship ) {
+            if ( !_ships[ship] || !fleet.Alive( ship ) ) continue;
+            int squad = fleet.SquadronOf( ship );
+            if ( selectedPerSquad[squad] > 0 && fleet.OrbitBlock( new( squad, ship ), body ) is { } block ) return block;
+        }
+        return null;
+    }
+
+    // The first selected unit's word on an order it took but can't start at once (see FleetSimulation.RouteNotice).
+    internal string? RouteNotice( FleetSimulation fleet, int body ) {
+        for ( int ship = 0; ship < fleet.Count; ++ship ) {
+            if ( !_ships[ship] || !fleet.Alive( ship ) ) continue;
+            int squad = fleet.SquadronOf( ship );
+            if ( fleet.RouteNotice( fleet.FliesAlone( ship ) ? new( squad, ship ) : new( squad ), body ) is { } notice ) return notice;
+        }
+        return null;
+    }
+
     internal bool Issue( FleetSimulation fleet, WorldPoint destination, int orbit = -1, int hostile = -1, int flyby = -1 ) {
         Prune( fleet );
         if ( Count == 0 || fleet.Lost ) return false;

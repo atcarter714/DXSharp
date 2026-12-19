@@ -164,6 +164,17 @@ internal static class GameCatalog {
                 CatalogJson.Int( row, "upgradeBonus", 0, 30, 0 ), CatalogJson.Int( row, "upgradeTicks", 60, 36_000, 360 ),
                 new( CatalogJson.Int( row, "upgradeOre", 0, 1000, 40 ), CatalogJson.Int( row, "upgradeEnergy", 0, 1000, 16 ) ),
                 CatalogJson.Requirement( row ), CatalogJson.Requirement( row, "buildRequires" ) );
+            // "refits" adds upgrade levels past the first, each with its own name and research; "upgradeName" names the first.
+            if ( row.TryGetProperty( "refits", out var refits ) ) {
+                if ( table[i].UpgradeBonus == 0 ) throw new InvalidDataException( $"Structure {(PlanetFacility)i} has refits but no upgradeBonus." );
+                var levels = refits.EnumerateArray( ).ToArray( );
+                if ( levels.Length is 0 or > 6 ) throw new InvalidDataException( $"Structure {(PlanetFacility)i} takes 1 to 6 refits." );
+                string first = row.TryGetProperty( "upgradeName", out _ ) ? CatalogJson.Text( row, "upgradeName", 24 ) : "UPGRADE";
+                table[i] = table[i] with {
+                    LevelNames = [first, .. levels.Select( level => CatalogJson.Text( level, "name", 24 ) )],
+                    LevelRequirements = [table[i].Requirement, .. levels.Select( level => CatalogJson.Requirement( level ) )]
+                };
+            }
         }
         if ( seen.Contains( false ) ) throw new InvalidDataException( "Every structure type requires an entry." );
         return table;

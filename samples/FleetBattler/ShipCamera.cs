@@ -67,9 +67,10 @@ internal readonly record struct ShipView( WorldPoint Eye, Quaternion Rotation, f
 }
 
 // The camera on a ship's hull, run by the presentation layer once a frame. It reads the shot and never the simulation,
-// so tests drive it with made-up shots. Within one shot the view is a pure function of where things are, so it never
-// lags or swings; when the subject or the framing changes it eases from where it was over TransitionSeconds of real
-// time, so nothing snaps.
+// so tests drive it with made-up shots. Within one shot it follows the framing through a critically damped spring in
+// real time, with its eye kept relative to what it rides on, so it never trails the ship at warp but a sudden turn of
+// the hull or its subject reads as a smooth pan, as a stabilised gimbal would give. When the subject or the framing
+// changes it eases from where it was over TransitionSeconds, so nothing snaps.
 internal sealed class ShipCamera {
     // Chase framing: the eye sits Trail hull radii behind the ship and Lift of that above, so the hull sits low in the
     // frame and the subject ahead. The lens widens from Narrow to Wide as the subject grows.
@@ -80,7 +81,9 @@ internal sealed class ShipCamera {
     internal const float OrbitEnter = .5f, OrbitLeave = .22f;
     // The orbit view stands this many orbit radii from the body and frames the orbit with Margin to spare.
     internal const float OrbitStandoff = 2.6f, OrbitMargin = 1.2f;
-    internal const float TransitionSeconds = 1.4f;
+    internal const float TransitionSeconds = 2f;
+    // The spring's time constant within a shot, in real seconds: about how long a sudden change takes to settle.
+    internal const float SettleSeconds = .35f;
     internal const float FarKm = 6e9f;
 
     private int _key = int.MinValue;
@@ -90,15 +93,22 @@ internal sealed class ShipCamera {
     private bool _started;
     // The shot being left: its eye from the new shot's anchor, its rotation and its lens, held while the blend runs.
     private Vector3 _fromEye;
+    private bool _sweepAroundShip;
     private Quaternion _fromRotation;
     private float _fromFov, _blend = 1;
     private ShipView _last;
+    // The spring's state within a shot: the eye from the anchor, the rotation and the lens shown last frame, and how fast
+    // each was moving.
+    private Vector3 _eye, _eyeRate;
+    private Quaternion _rotation = Quaternion.Identity;
+    private float _fov, _fovRate;
+    private Vector3 _lookRate;
 
     internal ShipCameraMode Mode => _mode;
     internal float SwingRate => _rate;
     internal bool Blending => _blend < 1;
 
-    internal ShipView Update( in ShipShot shot, float seconds, float aspect ) {
+    internal ShipView Update( in ShipShot shot, float seconds, float aspect, bool keepShipInFrame = false ) {
         seconds = Math.Clamp( seconds, 0, .25f );
         var direction = Direction( shot );
         // How fast the subject swings round the ship as seen on screen. It rises at once and falls slowly, so one
@@ -108,7 +118,7 @@ internal sealed class ShipCamera {
             _rate = swing > _rate ? swing : _rate + (swing - _rate) * MathF.Min( 1, seconds * 1.5f );
         } else _rate = 0;
         _lastDirection = direction;
-        var mode = shot.Subject is not null && shot.SubjectRadius > 0 &&
+        var mode = !keepShipInFrame && shot.Subject is not null && shot.SubjectRadius > 0 &&
                    (_rate > OrbitEnter || _mode == ShipCameraMode.Orbit && shot.Key == _key && _rate > OrbitLeave)
             ? ShipCameraMode.Orbit : ShipCameraMode.Chase;
         var anchor = mode == ShipCameraMode.Orbit ? shot.Subject!.Value : shot.Ship;
@@ -116,18 +126,41 @@ internal sealed class ShipCamera {
         if ( !_started ) _blend = 1;
         else if ( shot.Key != _key || mode != _mode ) {
             // A new shot starts from exactly what the last frame showed.
-            _fromEye = ShipView.Render( WorldPoint.Delta( _last.Eye, anchor ) );
+            _sweepAroundShip = _mode == ShipCameraMode.Chase && mode == ShipCameraMode.Chase;
+            _fromEye = _sweepAroundShip ? _eye : ShipView.Render( WorldPoint.Delta( _last.Eye, anchor ) );
             _fromRotation = _last.Rotation;
             _fromFov = _last.FieldOfView;
             _blend = 0;
         }
         if ( _blend < 1 ) {
             _blend = MathF.Min( 1, _blend + seconds / TransitionSeconds );
-            float t = _blend * _blend * (3 - 2 * _blend);
-            eye = Vector3.Lerp( _fromEye, eye, t );
-            rotation = Quaternion.Normalize( Quaternion.Slerp( _fromRotation, rotation, t ) );
+            // Smootherstep: no jolt at either end of the move.
+            float t = _blend * _blend * _blend * (_blend * (_blend * 6 - 15) + 10);
+            if ( _sweepAroundShip ) {
+                var from = new Vector3( _fromEye.X, 0, _fromEye.Z );
+                var to = new Vector3( eye.X, 0, eye.Z );
+                float turn = MathF.Atan2( Vector3.Cross( from, to ).Y, Vector3.Dot( from, to ) );
+                var sweep = Quaternion.CreateFromAxisAngle( Vector3.UnitY, turn * t );
+                var fullSweep = Quaternion.CreateFromAxisAngle( Vector3.UnitY, turn );
+                eye = Vector3.Transform( Vector3.Lerp( _fromEye, Vector3.Transform( eye, Quaternion.Inverse( fullSweep ) ), t ), sweep );
+                var unswept = Quaternion.Concatenate( rotation, Quaternion.Inverse( fullSweep ) );
+                rotation = Quaternion.Normalize( Quaternion.Concatenate( Quaternion.Slerp( _fromRotation, unswept, t ), sweep ) );
+            } else {
+                eye = Vector3.Lerp( _fromEye, eye, t );
+                rotation = Quaternion.Normalize( Quaternion.Slerp( _fromRotation, rotation, t ) );
+            }
             fov = _fromFov + (fov - _fromFov) * t;
+            (_eyeRate, _lookRate, _fovRate) = (Vector3.Zero, Vector3.Zero, 0);
+        } else if ( _started && shot.Key == _key && mode == _mode ) {
+            eye = Spring( _eye, eye, ref _eyeRate, seconds );
+            rotation = SpringRotation( _rotation, rotation, ref _lookRate, seconds );
+            fov = Spring( _fov, fov, ref _fovRate, seconds );
         }
+        if ( keepShipInFrame ) {
+            float trail = MathF.Max( shot.Radius, 1e-4f ) * Trail;
+            eye = Vector3.Transform( new Vector3( 0, trail * Lift, trail ), rotation );
+        }
+        (_eye, _rotation, _fov) = (eye, rotation, fov);
         _key = shot.Key;
         _mode = mode;
         _started = true;
@@ -139,6 +172,35 @@ internal sealed class ShipCamera {
         var view = Matrix4x4.CreateLookAt( Vector3.Zero, forward, up );
         var projection = Matrix4x4.CreatePerspectiveFieldOfView( fov, aspect, near, FarKm );
         return _last = new( eyePoint, rotation, fov, aspect, view, projection, view * projection, mode );
+    }
+
+    // One step of a critically damped spring from value toward target over dt seconds (Game Programming Gems 4, 1.10).
+    private static Vector3 Spring( Vector3 value, Vector3 target, ref Vector3 rate, float dt ) {
+        float omega = 2 / SettleSeconds, x = omega * dt, decay = 1 / (1 + x + .48f * x * x + .235f * x * x * x);
+        var change = value - target;
+        var temp = (rate + omega * change) * dt;
+        rate = (rate - omega * temp) * decay;
+        return target + (change + temp) * decay;
+    }
+
+    private static float Spring( float value, float target, ref float rate, float dt ) {
+        var rates = new Vector3( rate, 0, 0 );
+        float next = Spring( new Vector3( value, 0, 0 ), new Vector3( target, 0, 0 ), ref rates, dt ).X;
+        rate = rates.X;
+        return next;
+    }
+
+    // The same spring on a rotation, run on the small rotation that takes the shown view to the target.
+    private static Quaternion SpringRotation( Quaternion value, Quaternion target, ref Vector3 rate, float dt ) {
+        if ( Quaternion.Dot( value, target ) < 0 ) target = -target;
+        var offset = Quaternion.Normalize( Quaternion.Concatenate( Quaternion.Inverse( target ), value ) );
+        float angle = 2 * MathF.Acos( Math.Clamp( offset.W, -1, 1 ) );
+        var axis = new Vector3( offset.X, offset.Y, offset.Z );
+        var error = axis.LengthSquared( ) > 1e-12f ? Vector3.Normalize( axis ) * angle : Vector3.Zero;
+        error = Spring( error, Vector3.Zero, ref rate, dt );
+        float left = error.Length( );
+        var back = left > 1e-7f ? Quaternion.CreateFromAxisAngle( error / left, left ) : Quaternion.Identity;
+        return Quaternion.Normalize( Quaternion.Concatenate( target, back ) );
     }
 
     // Toward the subject from the ship, or the way the ship points in open space, in render space.

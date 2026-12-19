@@ -50,6 +50,8 @@ internal sealed class HudCanvas {
     internal ViewAxes View { get; set; }
 
     internal ReadOnlySpan<HudGlyph> Glyphs => _glyphs.AsSpan( 0, _count );
+    // When set, every label FitText had to cut short, so tests can find text that doesn't fit its box.
+    internal List<string>? Cuts { get; set; }
 
     // Starts a frame for a window of this size in pixels.
     internal void Begin( int width, int height ) {
@@ -98,8 +100,12 @@ internal sealed class HudCanvas {
         float fitted = Fitted( text.Length, width, size );
         float lift = 7 * (GlyphPitch( size ) - GlyphPitch( fitted )) / 2 / Scale;
         int cells = Math.Max( 0, (int)(width / TextWidth( 1, fitted )) );
+        if ( cells < text.Length && Cuts is { } cuts ) cuts.Add( $"{text.ToString( )} [{cells}]" );
         Text( text[..Math.Min( cells, text.Length )], x, y + lift, fitted, tint );
     }
+
+    // full when it fits width at size, else the briefer wording.
+    internal string Briefer( string full, string brief, float width, float size ) => Fits( full.Length, width, size, Scale ) ? full : brief;
 
     // The largest text size, down to three quarters of size and snapped to whole screen pixels, at which count characters
     // fit width; the smallest of those when none fits, so a cut label still shows as much as it can.
@@ -124,12 +130,17 @@ internal sealed class HudCanvas {
             if ( Fits( text.Length, width, size, scale ) ) return text;
             text = text.Replace( from, to );
         }
+        // Still too long: keep the first needs that fit and count the rest, as "8 OUTER,13 SURV +3".
+        string[] parts = text.Split( ',' );
+        for ( int kept = parts.Length - 1; kept > 0 && !Fits( text.Length, width, size, scale ); --kept )
+            text = $"{string.Join( ',', parts[..kept] )} +{parts.Length - kept}";
         return text;
     }
 
     private static readonly (string From, string To)[] ShortSteps = [
         (" MORE ", " "), ("OPENS WITH ", "NEEDS "), ("SETTLED WORLD", "WORLD"), (" PROJECTS", " PROJ"), (" PROJECT", " PROJ"),
-        ("RESEARCH ACTIVE IN ", "ACTIVE IN "), ("ANOTHER PROJECT ACTIVE", "ONE ACTIVE"), ("SURVEYS", "SURV"), ("SURVEY", "SURV"), (" PROJ", ""),
+        ("RESEARCH ACTIVE IN ", "ACTIVE IN "), ("ANOTHER PROJECT ACTIVE", "ONE ACTIVE"), ("SURVEYS", "SURV"), ("SURVEY", "SURV"), (" PROJ", ""), ("NEEDS ", ""),
+        (" COMPUTE", " CPU"), (" COLONISTS", " POP"), (" COLONIST", " POP"), (", ", ","), ("WORLDS", "WLD"), ("WORLD", "WLD"),
     ];
 
     // Whether count characters at size fit width once fitted, at the HUD scale of a width by height screen.

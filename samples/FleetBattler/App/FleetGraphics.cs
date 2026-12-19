@@ -28,7 +28,7 @@ static class FleetGraphics {
         Console.WriteLine( "Click or drag to select. Shift adds, Ctrl toggles. Right-click a body for survey and orbit orders. Left-click a body to inspect it." );
 
         using var compiler = new ShaderCompiler( );
-        using var bloom = new SceneBloom( device, compiler );
+        using var sunFlare = new SunFlare( device, compiler );
         using var observation = new ShipObservation( device, compiler );
         using var root = device.CreateTextureRootSignature( FleetDraw.MaterialConstants, linearWrap: true );
         using var pipeline = FleetDraw.CreatePipeline( device, root, compiler, depthEnabled: true );
@@ -76,7 +76,7 @@ static class FleetGraphics {
         if ( orbitReadback is not null ) ComputeOrbitTracks.VerifyQualification( orbitReadback );
 
         var assets = new SceneAssets( pipeline, thrust, space, hud, effects, glows, markers, moon, moonPath is not null, atlas, icons, menuArt,
-            traffic, tactics, orbitTracks, bloom, particles, hullMeshes, freighters, relay, habitats, receiver, uploads, observation );
+            traffic, tactics, orbitTracks, sunFlare, particles, hullMeshes, freighters, relay, habitats, receiver, uploads, observation );
         var result = FleetWindow.Run( device, assets, audio, fleet, seed, frameLimit, resizeTest, viewTest, settings, args.Contains( "--galaxy" ), scenario );
         var diagnostics = device.GetDiagnostics( );
         foreach ( string message in diagnostics.Messages ) Console.WriteLine( message );

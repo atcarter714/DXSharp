@@ -14,6 +14,22 @@ internal sealed partial class FleetSimulation {
     private float[] _drawnSpins = [];
     private bool[] _drawnLive = [];
     private bool _drawnAttitude;
+    // A pilot's short correction burns last a tick or two, too brief to see at warp. The simulation only notes the world
+    // tick of each ship's last burn (_burnTicks, deterministic); the view turns a new one into an exhaust pulse that fades
+    // over attitude.json's burn-pulse seconds of real time, so the flash is the same length at every warp.
+    private double[] _preStepTons = [];
+    private int[] _burnTicks = [];
+    private int[] _seenBurnTicks = [];
+    private float[] _drawnPulses = [];
+
+    private float RecentBurn( int ship ) =>
+        _drawnAttitude && ship < _drawnPulses.Length && _drawnLive[ship] ? _drawnPulses[ship] : 0;
+
+    // Records which ships spent propellant over the step that just ran, from their mass before it.
+    private void NoteBurns( ReadOnlySpan<double> tonsAfter ) {
+        for ( int ship = 0; ship < Count; ++ship )
+            if ( Alive( ship ) && tonsAfter[ship] < _preStepTons[ship] - 1e-6 ) _burnTicks[ship] = WorldTick + 1;
+    }
 
     // Moves every drawn hull toward its simulated heading for one frame. seconds is the real time since the last frame
     // and warp the clock speed (0 while paused, when drawn hulls still finish their turns).
@@ -22,10 +38,13 @@ internal sealed partial class FleetSimulation {
             Array.Resize( ref _drawnHeadings, Capacity );
             Array.Resize( ref _drawnSpins, Capacity );
             Array.Resize( ref _drawnLive, Capacity );
+            Array.Resize( ref _drawnPulses, Capacity );
+            Array.Resize( ref _seenBurnTicks, Capacity );
         }
         _drawnAttitude = true;
         float dt = (float)Math.Clamp( seconds, 0, 0.1 );
         var tuning = AttitudeTuning.Current;
+        float fade = dt / tuning.BurnPulseSeconds;
         float boost = Math.Clamp( MathF.Sqrt( MathF.Max( warp, 1 ) ), 1, tuning.DrawnWarpBoost );
         for ( int squad = 0; squad < SquadCount; ++squad ) {
             ref readonly var state = ref _squads[squad];
@@ -33,10 +52,17 @@ internal sealed partial class FleetSimulation {
             float rate = tuning.SpinRate * turn * boost, acceleration = tuning.SpinAcceleration * turn * boost * boost;
             int end = state.First + state.Count;
             for ( int ship = state.First; ship < end; ++ship ) {
+                int burned = ship < _burnTicks.Length ? _burnTicks[ship] : 0;
                 if ( !Alive( ship ) ) {
                     _drawnLive[ship] = false;
+                    _drawnPulses[ship] = 0;
+                    _seenBurnTicks[ship] = burned;
                     continue;
                 }
+                if ( burned != _seenBurnTicks[ship] ) {
+                    _seenBurnTicks[ship] = burned;
+                    _drawnPulses[ship] = 1;
+                } else _drawnPulses[ship] = MathF.Max( 0, _drawnPulses[ship] - fade );
                 var goal = SimulatedHeading( ship, interpolation );
                 if ( goal.LengthSquared( ) < 0.5f ) continue;
                 if ( !_drawnLive[ship] || _drawnHeadings[ship].LengthSquared( ) < 0.5f ) {
@@ -69,7 +95,7 @@ internal sealed partial class FleetSimulation {
     // The share of a ship's thrust its exhaust shows: all of it while the drawn nose lies on the simulated burn line,
     // fading to none as the drawn hull is still swinging round toward it.
     internal float DrawnThrust( int ship, float interpolation ) {
-        float thrust = _ships.Thrust[ship];
+        float thrust = Math.Max( _ships.Thrust[ship], RecentBurn( ship ) );
         if ( thrust <= 0 || !_drawnAttitude || ship >= _drawnLive.Length || !_drawnLive[ship] ) return thrust;
         float cosine = Vector2.Dot( _drawnHeadings[ship], SimulatedHeading( ship, interpolation ) );
         return thrust * AttitudeTuning.Current.ExhaustShare( cosine );

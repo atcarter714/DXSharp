@@ -74,7 +74,7 @@ internal static class FleetDraw {
                 new( "TEXCOORD", VertexFormat.Float4, 48, 5, 1, 1 )
             ], depthEnabled: depthEnabled );
 
-    private const string ThrusterShader = """
+    private const string ThrusterBody = """
         cbuffer Scene : register(b0) { row_major float4x4 ViewProjection; float4 Socket; float4 AxisAndTime; };
         struct Input {
             float2 center : TEXCOORD0;
@@ -97,7 +97,7 @@ internal static class FleetDraw {
             float3 axis = AxisAndTime.xyz;
             float3 basis = normalize(cross(abs(axis.y) > .97 ? float3(1,0,0) : float3(0,1,0), axis));
             if (vertex >= 6) basis = cross(axis, basis);
-            float length = Socket.w * (3 + (style == 2 ? 17 : style == 1 ? 16 : 12) * input.motion.x) * (1 + 0.07 * sin(phase));
+            float length = Socket.w * (3 + (style == 2 ? 17 : style == 1 ? 16 : 12) * input.motion.x * Plume.x) * (1 + 0.07 * sin(phase));
             float3 local = Socket.xyz + axis * uv.y * length + basis * uv.x * Socket.w * 1.65;
             float2 right = float2(-input.heading.y,input.heading.x);
             float2 world = input.center + (right * local.x - input.heading * local.z) * input.motion.z;
@@ -119,10 +119,18 @@ internal static class FleetDraw {
             float cells = 0.84 + 0.16 * cos(distance * 54 - input.phase);
             float halo = exp(-radial * radial * 1.6) * fade;
             float core = exp(-radial * radial * 10) * fade * cells;
-            float3 plasma = (input.glow.rgb * halo * .96 + core * lerp(input.glow.rgb,1,.65) * 1.35) * sqrt(input.glow.a);
+            float3 plasma = (input.glow.rgb * halo * .96 * Plume.z + core * lerp(input.glow.rgb,1,.65) * 1.35 * Plume.y) * sqrt(input.glow.a);
             return float4(plasma, 0);
         }
         """;
+
+    // Plume length, core and halo from glow.json are compiled in: x lengthens the plume, y and z brighten its core and halo.
+    internal static string ThrusterShader {
+        get {
+            var glow = GlowTuning.Current;
+            return FormattableString.Invariant( $"static const float3 Plume = float3({glow.PlumeLength:0.0###},{glow.PlumeCore:0.0###},{glow.PlumeHalo:0.0###});\n" ) + ThrusterBody;
+        }
+    }
 
     internal const int ThrusterConstants = 24;
 

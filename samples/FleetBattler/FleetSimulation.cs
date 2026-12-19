@@ -345,6 +345,9 @@ internal sealed partial class FleetSimulation {
         return squad.Alive == 0 ? squad.Center : sum.Mean( squad.Alive );
     }
 
+    // A ship flying an order of its own rather than its squad's.
+    internal bool FliesAlone( int ship ) => (uint)ship < (uint)Count && _ships.Orders[ship].Detached;
+
     private Order EffectiveOrder( FleetSelection selected ) => selected.IsShip && _ships.Orders[selected.Ship].Detached
         ? _ships.Orders[selected.Ship] : _squads[selected.Squad].Order;
 
@@ -459,6 +462,32 @@ internal sealed partial class FleetSimulation {
         }
         SetOrder( selected, order );
         return true;
+    }
+
+    // Why Orbit would refuse this unit and body right now, in words a notice can show, or null when it would take it.
+    internal string? OrbitBlock( FleetSelection selected, int body ) {
+        if ( (uint)body >= (uint)_bodyStore.Poses.Length ) return "NO SUCH BODY";
+        string name = BodyName( body );
+        if ( Frontier && !CanReach( selected, body ) ) {
+            if ( IsSol && body == CelestialSystem.OuterBelt ) return $"{name} NEEDS THE LONG BURN DRIVE / RESEARCH IT FIRST";
+            float au = SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) );
+            float reach = SolarCatalog.Scale.UnpoweredReachAu * Flight( selected.Squad ).Range;
+            return $"{name} IS {au:0.0} AU OUT, PAST THIS HULL'S {reach:0.0} AU REACH / RESEARCH LONG BURN DRIVE";
+        }
+        if ( !TrueScale || !IsPlayerSquad( selected.Squad ) || _stepping || _dutyOrder ) return null;
+        var order = OrbitalOrder( selected, body, survey: false );
+        order.Construction = 0;
+        order.Service = ServiceOrder.None;
+        order.Settlement = false;
+        order.Objective = NavigationObjective;
+        var block = ReplaceOrbitBlock( selected, order, out int ship );
+        string who = ship >= 0 ? ShipName( ship ) ?? "A SHIP" : "A SHIP";
+        return block switch {
+            Orbits.OrbitPreviewBlock.Burning => $"{who} IS MID-BURN / ORDER {name} AGAIN WHEN THE BURN ENDS",
+            Orbits.OrbitPreviewBlock.NoRoute => $"NO TRANSFER TO {name} FROM HERE NOW / TRY AGAIN LATER OR FROM ORBIT",
+            Orbits.OrbitPreviewBlock.Propellant => $"{who} LACKS PROPELLANT FOR {name} / REFUEL AT A DEPOT OR TANKER",
+            _ => null
+        };
     }
 
     private Order OrbitalOrder( FleetSelection selected, int body, bool survey ) {
@@ -649,10 +678,15 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_ephemerisEpoch );
             Append( (uint)OreRoyalty );
             foreach ( var project in PlayerFaction.Projects ) Append( (uint)project );
+            foreach ( var (shelved, kept) in PlayerFaction.ShelvedResearch ) { Append( (uint)shelved ); Append( (uint)kept.Work ); Append( (uint)kept.Science ); }
             Append( (uint)_pirateControl ); Append( (uint)(_pirateControl >> 32) );
             foreach ( byte damage in _sites.Damage ) Append( damage );
             Append( (uint)_reservedTravelBerths ); Append( (uint)_nextShipName );
             foreach ( int upgrade in _sites.Upgrades ) Append( (uint)upgrade );
+            foreach ( byte level in _sites.Levels ) Append( (uint)level );
+            foreach ( bool idle in _sites.Idle ) Append( idle ? 1u : 0u );
+            foreach ( int pressure in _deskPressure ) Append( (uint)pressure );
+            foreach ( int supply in _deskSupply ) Append( (uint)supply );
             foreach ( var hull in WarshipBlueprints ) AppendDesign( Blueprint( hull ) );
             AppendCivilFits( Append );
             Append( _expeditionArrived ? 1u : 0u ); Append( _expeditionDeparted ? 1u : 0u );
@@ -661,6 +695,7 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_deposits ); Append( (uint)(_deposits >> 32) ); Append( _secured ? 1u : 0u );
             AppendFood( Append );
             AppendOrganizations( Append );
+            AppendFreight( Append );
             AppendVoyages( Append );
             Append( DriveUpgrade ? 1u : 0u ); Append( HabitationUpgrade ? 1u : 0u ); Append( AstrometryUpgrade ? 1u : 0u );
             Append( EscortsUpgrade ? 1u : 0u ); Append( FusionUpgrade ? 1u : 0u );
@@ -682,7 +717,7 @@ internal sealed partial class FleetSimulation {
                 foreach ( var facility in Facilities ) {
                     var site = Construction( body, facility );
                     Append( (uint)(site.Worker?.Squad ?? -1) ); Append( (uint)(site.Worker?.Ship ?? -1) );
-                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u );
+                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u ); Append( site.Paused ? 1u : 0u );
                     if ( SiteRemaining( body, facility ) > 0 && site.Paid is { } cost ) {
                         Append( (uint)cost.Ore ); Append( (uint)cost.Energy ); Append( (uint)cost.Science );
                     }

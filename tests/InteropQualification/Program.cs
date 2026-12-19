@@ -60,8 +60,12 @@ internal static class Program {
                 DirectStorageRuntimeQualification.Run();
                 return 0;
             }
-            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet" or "--render-graph" or "--mars-route" or "--food" or "--clock" or "--tactics-profile")) )
-                throw new ArgumentException( "Expected --sdk, --fleet, --render-graph, --mars-route, --food, --clock, --tactics-profile, or no arguments (all qualifications)." );
+            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet" or "--render-graph" or "--mars-route" or "--food" or "--clock" or "--tactics-profile" or "--freight")) )
+                throw new ArgumentException( "Expected --sdk, --fleet, --render-graph, --mars-route, --food, --clock, --tactics-profile, --freight, or no arguments (all qualifications)." );
+            if ( args.Length == 1 && args[0] == "--freight" ) {
+                FleetQualification.VerifyCommercialTraffic( );
+                return 0;
+            }
             if ( args.Length == 1 && args[0] == "--tactics-profile" ) {
                 MeshQualification.RunTacticsProfile( );
                 return 0;

@@ -14,6 +14,7 @@
     { "id": "parking-speed", "kms": 6, "note": "Ships park where a circular orbit is no faster than this, or just above the surface when that is slower. Earth, Mars and the Moon keep low orbits, while Jupiter's well is so deep that a low orbit costs more to capture into than a scout carries, so ships stand off in high orbit there, as real orbiters do. Lower values park higher and make giant planets cheaper to reach." },
     { "id": "min-body-pixels", "pixels": 2.5, "note": "Base minimum on-screen radius. Stars, giant planets and terrestrial planets use progressively larger map discs than small bodies." },
     { "id": "star-systems", "trueScale": true, "note": "true flies every star beyond Sol and Proxima at true scale too: each is generated from its galaxy-map profile with a real star, real orbits in AU, planets sized by mass and a moon inside its planet's Hill sphere. false draws them on the classic compact board. This is the default for the title menu's STAR SYSTEMS row, which decides each new campaign." },
+    { "id": "weapon-range", "factor": 250, "note": "In a true-scale system every weapon reaches this many kilometres per point of its modules.json range, research bonuses included: a 16-point gun reaches 4,000 km and Long Range Gunnery adds 1,000, so warships in orbit about a world can fight across it. Board systems keep the listed range." },
     { "id": "min-ship-pixels", "pixels": 8, "note": "Minimum ship size at local zoom in Sol. System-wide contacts are smaller. Station meshes have a fixed world size and project with camera zoom." }
   ]
 }

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum PlanetFacility { Mine, Lab, Depot, Yard, Solar, Habitat, Observatory, Skimmer, SurfaceStore, OrbitalStore, Soletta, Platform, MassDriver, Hydroponics, Greenhouse, Bioreactor, Datacenter }
+internal enum PlanetFacility { Mine, Lab, Depot, Yard, Solar, Habitat, Observatory, Skimmer, SurfaceStore, OrbitalStore, Soletta, Platform, MassDriver, Hydroponics, Greenhouse, Bioreactor, Datacenter, ComputeStation, SurfaceReactor }
 internal readonly record struct WingOrder( int Body, ShipDesign Design, int Duration, int Cost );
 internal readonly record struct SiteOrder( int Body, PlanetFacility Facility );
 
@@ -81,6 +81,9 @@ internal sealed partial class FleetSimulation {
     internal PlanetStatus Planet( int body ) =>
         new( _sites.Survey[body], ExtractionRemaining( body ), Remaining( _sites[PlanetFacility.Lab][body] ), _sites.SurveyUnits[body], SurveyRequired,
             SurveyOrbits( body ), Found( body ) );
+
+    // Marks body as fully surveyed, as if a scout had finished mapping it, for tests that need the result and not the flight.
+    internal void CompleteSurveyForTest( int body ) => _sites.Survey[body] = SurveyRequired;
 
     // The find a completed survey of body turned up.
     private SurveyFind? Found( int body ) => _sites.Finds[body] == 0 ? null : SurveyProfile( body ).Finds[_sites.Finds[body] - 1];

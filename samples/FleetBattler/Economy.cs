@@ -35,9 +35,9 @@ internal sealed partial class FleetSimulation {
             int storage = 0;
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 if ( SiteRemaining( body, PlanetFacility.Lab ) == 0 )
-                    storage += table.LabStore + (SiteUpgradeRemaining( body, PlanetFacility.Lab ) == 0 ? table.UpgradeStore : 0);
+                    storage += table.LabStore + SiteUpgradeLevel( body, PlanetFacility.Lab ) * table.UpgradeStore;
                 if ( SiteRemaining( body, PlanetFacility.Observatory ) == 0 )
-                    storage += table.ObservatoryStore + (SiteUpgradeRemaining( body, PlanetFacility.Observatory ) == 0 ? table.UpgradeStore : 0);
+                    storage += table.ObservatoryStore + SiteUpgradeLevel( body, PlanetFacility.Observatory ) * table.UpgradeStore;
             }
             return storage;
         }

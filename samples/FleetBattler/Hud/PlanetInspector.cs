@@ -171,7 +171,7 @@ internal sealed partial class FleetHud {
             int remaining = fleet.ClimateRemaining( body );
             Button( x + 9, y + 61, 104, remaining > 0 ? $"CLIMATE {TimeLeft( remaining, speed ):c}" :
                 remaining == 0 ? "CLIMATE +20" : "CONDITION WORLD", remaining < 0 );
-        } else if ( !ShowsColonyPage( fleet, body ) ) {
+        } else if ( FoodButton( layout, fleet, body ) is null ) {
             text.TryWrite( $"S {surface}/{fleet.SurfaceWorkLimit( body )}  O {orbital}/{slots.Orbit}", out length );
             _canvas.Text( text[..length], x + 10, y + 68, 1, Label );
         }
@@ -197,6 +197,9 @@ internal sealed partial class FleetHud {
         Span<PlanetFacility> sites = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         int rowCount = SiteRows( fleet, body, catalog, catalogLayer, sites );
         float pitch = layout.SiteRow( rowCount, catalog );
+        float textSize = Math.Clamp( MathF.Floor( (pitch - 5) * _canvas.Scale / 14 ) / _canvas.Scale, .01f, 1 );
+        float glyphHeight = 7 * _canvas.GlyphPitch( textSize ) / _canvas.Scale;
+        bool singleLine = 2 * glyphHeight + 5 > pitch;
         foreach ( var facility in sites[..rowCount] ) {
             var plan = fleet.SitePlan( facility );
             int remaining = fleet.SiteRemaining( body, facility );
@@ -208,68 +211,87 @@ internal sealed partial class FleetHud {
             float tile = pitch - 4, icon = MathF.Min( 26, tile - 2 );
             _canvas.Rect( x + 9, top + 1, 32, tile, Panel, 3 );
             SiteIcon( facility, x + 25 - icon / 2, top + 1 + (tile - icon) / 2, icon, available || remaining >= 0 );
-            _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? "EMERGENCY SOLAR ARRAY" : plan.Name,
-                x + 45, top + 3, width - 77, 1, White );
+            float titleY = top + (singleLine ? (pitch - glyphHeight - 2) / 2 : 1);
+            float detailY = singleLine ? titleY : top + glyphHeight + 3;
+            float detailX = x + (singleLine ? width * .57f : 45);
+            float detailWidth = x + width - detailX;
+            float titleWidth = singleLine ? detailX - x - 49 : width - 77;
+            _canvas.FitText( remaining < 0 && fleet.EmergencySolar( facility ) ? $"EMERGENCY {plan.Name}" : plan.Name,
+                x + 45, titleY, titleWidth, textSize, White );
             if ( project ) {
                 var worker = fleet.SiteWorker( body, facility );
                 bool enRoute = fleet.SiteEnRoute( body, facility );
                 int id = worker is { IsShip: true } assigned ? assigned.Ship + 1 : (worker?.Squad ?? -1) + 1;
+                bool paused = fleet.SitePaused( body, facility );
                 if ( plan.Layer == SiteLayer.Surface ) text.TryWrite( $"LOCAL CREW / {TimeLeft( remaining, speed )}", out length );
+                else if ( paused ) text.TryWrite( $"PAUSED / {TimeLeft( remaining, speed )} LEFT / CLICK TO RESUME", out length );
                 else if ( enRoute && worker is { } builder && fleet.RoutePhase( builder ) == NavigationPhase.Stranded )
                     length = CopyStatus( fleet.StrandedStatus( builder ), text );
                 else if ( enRoute ) text.TryWrite( $"EN ROUTE / UNIT {id:D2}", out length );
                 else text.TryWrite( $"UNIT {id:D2} / {TimeLeft( remaining, speed )}", out length );
                 _canvas.Rect( x + width - 28, top + 3, 18, pitch - 7, Well );
-                _canvas.Text( "X", x + width - 23, top + 7, 1, SpaceDraw.Amber );
+                _canvas.Text( "X", x + width - 23, top + (pitch - glyphHeight - 2) / 2, textSize, SpaceDraw.Amber );
                 if ( !enRoute )
-                    Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ), SpaceDraw.Amber );
+                    Progress( new( x + 45, top + pitch - 6 ), width - 77, 1f - (float)remaining / fleet.ConstructionDuration( facility ),
+                        paused ? Disabled : SpaceDraw.Amber );
+            } else if ( online && fleet.SitePoweredDown( body, facility ) ) {
+                text.TryWrite( $"POWERED DOWN / SAVES {fleet.ProductionRate( fleet.PowerSaving( body, facility ) ):0.#} EN/WK / CLICK TO RESTART", out length );
+                _canvas.FitText( text[..length], detailX, detailY, detailWidth - 8, textSize, SpaceDraw.Amber );
+                continue;
             } else if ( online ) {
                 int upgrade = fleet.SiteUpgradeRemaining( body, facility );
+                // A structure that draws power can be switched off from its row, to ride out a brownout.
+                if ( fleet.PowerBlock( body, facility ) is null )
+                    _canvas.Text( "OFF", x + width - 54, top + (pitch - glyphHeight - 2) / 2, textSize, fleet.PowerShortage ? SpaceDraw.Amber : Label );
                 var (amount, kindText) = facility switch {
                     PlanetFacility.Mine or PlanetFacility.Skimmer => (fleet.ExtractionIncome( body, fleet.Tick ), "ORE TOTAL / CYCLE"),
                     PlanetFacility.SurfaceStore => (250, "ORE CAP / 100 ENERGY"),
                     PlanetFacility.OrbitalStore => (180, "ORE CAP / 250 ENERGY"),
                     PlanetFacility.Lab or PlanetFacility.Observatory => (fleet.SiteOutput( body, facility ), "SCI / CYCLE"),
-                    PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
+                    PlanetFacility.Solar or PlanetFacility.Soletta => (fleet.SolarYield( fleet.SiteOutput( body, facility ), body ), $"EN / CYCLE / {fleet.ArraySunlight( body )}% SUN"),
+                    PlanetFacility.SurfaceReactor => (fleet.SiteOutput( body, facility ), "ENERGY / CYCLE"),
                     PlanetFacility.Platform => (fleet.SiteOutput( body, facility ), "GUARD RATING"),
                     PlanetFacility.MassDriver => (fleet.SiteOutput( body, facility ), "ORE LIFTED / CYCLE"),
                     PlanetFacility.Hydroponics or PlanetFacility.Bioreactor => (fleet.FarmOutput( body, facility ), fleet.PowerShortage ? "FOOD/WK / BROWNOUT" : "FOOD / WEEK"),
                     PlanetFacility.Greenhouse => (fleet.FarmOutput( body, facility ), $"FOOD / WEEK / {fleet.Sunlight( body )}% SUN"),
-                    PlanetFacility.Datacenter => (fleet.DatacenterCompute( body ), fleet.PowerShortage ? "COMPUTE / NO POWER" : "COMPUTE / RESEARCH"),
+                    PlanetFacility.Datacenter or PlanetFacility.ComputeStation => (fleet.SiteCompute( body, facility ),
+                        fleet.PowerShortage ? "COMPUTE / NO POWER" : SiteClimateText( fleet, body, FleetSimulation.Facility( facility ).Layer )),
                     _ => (fleet.SiteOutput( body, facility ), "NAVAL CAPACITY")
                 };
                 int integrity = fleet.SiteIntegrity( body, facility );
                 if ( integrity < 100 ) text.TryWrite( $"INTEGRITY {integrity}% / {(fleet.IsPirateControlled( body ) ? "BLOCKADED" : fleet.Energy == 0 ? "REPAIR NEEDS POWER" : "REPAIRING")}", out length );
                 else if ( fleet.CrewShortfall( body, facility ) is { } shortHanded ) {
                     // Short of hands: say so in amber, so the reason for the low figure is on the row.
-                    text.TryWrite( $"+{(kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount):0.##} {shortHanded}", out length );
-                    int fit = Math.Max( 0, (int)((width - 53) / _canvas.TextWidth( 1, 1 )) );
-                    _canvas.Text( text[..Math.Min( length, fit )], x + 45, top + 13, 1, SpaceDraw.Amber );
+                    text.TryWrite( $"+{(kindText.Contains( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount):0.##} {shortHanded}", out length );
+                    _canvas.FitText( text[..length], detailX, detailY, detailWidth - 57, textSize, SpaceDraw.Amber );
                     continue;
                 }
+                else if ( upgrade > 0 && plan.UpgradeLevels > 1 )
+                    text.TryWrite( $"REFIT {fleet.NextUpgradeName( body, facility )} / {TimeLeft( upgrade, speed )}", out length );
                 else if ( upgrade > 0 ) text.TryWrite( $"UPGRADING / {TimeLeft( upgrade, speed )}", out length );
                 else {
-                    decimal displayed = kindText.EndsWith( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
-                    text.TryWrite( $"+{displayed:0.##} {kindText}{(upgrade == 0 ? " / II" : "")}", out length );
+                    decimal displayed = kindText.Contains( "/ CYCLE", StringComparison.Ordinal ) ? fleet.ProductionRate( amount ) : amount;
+                    int level = fleet.SiteUpgradeLevel( body, facility );
+                    text.TryWrite( $"+{displayed:0.##} {kindText}{(level > 0 ? LevelMarks[Math.Min( level, LevelMarks.Length - 1 )] : "")}", out length );
                 }
-                if ( upgrade < 0 && plan.UpgradeBonus > 0 )
-                    _canvas.Text( "UP", x + width - 26, top + 7, 1, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
+                if ( upgrade <= 0 && fleet.SiteUpgradeLevel( body, facility ) < plan.UpgradeLevels )
+                    _canvas.Text( "UP", x + width - 26, top + (pitch - glyphHeight - 2) / 2, textSize, fleet.UpgradeBlock( body, facility ) is null ? EnergyTint : Disabled );
             } else if ( block is not null && block.StartsWith( "NEED " ) ) {
                 // Short of the price: keep the price on the row and say what is missing beside it.
                 var cost = fleet.ConstructionCost( facility );
-                float costWidth = 37 * ((cost.Ore > 0 ? 1 : 0) + (cost.Energy > 0 ? 1 : 0) + (cost.Science > 0 ? 1 : 0));
-                Cost( cost, x + 45, top + 12 );
-                _canvas.FitText( block, x + 47 + costWidth, top + 13, width - 57 - costWidth, 1, SpaceDraw.Amber );
+                string price = FormatPrice( cost.Ore, cost.Energy, cost.Science );
+                string priceStatus = singleLine ? block : $"{price} / {block}";
+                _canvas.FitText( priceStatus, detailX, detailY, detailWidth - 8, textSize, SpaceDraw.Amber );
                 continue;
             } else if ( block is not null ) length = CopyStatus( block, text );
             else {
-                _canvas.Text( plan.Layer == SiteLayer.Surface ? "SURFACE" : "ORBIT", x + 45, top + 13, 1, Label );
-                Cost( fleet.ConstructionCost( facility ), x + 102, top + 12 );
-                Icon( HudIcon.Build, x + width - 24, top + 7, 11, EnergyTint );
+                var cost = fleet.ConstructionCost( facility );
+                _canvas.FitText( FormatPrice( cost.Ore, cost.Energy, cost.Science ), detailX, detailY, detailWidth - 27, textSize, Label );
+                Icon( HudIcon.Build, x + width - 24, top + MathF.Max( 1, (pitch - 13) / 2 ), 11, EnergyTint );
                 continue;
             }
-            int maxChars = Math.Max( 0, (int)((width - (project ? 76 : 53)) / _canvas.TextWidth( 1, 1 )) );
-            _canvas.Text( text[..Math.Min( length, maxChars )], x + 45, top + 13, 1, online ? SpaceDraw.Cyan : Label );
+            float reserved = project ? 31 : online ? 58 : 8;
+            _canvas.FitText( text[..length], detailX, detailY, detailWidth - reserved, textSize, online ? SpaceDraw.Cyan : Label );
         }
         if ( row == 0 ) _canvas.Text( !catalog ? "NO SITES BUILT OR ASSIGNED" : slots.For( catalogLayer ) == 0
             ? "NO BUILDABLE SLOTS HERE" : "ALL COMPATIBLE TYPES ASSIGNED", x + 10, y + SiteTop + 19, 1, Label );
@@ -279,6 +301,9 @@ internal sealed partial class FleetHud {
             SiteSlotStrip( "ORBIT", x + 111, footer, slots.Orbit, orbital, slots.Orbit );
         }
     }
+
+    private static string FormatPrice( int ore, int energy, int science ) =>
+        science > 0 ? $"{ore} ORE / {energy} EN / {science} SCI" : $"{ore} ORE / {energy} EN";
 
     private void SiteSlotStrip( string label, float x, float y, int slots, int occupied, int staffed ) {
         _canvas.Text( label, x, y + 2, 1, Label );
@@ -352,8 +377,15 @@ internal sealed partial class FleetHud {
             if ( catalog && fleet.SiteRemaining( body, facility ) < 0 ) return new( HudAction.BuildSite, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) > 0 && point.X >= x + width - 28 )
                 return new( HudAction.CancelSite, (int)facility );
+            // A paused site's row sends the selected constructor back to finish it.
+            if ( fleet.SitePaused( body, facility ) ) return new( HudAction.BuildSite, (int)facility );
+            // A powered-down row restarts on a click; a working one's OFF switch powers it down.
+            if ( fleet.SitePoweredDown( body, facility ) ) return new( HudAction.SitePower, (int)facility );
+            if ( fleet.PowerBlock( body, facility ) is null && point.X >= x + width - 57 && point.X < x + width - 31 )
+                return new( HudAction.SitePower, (int)facility );
             if ( fleet.SiteRemaining( body, facility ) == 0 && FleetSimulation.Facility( facility ).UpgradeBonus > 0 &&
-                 fleet.SiteUpgradeRemaining( body, facility ) < 0 && point.X >= x + width - 29 )
+                 fleet.SiteUpgradeRemaining( body, facility ) <= 0 &&
+                 fleet.SiteUpgradeLevel( body, facility ) < FleetSimulation.Facility( facility ).UpgradeLevels && point.X >= x + width - 29 )
                 return new( HudAction.UpgradeSite, (int)facility );
             if ( facility == PlanetFacility.Yard && fleet.YardAt( body ) == 0 ) return new( HudAction.OpenYard, body );
             break;
@@ -375,4 +407,15 @@ internal sealed partial class FleetHud {
         internal float FleetControls( FleetSimulation fleet ) => 70 + OutlinerHeight( fleet );
         internal float FlightCardTop( FleetSimulation fleet ) => FleetControls( fleet ) + (fleet.TrueScale ? 128 : 107);
     }
+
+    // A datacenter's row says how cold its site is, because cold-logic research pays off only at cold sites.
+    private static string SiteClimateText( FleetSimulation fleet, int body, SiteLayer layer ) => fleet.Climate( body, layer ) switch {
+        FleetSimulation.SiteClimate.Hot => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K HOT",
+        FleetSimulation.SiteClimate.Cold => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K COLD",
+        FleetSimulation.SiteClimate.DeepCold => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K DEEP COLD",
+        _ => $"COMPUTE / {fleet.SiteKelvin( body, layer )} K"
+    };
+
+    // The mark after a row's figure for each finished upgrade: II for the first, III for the second refit, and so on.
+    private static readonly string[] LevelMarks = ["", " / II", " / III", " / IV", " / V", " / VI", " / VII"];
 }

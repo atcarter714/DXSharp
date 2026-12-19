@@ -22,6 +22,8 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
     float ParkingSpeedKms, float MinShipPixels ) {
     // Whether the stars beyond Sol and Proxima are generated at true scale (the default) or drawn on the classic board.
     internal bool StarSystemsTrueScale { get; init; } = true;
+    // How many times a weapon's modules.json range reaches in a true-scale system, where ships close at kilometres a second.
+    internal float TrueScaleWeaponRange { get; init; } = 250;
 
     internal static SolarScale Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -42,6 +44,8 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
                 throw new InvalidDataException( "scale.json row 'star-systems' requires 'trueScale': true or false." );
             scale = scale with { StarSystemsTrueScale = flag.GetBoolean( ) };
         }
+        if ( rows.TryGetValue( "weapon-range", out var weapons ) )
+            scale = scale with { TrueScaleWeaponRange = CatalogJson.Number( weapons, "factor", 1, 1000, 250 ) };
         return scale;
     }
 }

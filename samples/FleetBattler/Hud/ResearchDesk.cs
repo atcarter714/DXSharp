@@ -43,7 +43,8 @@ internal sealed partial class FleetHud {
         float w = width / _canvas.Scale, h = height / _canvas.Scale;
         float gap = 12, left = 16, split = Math.Clamp( w * .47f, 175, 400 ), right = split + gap;
         float detail = w - right - left;
-        bool draw = commands is not null;
+        // A canvas collecting cut labels lays the desk out without a GPU, for the qualification tests.
+        bool draw = commands is not null || _canvas.Cuts is not null;
         bool Hit( float x, float y, float wide, float tall ) => click is { } p && Contains( p / _canvas.Scale, x, y, wide, tall );
         if ( draw ) {
             _canvas.Rect( 0, 0, w, h, Panel, 1 );
@@ -140,6 +141,7 @@ internal sealed partial class FleetHud {
         if ( fleet is null ) return (null, Label);
         if ( fleet.Researched( topic ) ) return ("COMPLETE", SpaceDraw.Cyan);
         if ( fleet.ActiveResearch == topic ) return ("IN PROGRESS", SpaceDraw.Cyan);
+        if ( fleet.ResearchShelved( topic ) ) return ($"PAUSED / {fleet.ShelvedProgress( topic ):P0}", ScienceTint);
         if ( !fleet.ResearchUnlocked( topic ) ) return ("LOCKED", Disabled);
         return fleet.ResearchBlock( topic ) is { } block ? (block, EnergyTint) : ("READY TO START", SpaceDraw.Cyan);
     }
@@ -175,6 +177,7 @@ internal sealed partial class FleetHud {
                 if ( fleet is not null ) {
                     bool locked = !fleet.Researched( topic ) && !fleet.ResearchUnlocked( topic );
                     string state = fleet.Researched( topic ) ? "COMPLETE" : fleet.ActiveResearch == topic ? "IN PROGRESS" :
+                        fleet.ResearchShelved( topic ) ? "PAUSED" :
                         locked ? "LOCKED" : fleet.ResearchBlock( topic ) ?? "READY TO START";
                     _canvas.FitText( state, left + 46, y + 24, split - left - 50, .95f,
                         locked ? Disabled : fleet.CanResearch( topic ) || fleet.ActiveResearch == topic || fleet.Researched( topic ) ? SpaceDraw.Cyan : EnergyTint );
@@ -196,14 +199,24 @@ internal sealed partial class FleetHud {
         float linksEnd = action - (fleet?.ResearchSuppliedByLabs == true ? 40 : 10);
         if ( draw ) {
             Art( (Tile)tech.Artwork, right, 93, detail, artHeight, crop: true );
-            _canvas.FitText( tech.Name, right, title, detail, 1.55f, White );
-            _canvas.FitText( tech.Benefit, right, title + 18, detail, 1.05f, EnergyTint );
-            _canvas.WrapText( tech.Description, right, title + 37, detail, Math.Min( 56, Math.Max( 12, action-title-98 ) ), 1, Label );
+            // The title steps down a size where whole pixels leave a long name no room at the large one.
+            _canvas.FitText( tech.Name, right, title, detail, HudCanvas.Fits( tech.Name.Length, detail, 1.55f, _canvas.Scale ) ? 1.55f : 1.2f, White );
+            // The benefit wraps to a second line on a narrow pane rather than losing its end; the description moves down.
+            float benefit = _canvas.WrapText( tech.Benefit, right, title + 18, detail, 26, 1.05f, EnergyTint );
+            float below = Math.Max( 19, benefit + 7 );
+            _canvas.WrapText( tech.Description, right, title + 18 + below, detail,
+                Math.Max( 0, Math.Min( 56, Math.Max( 12, action - title - 98 ) ) - (below - 19) ), 1, Label );
         }
         float linkY = title + Math.Min( 97, Math.Max( 55, linksEnd - title - 24 ) );
         foreach ( var prerequisite in tech.Requires ) {
             if ( linkY + 21 >= linksEnd ) break;
-            if ( draw ) Button( right, linkY, detail, $"{(fleet?.Researched( prerequisite ) == true ? "DONE" : "REQUIRES")} / {FleetSimulation.Tech( prerequisite ).Name}", true );
+            if ( draw ) {
+                // A long name drops the DONE or REQUIRES word; a done prerequisite then shows dimmed.
+                bool had = fleet?.Researched( prerequisite ) == true;
+                string name = FleetSimulation.Tech( prerequisite ).Name;
+                string full = $"{(had ? "DONE" : "REQUIRES")} / {name}", shown = _canvas.Briefer( full, name, detail - 12, 1.04f );
+                Button( right, linkY, detail, shown, !had || shown == full );
+            }
             if ( Hit( right, linkY, detail, 21 ) ) { desk.Select( prerequisite ); return false; }
             linkY += 23;
         }
@@ -231,12 +244,15 @@ internal sealed partial class FleetHud {
             next = fleet.NextResearchStep( desk.Project );
         }
         if ( draw && linkY + 12 <= linksEnd && (pathLength > 1 || tech.Crossing) ) {
-            string path = pathLength > 1 ? $"PATH / {pathLength - 1} PROJECTS FIRST" : "PATH / NO PREREQUISITES LEFT";
+            string path = pathLength > 2 ? $"{pathLength - 1} PROJECTS FIRST" : pathLength == 2 ? "1 PROJECT FIRST" : "NO PREREQUISITES LEFT";
             if ( tech.Crossing ) path += $" / CROSSING {crossingDone} OF {ResearchCatalog.Current.Crossing.Length}";
             _canvas.FitText( path, right, linkY + 2, detail, .9f, ScienceTint );
         }
         // A locked project offers to start the first step on its path instead.
-        bool stepOffer = fleet is not null && fleet.ActiveResearch != desk.Project && !fleet.CanResearch( desk.Project ) &&
+        bool active = fleet is not null && fleet.ActiveResearch == desk.Project;
+        bool shelved = fleet is not null && fleet.ResearchShelved( desk.Project );
+        float half = (detail - 4) / 2;
+        bool stepOffer = fleet is not null && !active && !shelved && !fleet.CanResearch( desk.Project ) &&
             next is { } step && step != desk.Project && fleet.CanResearch( step );
         if ( draw ) {
             var cost = fleet is null ? tech.Cost : fleet.ResearchStartCost( tech );
@@ -245,7 +261,6 @@ internal sealed partial class FleetHud {
             float labLeft = left + 37 * ((cost.Ore > 0 ? 1 : 0) + (cost.Energy > 0 ? 1 : 0) + (cost.Science > 0 ? 1 : 0)) + 6;
             float labWidth = split - labLeft - 12;
             if ( fleet is not null ) {
-                bool active = fleet.ActiveResearch == desk.Project;
                 // A block reason too long for the button is worded shorter there and given whole above it.
                 string? block = active || stepOffer ? null : fleet.ResearchBlock( desk.Project );
                 string? label = block is null ? null : _canvas.ShortReason( block, detail - 12, 1.04f );
@@ -267,14 +282,26 @@ internal sealed partial class FleetHud {
                     _canvas.FitText( fleet.ResearchEscalation > 100
                         ? $"{fleet.ResearchScience( tech )} SCI / +{fleet.ResearchEscalation - 100}% FOR {fleet.PlayerFaction.Discoveries} FINISHED"
                         : $"{fleet.ResearchScience( tech )} SCI FROM LAB OUTPUT / RESERVES MATCH", labLeft, action + 1, labWidth, .9f, ScienceTint );
-                Button( right, action, detail, active ? "CANCEL PROJECT" : stepOffer ? $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}"
-                    : label ?? "START PROJECT", active || stepOffer || fleet.CanResearch( desk.Project ) );
+                if ( active || shelved ) {
+                    // A running project pauses with its progress kept or is abandoned for a refund; a paused one resumes.
+                    if ( shelved ) Progress( new( right, action - 7 ), detail, fleet.ShelvedProgress( desk.Project ), Disabled );
+                    Button( right, action, half, active ? $"PAUSE AT {fleet.ResearchProgress:P0}" : $"RESUME {fleet.ShelvedProgress( desk.Project ):P0}",
+                        active || fleet.CanResearch( desk.Project ) );
+                    Button( right + half + 4, action, half, _canvas.Briefer( "CANCEL / REFUND", "REFUND", half - 12, 1.04f ), true );
+                } else
+                    Button( right, action, detail, stepOffer ? _canvas.Briefer( $"START NEXT STEP / {FleetSimulation.Tech( next!.Value ).Name}", $"START {FleetSimulation.Tech( next!.Value ).Name}", detail - 12, 1.04f )
+                        : label ?? (fleet.ActiveResearch is { } running ? _canvas.Briefer( $"SWITCH / PAUSE {FleetSimulation.Tech( running ).Name}", "SWITCH / PAUSE CURRENT", detail - 12, 1.04f ) : "START PROJECT"),
+                        stepOffer || fleet.CanResearch( desk.Project ) );
             }
-            Submit( commands!, pipeline!, upload!, width, height );
+            if ( commands is not null ) Submit( commands, pipeline!, upload!, width, height );
         }
-        if ( fleet is not null && Hit( right, action, detail, 21 ) ) {
-            if ( fleet.ActiveResearch == desk.Project ) fleet.CancelResearch();
-            else if ( stepOffer && fleet.StartResearch( next!.Value ) ) desk.Select( next.Value );
+        if ( fleet is not null && (active || shelved) ) {
+            if ( Hit( right, action, half, 21 ) ) {
+                if ( active ) fleet.PauseResearch( );
+                else fleet.StartResearch( desk.Project );
+            } else if ( Hit( right + half + 4, action, half, 21 ) ) fleet.CancelResearch( desk.Project );
+        } else if ( fleet is not null && Hit( right, action, detail, 21 ) ) {
+            if ( stepOffer && fleet.StartResearch( next!.Value ) ) desk.Select( next.Value );
             else fleet.StartResearch( desk.Project );
         }
         return false;

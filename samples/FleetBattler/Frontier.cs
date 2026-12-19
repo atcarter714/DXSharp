@@ -41,6 +41,21 @@ internal sealed partial class FleetSimulation {
 
     internal bool PaidPatrol { get; private set; }
 
+    // The band raiding Sol: the campaign seed picks the first, and the next band in Content/raiders.json moves into the
+    // routes once the first raids are beaten.
+    internal RaiderBand RaidingBand {
+        get {
+            var bands = RaiderCatalog.Bands;
+            uint first = (_campaignSeed * 2654435761u >> 16) % (uint)bands.Length;
+            return bands[(first + (_secured ? 1u : 0u)) % (uint)bands.Length];
+        }
+    }
+    // The extraction route the raiders are watching, or 0 before there is one.
+    internal int RaidedRoute => FirstMineBody( beyondHome: FrontierProgression );
+    // Who offers the patrol against the first raid: the Ceres Combine once Sol has met it in the belt, and until then
+    // the Free Merchants already hauling near Earth.
+    internal bool CombinePatrol => MetOrganization( 0 );
+
     internal bool FundPatrol( ) {
         if ( RaidWarningTicks == 0 || PaidPatrol || Energy < 15 ) return false;
         Spend( new( 0, 15 ) );

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DXSharp.Framework.Desktop;
 
 namespace FleetBattler;
@@ -26,13 +27,23 @@ internal sealed class FlightScreen : IAppScreen {
         _system = system;
     }
 
+    private readonly bool _profile = Environment.GetEnvironmentVariable( "FLEET_FRAME_PROFILE" ) == "1";
+    private readonly double[] _frameTimes = new double[120], _simulationTimes = new double[120], _drawTimes = new double[120];
+    private int _profileFrames;
+    private long _updateStarted;
+
     float _elapsed;
     SystemView.Scene _scene;
 
     public void Update( DesktopFrame frame ) {
+        if ( _profile ) _updateStarted = Stopwatch.GetTimestamp( );
         var fleet = _player.Fleet;
         _elapsed = _player.Clock.Advance( _player.Home.Frontier ? _player.Home : fleet, frame.Elapsed.TotalSeconds, _player.Speed,
             _player.Paused || _player.Briefings.Count > 0, _player.Campaign.Advance, SimulationBudget );
+        if ( _profile ) {
+            _frameTimes[_profileFrames] = frame.Elapsed.TotalMilliseconds;
+            _simulationTimes[_profileFrames] = Stopwatch.GetElapsedTime( _updateStarted ).TotalMilliseconds;
+        }
         _player.QueueCampaignBriefings( );
         float interpolation = _view.Interpolation = _player.Clock.Interpolation;
         _player.Alerts.Update( );
@@ -52,7 +63,20 @@ internal sealed class FlightScreen : IAppScreen {
             DrawGalaxy( frame );
             return;
         }
+        long drawStarted = _profile ? Stopwatch.GetTimestamp( ) : 0;
         _system.Draw( frame, _scene, _elapsed );
+        if ( _profile ) {
+            _drawTimes[_profileFrames++] = Stopwatch.GetElapsedTime( drawStarted ).TotalMilliseconds;
+            if ( _profileFrames == _frameTimes.Length ) {
+                Console.WriteLine( $"Frame profile / {_player.Fleet.Count} hulls / {_player.Speed:0.##}x / p95 ms frame {P95( _frameTimes ):F2}, simulation {P95( _simulationTimes ):F2}, render submission {P95( _drawTimes ):F2}" );
+                _profileFrames = 0;
+            }
+        }
+    }
+
+    private static double P95( double[] samples ) {
+        Array.Sort( samples );
+        return samples[(int)(samples.Length * .95) - 1];
     }
 
     private void DrawGalaxy( DesktopFrame frame ) {

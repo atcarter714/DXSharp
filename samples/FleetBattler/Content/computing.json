@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "about": "How compute turns into research, and how a datacenter's site changes what it does. Research projects in research.json move these with serialCut, coldCompute, deepColdCompute and computeUpkeepCut. A content pack can override any row by id.",
+  "computing": [
+    { "id": "serial-percent", "value": 30, "note": "Amdahl's law: the share of research work that no amount of compute can run in parallel, before any research. N compute adds N / (1 + s(N - 1)) to the research rate, so with 30% the first datacenter adds its full compute but the fourth adds little, and only parallelism research (serialCut) lets a large compute estate pay off." },
+    { "id": "serial-floor", "value": 2, "note": "The serial share research can never get below, in percent." },
+    { "id": "hot-kelvin", "value": 320, "note": "A datacenter at a site this hot or hotter loses hot-penalty compute to cooling overhead: chillers fight a hot heat sink. Mercury and Venus." },
+    { "id": "hot-penalty", "value": 1, "note": "Compute a hot site loses from each datacenter." },
+    { "id": "cold-kelvin", "value": 170, "note": "Sites this cold or colder (the outer belt and beyond) are cheap to hold at cryogenic temperatures, so they gain the compute that cold-logic research (coldCompute) adds." },
+    { "id": "deep-cold-kelvin", "value": 70, "note": "Sites this cold or colder (Uranus and beyond) can hold superconducting logic near its working temperature with small cryocoolers, so they also gain deepColdCompute." },
+    { "id": "compute-upkeep-floor", "value": 2, "note": "The least weekly energy a datacenter can draw, however much efficiency research cuts it." },
+    { "id": "site-kelvin", "venus": 737, "mercury": 440, "titan": 94, "note": "Surface temperatures that differ from a bare body's equilibrium temperature (278 K over the square root of its distance from the Sun in AU), by body id from bodies.json." }
+  ]
+}

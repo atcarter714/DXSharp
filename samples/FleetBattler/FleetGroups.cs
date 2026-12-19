@@ -3,7 +3,7 @@ namespace FleetBattler;
 internal enum ArrivalStatus { Parked, Scheduled, Estimated, Planning, Stranded, Mixed, Leaving, Braking, Settling, OutOfRange, Approach }
 internal readonly record struct FleetArrival( ArrivalStatus Status, int Body = -1, int Ticks = 0 );
 // What a fleet or ship is doing right now, for the outliner's order line.
-internal enum FleetDuty { Holding, Orbiting, Transfer, Survey, Attack, Repair, Refit, Return, FuelRun, Auto, Stranded, Voyage }
+internal enum FleetDuty { Holding, Orbiting, Transfer, Survey, Attack, Repair, Refit, Return, FuelRun, Auto, Stranded, Voyage, Construct }
 // The outliner's gauges: the fleet's share of hull left, and the propellant share of its limiting ship, which sets the
 // whole fleet's range. Fuelled is false for hulls that fly without the solar flight model's propellant.
 internal readonly record struct FleetReadiness( float Hull, float Propellant, bool Fuelled, int LimitingShip );
@@ -159,13 +159,16 @@ internal sealed partial class FleetSimulation {
                 if ( Alive( i ) ) { ship = i; break; }
         if ( ship >= 0 && VoyageOf( ship ) is not null ) return FleetDuty.Voyage;
         if ( RoutePhase( unit ) == NavigationPhase.Stranded ) return FleetDuty.Stranded;
+        // A single-ship fleet can be flying its detached member's rescue. Use that order in the outliner.
+        if ( !unit.IsShip && ship >= 0 && ShipCount( unit.Squad ) == 1 ) unit = new( unit.Squad, ship );
+        if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
         if ( Automated( unit.Squad ) ) return FleetDuty.Auto;
         switch ( Service( unit ) ) {
             case ServiceOrder.Repair: return FleetDuty.Repair;
             case ServiceOrder.Refit: return FleetDuty.Refit;
             case ServiceOrder.Retreat: return FleetDuty.Return;
         }
-        if ( FuelRecipient( unit ) >= 0 ) return FleetDuty.FuelRun;
+        if ( AssignedSite( unit.Squad ) is not null ) return FleetDuty.Construct;
         var plan = Plan( unit );
         return plan.Order switch {
             FlightOrder.Attack => FleetDuty.Attack,

@@ -20,12 +20,18 @@ internal sealed partial class FleetHud {
             FleetDuty.Auto => fleet.DutyText( unit.Squad ) ?? "AUTO",
             FleetDuty.Voyage or FleetDuty.Stranded => ArrivalCaption( arrival, fleet, speed ),
             FleetDuty.Attack => "ATTACKING",
+            FleetDuty.Construct when fleet.AssignedSite( unit.Squad ) is { } site => fleet.SiteEnRoute( site.Body, site.Facility )
+                ? $"BUILD {SiteName( site.Facility )} AT {fleet.BodyName( site.Body )}{eta}"
+                : $"BUILDING {SiteName( site.Facility )} {TimeLeft( fleet.SiteRemaining( site.Body, site.Facility ), speed ):c}",
             FleetDuty.Survey => $"SURVEY {at}{eta}",
             FleetDuty.Repair => $"REPAIR AT {at}{eta}",
             FleetDuty.Refit => $"REFIT AT {at}{eta}",
             FleetDuty.Return => $"RETURN TO {at}{eta}",
             FleetDuty.FuelRun => "FUEL DELIVERY",
-            FleetDuty.Orbiting => arrival.Body >= 0 ? $"ORBIT {fleet.BodyName( arrival.Body )}" : "PARKED",
+            FleetDuty.Orbiting when arrival.Status == ArrivalStatus.Parked && fleet.TrueScale && body > 0 &&
+                fleet.Physical.Ephemeris.SphereOfInfluence[body] <= 0 && fleet.CatalogBody( body ).Parent == arrival.Body => $"AT {at}",
+            FleetDuty.Orbiting when arrival.Status == ArrivalStatus.Parked => arrival.Body >= 0 ? $"ORBIT {fleet.BodyName( arrival.Body )}" : "PARKED",
+            FleetDuty.Orbiting => ArrivalCaption( arrival, fleet, speed ),
             FleetDuty.Transfer when arrival.Status == ArrivalStatus.Settling => $"INSERTION AT {at}",
             FleetDuty.Transfer when arrival.Status == ArrivalStatus.Approach => $"APPROACH {at} {TimeLeft( arrival.Ticks, speed ):c}",
             FleetDuty.Transfer => at.Length > 0 ? $"TO {at}{eta}" : $"TRANSFER{eta}",
@@ -36,8 +42,22 @@ internal sealed partial class FleetHud {
     private void DutyLine( FleetSimulation fleet, FleetSelection unit, FleetArrival arrival, float speed, float x, float y, float width ) {
         var duty = fleet.Duty( unit );
         var tint = duty is FleetDuty.Stranded ? HungryTint : duty is FleetDuty.Attack or FleetDuty.Return ? SpaceDraw.Amber
+            : duty is FleetDuty.Construct ? EnergyTint
             : duty is FleetDuty.Holding ? Label : SpaceDraw.Cyan;
-        _canvas.FitText( DutyCaption( fleet, unit, arrival, speed ), x, y, width, .8f, tint );
+        string caption = DutyCaption( fleet, unit, arrival, speed );
+        if ( duty is FleetDuty.Construct && fleet.AssignedSite( unit.Squad ) is { } site ) {
+            if ( fleet.SiteEnRoute( site.Body, site.Facility ) ) caption = $"TO {fleet.BodyName( site.Body )}";
+            else {
+                float progress = Math.Clamp( 1f - (float)fleet.SiteRemaining( site.Body, site.Facility ) / fleet.ConstructionDuration( site.Facility ), 0, 1 );
+                caption = $"BUILD {progress:P0}";
+                _canvas.Rect( x, y + 7, width, 1, Panel, 3 );
+                if ( progress > 0 ) _canvas.Rect( x, y + 7, width * progress, 1, tint, 4 );
+                y -= 2;
+            }
+        } else if ( !HudCanvas.Fits( caption.Length, width, .8f, _canvas.Scale ) && arrival.Body >= 0 &&
+                    duty is FleetDuty.Transfer or FleetDuty.Voyage )
+            caption = $"TO {fleet.BodyName( arrival.Body )}";
+        _canvas.FitText( caption, x, y, width, .8f, tint );
     }
 
     // Two upright gauges at a row's right edge: hull on the left, the limiting ship's propellant on the right.

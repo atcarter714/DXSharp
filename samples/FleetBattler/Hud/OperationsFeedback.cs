@@ -69,12 +69,15 @@ internal sealed partial class FleetHud {
         if ( count > 1 && tally.TryWrite( $"x{count}", out tallyLength ) ) wide += _canvas.TextWidth( tallyLength, .85f ) + 3;
         if ( anchor < 0 ) anchor = site.Body;
         if ( fleet.TrueScale ) {
-            var host = frame.Bodies[anchor] / _canvas.Scale;
-            if ( host.W is < 0 or > 1 ) return;
+            var projected = frame.Bodies[anchor];
+            if ( projected.W is < 0 or > 1 ) return;
+            var host = projected / _canvas.Scale;
             point = new( host.X - MathF.Max( host.Z + 12, 20 ) - wide + 8, host.Y + 18 * pinned[anchor]++ );
         } else point.Y -= 16;
         float x = point.X - 8, y = point.Y - 8;
-        if ( x < 20 || x + wide >= layout.Width - 20 || y < 60 || y + 16 >= layout.Bottom - 12 || layout.Blocks( point, fleet, frame.Planet ) ) return;
+        var bounds = new Vector4( x, y, wide, 16 );
+        if ( x < 20 || x + wide >= layout.Width - 20 || y < 60 || y + 16 >= layout.Bottom - 12 ||
+             layout.Blocks( point, fleet, frame.Planet ) || !_canvas.PlaceLabel( bounds ) ) return;
         var tint = RoleTint( HudSprites.Role( site.Facility ) );
         _canvas.Rect( x, y, wide, 16, Panel * new Vector4( 1, 1, 1, .86f ) );
         _canvas.Rect( x, y + 15, wide, 1, tint );
@@ -105,10 +108,45 @@ internal sealed partial class FleetHud {
         if ( fleet.TrueScale )
             for ( int i = 1; i < owner.Length; ++i ) {
                 if ( owner[i] != i || i == frame.Planet || i == frame.TrackedBody || fleet.CatalogBody( i ).Parent is not (> 0 and var host) ) continue;
-                var gap = (bodies[i] - bodies[host]) / _canvas.Scale;
-                if ( gap.X * gap.X + gap.Y * gap.Y < AnnotationFold * AnnotationFold ) owner[i] = host;
+                if ( pinnedMoons[i] || fleet.Physical.Ephemeris.Orbits[i].Apoapse < AnnotationFold * frame.WorldPerPixel * _canvas.Scale )
+                    owner[i] = host;
             }
         for ( int i = 0; i < owner.Length; ++i ) while ( owner[owner[i]] != owner[i] ) owner[i] = owner[owner[i]];
+        // At system scale the production strip already identifies what the world makes. Group its structures
+        // into one entry that opens the body's inventory.
+        Span<int> overviewCount = stackalloc int[bodies.Length];
+        Span<int> overviewSite = stackalloc int[bodies.Length];
+        overviewCount.Clear( );
+        overviewSite.Fill( -1 );
+        bool summary = fleet.TrueScale && frame.WorldPerPixel * _canvas.Scale > 2000;
+        if ( summary ) {
+            for ( int index = 0; index < sites.Length; ++index ) {
+                var site = sites[index];
+                if ( site.Remaining > 0 || !SiteBadgeShown( site.Facility ) ) continue;
+                int host = owner[site.Body];
+                if ( host == planet ) continue;
+                if ( overviewSite[host] < 0 || sites[overviewSite[host]].Body != host && site.Body == host )
+                    overviewSite[host] = index;
+                ++overviewCount[host];
+            }
+            for ( int host = 1; host < overviewSite.Length; ++host ) {
+                int index = overviewSite[host];
+                if ( index < 0 ) continue;
+                var projected = bodies[host];
+                if ( projected.W is < 0 or > 1 ) continue;
+                var at = projected / _canvas.Scale;
+                string count = overviewCount[host].ToString( );
+                float wide = 16 + _canvas.TextWidth( count.Length, .85f );
+                var box = new Vector4( at.X - MathF.Max( at.Z, 8 ) - wide - 7, at.Y - 7, wide, 14 );
+                if ( box.X < 18 || box.Y < 57 || box.X + box.Z > layout.Width || box.Y + box.W >= layout.Bottom ||
+                     layout.BlocksMapLabel( box, fleet, planet, frame.SelectionCount != 0, false, frame.SurveyUnit is not null ) ||
+                     !_canvas.PlaceLabel( box ) ) continue;
+                _canvas.Rect( box.X, box.Y, box.Z, box.W, Panel, 1 );
+                Icon( HudIcon.Build, box.X + 2, box.Y + 2, 10, Label );
+                _canvas.Text( count, box.X + 14, box.Y + 4, .85f, Label );
+                if ( index < frame.SiteBadges.Length ) frame.SiteBadges[index] = box * _canvas.Scale;
+            }
+        }
         // Finished structures: one tile per kind in each sub-system that has folded together, with its count.
         Span<int> tiles = stackalloc int[bodies.Length * FleetSimulation.FacilityCount];
         Span<int> tileCount = stackalloc int[bodies.Length * FleetSimulation.FacilityCount];
@@ -116,6 +154,7 @@ internal sealed partial class FleetHud {
         for ( int index = 0; index < sites.Length; ++index ) {
             var site = sites[index];
             if ( site.Remaining > 0 || site.Facility == PlanetFacility.Yard || !SiteBadgeShown( site.Facility ) ) continue;
+            if ( summary && owner[site.Body] != planet ) continue;
             int key = owner[site.Body] * FleetSimulation.FacilityCount + (int)site.Facility;
             // A folded group draws once, at its planet; a world standing alone keeps one tile per structure.
             if ( owner[site.Body] == site.Body && tileCount[key] == 1 || !fleet.TrueScale ) SiteBadge( index, site, layout, frame, pinnedBadges );
@@ -138,12 +177,16 @@ internal sealed partial class FleetHud {
             }
             // Work in orbit stands still beside its body too, left of the finished structures' tiles.
             if ( fleet.TrueScale && site.OrbitRadius > 0 ) {
-                var host = bodies[site.Body] / _canvas.Scale;
+                var projected = bodies[site.Body];
+                if ( projected.W is < 0 or > 1 ) continue;
+                var host = projected / _canvas.Scale;
                 point = new( host.X - MathF.Max( host.Z + 84, 104 ), host.Y - 6 + 23 * pinnedSites[site.Body]++ );
             }
             if ( site.Remaining <= 0 ) {
-                if ( site.Facility == PlanetFacility.Yard )
-                    MapLabel( point * _canvas.Scale, fleet.YardAt( site.Body ) == 0 ? "SHIPYARD" : "CIVILIAN DOCK", layout, fleet, planet );
+                if ( site.Facility == PlanetFacility.Yard ) {
+                    var badge = MapLabel( point * _canvas.Scale, fleet.YardAt( site.Body ) == 0 ? "SHIPYARD" : "CIVILIAN DOCK", layout, fleet, planet );
+                    if ( index < frame.SiteBadges.Length ) frame.SiteBadges[index] = badge;
+                }
                 continue;
             }
             if ( point.X < 28 || point.X >= layout.Width - 28 || point.Y < 70 || point.Y >= layout.Bottom - 17 ||
@@ -159,8 +202,9 @@ internal sealed partial class FleetHud {
         Span<char> line = stackalloc char[24];
         for ( int body = 1; body < bodies.Length; ++body ) {
             if ( foldedWork[body] == 0 ) continue;
-            var host = bodies[body] / _canvas.Scale;
-            if ( host.W is < 0 or > 1 ) continue;
+            var projected = bodies[body];
+            if ( projected.W is < 0 or > 1 ) continue;
+            var host = projected / _canvas.Scale;
             var point = new Vector2( host.X - MathF.Max( host.Z + 84, 104 ), host.Y - 6 + 23 * pinnedSites[body]++ );
             if ( !line.TryWrite( $"{foldedWork[body]} MOON BUILDS", out int lineLength ) ) continue;
             float lineWidth = _canvas.TextWidth( lineLength, 1 );
@@ -195,11 +239,20 @@ internal sealed partial class FleetHud {
                 var faction = fleet.FactionOf( ship );
                 var attitude = fleet.Relationship( FactionId.Sol, faction );
                 tint = attitude == Disposition.Allied ? SpaceDraw.Cyan : attitude == Disposition.Hostile ? SpaceDraw.Amber : SpaceDraw.Neutral;
-                title.TryWrite( $"{Factions.Name( faction )} / {fleet.ShipName( ship ) ?? FleetSimulation.RoleName( role )}", out titleLength );
-                detail.TryWrite( $"{attitude.ToString().ToUpperInvariant()} / HULL {fleet.Hull( ship )}  SHIELD {fleet.Shield( ship )}  ARMOR {fleet.Armor( ship )}", out detailLength );
+                title.TryWrite( $"{fleet.FactionName( faction )} / {fleet.ShipName( ship ) ?? FleetSimulation.RoleName( role )}", out titleLength );
+                if ( attitude == Disposition.Allied )
+                    detail.TryWrite( $"HULL {fleet.Hull( ship )} / SHIELD {fleet.Shield( ship )} / ARMOR {fleet.Armor( ship )}", out detailLength );
+                else
+                    detail.TryWrite( $"{attitude.ToString().ToUpperInvariant()} / SELECT CONTACT FOR INTEL", out detailLength );
                 break;
             case HoverKind.Site:
                 var site = sites[hover.Index];
+                int host = owner[site.Body];
+                if ( summary && overviewSite[host] == hover.Index && overviewCount[host] > 1 ) {
+                    title.TryWrite( $"{overviewCount[host]} ORBITAL SITES / {fleet.BodyName( host )}", out titleLength );
+                    detail.TryWrite( $"CLICK TO INSPECT {fleet.BodyName( site.Body )}", out detailLength );
+                    break;
+                }
                 titleLength = CopyStatus( site.Facility == PlanetFacility.Yard && fleet.YardAt( site.Body ) != 0 && site.Remaining <= 0
                     ? "CIVILIAN DOCK" : SiteName( site.Facility ), title );
                 if ( !site.Producing && fleet.SiteEnRoute( site.Body, site.Facility ) )

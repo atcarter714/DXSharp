@@ -22,7 +22,7 @@ internal sealed partial class FleetSimulation {
     private static ReadOnlySpan<PlanetFacility> RaidTargets =>
         [PlanetFacility.Platform, PlanetFacility.Skimmer, PlanetFacility.Mine, PlanetFacility.Depot, PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Solar,
             PlanetFacility.Habitat, PlanetFacility.Soletta, PlanetFacility.Hydroponics,
-            PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter];
+            PlanetFacility.Greenhouse, PlanetFacility.Bioreactor, PlanetFacility.Datacenter, PlanetFacility.ComputeStation];
 
     private void AdvancePiracy( ) {
         if ( !_battle ) return;
@@ -92,7 +92,7 @@ internal sealed partial class FleetSimulation {
     }
 
     // The guard rating of a body's defense platform: its output once online, scaled down as raiders damage it.
-    internal int PlatformGuard( int body ) => SiteRemaining( body, PlanetFacility.Platform ) == 0 ? SiteOutput( body, PlanetFacility.Platform ) : 0;
+    internal int PlatformGuard( int body ) => SiteActive( body, PlanetFacility.Platform ) ? SiteOutput( body, PlanetFacility.Platform ) : 0;
 
     private bool PirateRaidBody( int body ) => !TrueScale || body != Homeworld && CatalogBody( body ).Parent != Homeworld;
 
@@ -123,6 +123,15 @@ internal sealed partial class FleetSimulation {
                 float value = income * 4 * (1 - odds) - WorldPoint.Distance( center, site ) * 0.08f;
                 if ( value > score ) { targetBody = body; targetFacility = facility; score = value; }
             }
+        }
+        // With no site worth taking, raiders lie in wait where the most laden haulers are coming in.
+        if ( targetBody < 0 && escorts < strength && FreightAmbush( center, strength, raider.Order.Body - 1 ) is >= 0 and var port ) {
+            raider.Stance = FleetStance.Normal;
+            if ( raider.Order.Body != port + 1 || raider.Order.Enemy != 0 ) {
+                var unit = new FleetSelection( squad );
+                SetOrder( unit, PlotTransfer( unit, port, false ) );
+            }
+            return;
         }
         if ( targetBody >= 0 ) {
             raider.Stance = FleetStance.Normal;

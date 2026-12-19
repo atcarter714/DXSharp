@@ -5,7 +5,11 @@ namespace FleetBattler;
 
 internal readonly record struct StoryReward( ResourceCost Stores, ResearchTopic? Unlock = null, int OreRoyalty = 0 );
 internal sealed record StoryEvent( string Id, int SystemIndex, int Tick, int Surveys, ResearchTopic? Requires, Briefing Briefing,
-    StoryReward Accept, StoryReward Decline, int Body );
+    StoryReward Accept, StoryReward Decline, int Body ) {
+    // A chapter of the campaign's story waits for an era of research to open, and only campaigns that gate research
+    // by era tell it; elsewhere the chapter never comes.
+    internal ResearchEra? Era { get; init; }
+}
 // A colony a scenario starts with: a body of the scenario's system, its founders, the food in its store and the sites
 // already built there. Without a food figure it holds what its colony ship would have landed.
 internal readonly record struct ScenarioColony( int Body, int Population, int? Food, PlanetFacility[] Sites );
@@ -16,6 +20,9 @@ internal sealed record FleetScenario( string Name, ResourceCost Stores, bool Rai
     // The system the scenario's colonies, starting sites and hulls are in: Sol by default, or a true-scale system the
     // player starts in as if the expedition had already arrived (Proxima's Receiver World colony).
     internal int SystemIndex { get; init; }
+    // Whether Sol starts already dealing with the belt organizations, as at the Belt Exchange, instead of meeting them
+    // when its first ship reaches their worlds.
+    internal bool BeltContact { get; init; }
 }
 
 internal static class ScenarioCatalog {
@@ -48,7 +55,9 @@ internal static class ScenarioCatalog {
                 choice ? Describe( decline ) : "KEEP CURRENT STORES" );
             dispatches.Add( id, new( id, systemIndex, CatalogJson.Int( row, "tick", 0, 10_000_000, 0 ),
                 CatalogJson.Int( row, "surveys", 0, (systemIndex == 0 ? CelestialSystem.BodyCount : CelestialSystem.FrontierBodyCount) - 1, 0 ),
-                CatalogJson.Requirement( row ), briefing, accept, decline, body ) );
+                CatalogJson.Requirement( row ), briefing, accept, decline, body ) {
+                Era = row.TryGetProperty( "era", out var era ) ? CatalogJson.EnumId<ResearchEra>( era ) : null
+            } );
         }
         using var scenarios = FleetContent.Read( "scenarios", "scenarios" );
         FleetScenario? chosen = null;
@@ -62,6 +71,7 @@ internal static class ScenarioCatalog {
                 row.TryGetProperty( "startingSites", out var sites ) ? sites.EnumerateArray().Select( CatalogJson.EnumId<PlanetFacility> ).Distinct().ToArray() : [],
                 row.TryGetProperty( "frontierProgression", out var progression ) && progression.GetBoolean() ) {
                 SystemIndex = home,
+                BeltContact = row.TryGetProperty( "beltContact", out var contact ) && contact.GetBoolean( ),
                 Colonies = row.TryGetProperty( "colonies", out var colonies ) ? colonies.EnumerateArray( ).Select( colony => ReadColony( colony, home ) ).ToArray( ) : [],
                 Research = row.TryGetProperty( "research", out var research )
                     ? research.EnumerateArray( ).Select( node => ResearchCatalog.Current.Resolve( node.GetString( ) ?? "" ) ).Distinct( ).ToArray( ) : [],
@@ -142,7 +152,8 @@ internal sealed partial class FleetSimulation {
     }
     internal bool MeetsTrigger( StoryEvent story ) => Tick >= story.Tick && _surveyedProspects >= story.Surveys &&
         (story.Body < 0 || Planet( story.Body ).Surveyed) &&
-        (story.Requires is null || Researched( story.Requires.Value ));
+        (story.Requires is null || Researched( story.Requires.Value )) &&
+        (story.Era is not { } era || FrontierProgression && EraLock( era ) is null);
     internal void ClaimDispatch( StoryReward reward ) {
         Refund( Granted( reward.Stores ) );
         if ( reward.Unlock is { } technology ) {

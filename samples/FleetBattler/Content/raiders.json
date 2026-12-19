@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "about": "The raider bands of the Sol campaign. The campaign seed picks the band that first follows Sol's ore out of Earth's neighbourhood; once its raids are beaten, the next band in this list moves into the empty routes. name labels their hulls and alerts, haunt says where in the belt they hide, and creed is the briefing's line on who their crews are. A content pack can override any row by id.",
+  "bands": [
+    { "id": "kirkwood", "name": "Kirkwood Gap Irregulars", "haunt": "the 3:1 Kirkwood gap",
+      "creed": "Laid-off tug crews from the old Mars ore runs. They wait in the gap Jupiter keeps swept clear, where nothing honest has a reason to be." },
+    { "id": "hilda", "name": "Hilda Triangle Syndicate", "haunt": "the Hilda group",
+      "creed": "A cooperative of unlicensed refiners that rides the 3:2 resonance with Jupiter. They take cargo, never crews, and sell it back through three fronts on Ceres." },
+    { "id": "themis", "name": "Themis Salvage Collective", "haunt": "the Themis family",
+      "creed": "Salvagers who decided that a ship without an escort counts as a derelict. They run cold on the ice-rich Themis rocks and only light up to board." },
+    { "id": "hektor", "name": "Hektor Free Company", "haunt": "the Jupiter Trojans",
+      "creed": "Deserters from a Trojan survey contract that was cancelled while they were still out there. They kept the ships and the grudge, and they keep careful books." },
+    { "id": "flora", "name": "Flora Unlicensed", "haunt": "the Flora family",
+      "creed": "An inner-belt crowd of short-haul pilots who know every Mars transfer window by heart. Quick, lightly armed, and gone before an escort can turn." },
+    { "id": "eos", "name": "Eos Night Haulers", "haunt": "the Eos family",
+      "creed": "A smuggling line that turned to piracy when the belt exchange started checking manifests. Their hulls carry stolen transponder codes from a dozen registries." }
+  ]
+}

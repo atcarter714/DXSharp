@@ -302,7 +302,7 @@ internal sealed partial class FleetHud {
             var motion = FleetSimulation.Flight( hull.Role, shown, fleet.DriveUpgrade );
             Stat( $"HULL {FleetSimulation.MaxHull( hull.Role )} / ARMOR {shown.Armor}{Change( shown.Armor - draft.Armor )}", Label );
             Stat( $"SHIELD {shown.Shield}{Change( shown.Shield - draft.Shield )}", Label );
-            Stat( $"DMG {shown.Damage}{Change( shown.Damage - draft.Damage )} / RNG {shown.Range}", White );
+            Stat( $"DMG {shown.Damage}{Change( shown.Damage - draft.Damage )} / RNG {(shown.Range + fleet.FireControlRange) * fleet.WeaponRangeScale:0}{(fleet.TrueScale ? " KM" : "")}", White );
             Stat( $"CRUISE {motion.Cruise:F0}", White );
             var mounts = GameCatalog.Hull( hull.Role ).Hardpoints;
             if ( mounts.Length > 0 ) {

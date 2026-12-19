@@ -80,7 +80,7 @@ internal sealed partial class FleetSimulation {
         if ( body <= 0 || body >= _bodyStore.Poses.Length ) return 0;
         int food = HomeworldExports( body ) ? Food.HomeworldSurplus + UnclaimedHarvest( ) : 0;
         foreach ( var facility in Facilities )
-            if ( IsFoodFacility( facility ) && SiteRemaining( body, facility ) == 0 ) food += FarmOutput( body, facility );
+            if ( IsFoodFacility( facility ) && SiteActive( body, facility ) ) food += FarmOutput( body, facility );
         return food;
     }
 
@@ -351,7 +351,7 @@ internal sealed partial class FleetSimulation {
         route.Leg = there ? leg : RouteLeg.Held;
     }
 
-    private void AdvanceFoodRoutes( ) {
+    private void AdvanceFoodRoutes( bool settleWeek ) {
         for ( int i = 0; i < _food.Routes.Length; ++i ) {
             ref var route = ref _food.Routes[i];
             if ( !route.Active ) continue;
@@ -375,7 +375,7 @@ internal sealed partial class FleetSimulation {
                 Dispatch( ref route, RouteLeg.Inbound );
                 continue;
             }
-            _food.ReturnCargo( ref route, FoodCapacity( route.Origin ) );
+            _food.ReturnCargo( ref route, FoodCapacity( route.Origin ), settleWeek );
             if ( route.Leg == RouteLeg.Returning ) {
                 if ( route.Aboard == 0 ) route = default;
                 continue;
@@ -389,8 +389,9 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceFood( ) {
         if ( !FoodActive ) return;
-        AdvanceFoodRoutes( );
-        if ( (Tick + 1) % ProductionInterval == 0 ) SettleFood( );
+        bool settleWeek = (Tick + 1) % ProductionInterval == 0;
+        AdvanceFoodRoutes( settleWeek );
+        if ( settleWeek ) SettleFood( );
     }
 
     private void AppendFood( Action<uint> append ) {

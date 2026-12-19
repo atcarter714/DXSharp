@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "about": "The galaxy map in three dimensions. Each star sits at its chart position and some way above or below the chart's plane; the camera turns about the plane's centre (Shift with a middle drag) and tilts within the limits here. Coordinates are map units: x and y across the plane from 0 to 1, height off it. The generated stars are not measured. A content pack can place any system with a 'stars' row whose id is the system's slug (such as 'proxima' or 'dx-007'), so measured positions can replace the generated ones.",
+  "chart": [
+    { "id": "tilt", "value": 58, "note": "The camera's starting angle above the plane, in degrees. 90 looks straight down, as the flat map did." },
+    { "id": "tilt-min", "value": 18, "note": "The flattest the camera can tilt, in degrees." },
+    { "id": "tilt-max", "value": 90, "note": "The steepest the camera can tilt, in degrees." },
+    { "id": "camera-distance", "value": 2.4, "note": "How far the camera sits from the chart's centre, in map units. Nearer gives stronger perspective." },
+    { "id": "height-spread", "value": 0.045, "note": "How far generated stars stray above or below the plane, at most, in map units." },
+    { "id": "ring-spacing", "value": 0.1, "note": "The gap between the rings drawn on the plane, in map units." }
+  ],
+  "stars": []
+}

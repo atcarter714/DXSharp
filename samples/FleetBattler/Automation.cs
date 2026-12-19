@@ -69,7 +69,8 @@ internal sealed partial class FleetSimulation {
             case HullRole.Freighter: {
                 int route = FoodRouteOf( squad );
                 if ( route >= 0 ) return $"AUTO / FOOD {BodyName( _food.Routes[route].Origin )} TO {BodyName( _food.Routes[route].Destination )}";
-                return FoodActive ? "AUTO / NO COLONY SHORT OF FOOD" : "AUTO / FOOD ROUTES NEED THE CAMPAIGN";
+                if ( !FoodActive ) return "AUTO / FOOD ROUTES NEED THE CAMPAIGN";
+                return Colonists > 0 ? "AUTO / WAITING FOR SUPPLY ORDER" : "AUTO / NO SETTLED DESTINATION";
             }
             case HullRole.Tanker: {
                 if ( !TrueScale ) return "AUTO / RESCUES NEED THE SOLAR FLIGHT MODEL";

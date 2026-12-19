@@ -21,6 +21,9 @@ internal static class CelestialSystem {
             new( .34f, .74f ), new( .24f, .67f ), new( .72f, .64f ),
             new( .24f, .31f ), new( .57f, .19f ), new( .81f, .37f )
         ];
+        // Proxima Centauri is the nearest star to Sol, about 4.24 light-years off, so no generated star sits nearer to Sol
+        // than it does, with room to spare for the stars' heights off the plane.
+        float clear = Vector2.Distance( positions[0], positions[1] ) * 1.15f;
         var random = new Random( 2184 );
         while ( positions.Count < SystemCount ) {
             float radius = .13f + .34f * MathF.Sqrt( random.NextSingle() );
@@ -28,7 +31,8 @@ internal static class CelestialSystem {
             float angle = arm + radius * 8.7f + (random.NextSingle() - .5f) * .98f;
             var (sine, cosine) = MathF.SinCos( angle );
             var point = new Vector2( .5f + cosine * radius, .5f + sine * radius );
-            if ( positions.All( other => Vector2.DistanceSquared( point, other ) >= .020f * .020f ) )
+            if ( Vector2.DistanceSquared( point, positions[0] ) >= clear * clear &&
+                 positions.All( other => Vector2.DistanceSquared( point, other ) >= .020f * .020f ) )
                 positions.Add( point );
         }
         return positions.ToArray();

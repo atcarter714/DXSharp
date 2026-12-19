@@ -27,11 +27,13 @@ internal sealed partial class FleetHud {
         SiteRole.People => PopulationTint, SiteRole.Defense => HostileTint, _ => SpaceDraw.Cyan
     };
 
-    private void IconButton( float x, float y, float width, HudIcon icon, ReadOnlySpan<char> title, bool enabled, bool active = false ) {
+    // compact draws a smaller icon so a longer label fits a narrow button.
+    private void IconButton( float x, float y, float width, HudIcon icon, ReadOnlySpan<char> title, bool enabled, bool active = false, bool compact = false ) {
         _canvas.Rect( x, y, width, 21, active ? Active : Well );
         Vector4 tint = active ? White : enabled ? SpaceDraw.Cyan : Disabled;
-        Icon( icon, x + 4, y + 5, 11, tint );
-        _canvas.FitText( title, x + 19, y + 7, width - 22, 1, tint );
+        Icon( icon, x + 3, y + (compact ? 6 : 5), compact ? 9 : 11, tint );
+        float text = compact ? 14 : 18;
+        _canvas.FitText( title, x + text, y + 7, width - text - 2, 1, tint );
     }
 
     // Food and population sit at the top bar's end when colonies eat: food turns amber while a colony is under a food
@@ -173,14 +175,20 @@ internal sealed partial class FleetHud {
         }
     }
 
-    private static readonly string[] ResearchLabels = ["INDUSTRY", "PROPULSION", "SENSORS", "HULLS", "STRUCTURES", "DOCTRINE", "COMPUTING"];
+    private static readonly string[] ResearchLabels = ["INDUSTRY", "DRIVES", "SENSORS", "HULLS", "STRUCTURE", "DOCTRINE", "COMPUTING"];
 
     private void ResearchPanel( float x, float y, FleetSimulation fleet, float speed, ResearchBranch branch ) {
         for ( int i = 0; i < ResearchLabels.Length; ++i )
-            IconButton( x + 10 + i % 4 * 82, y + 39 + i / 4 * 23, 79, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count );
+            IconButton( x + 10 + i % 4 * 82, y + 39 + i / 4 * 23, 79, BranchIcons[i], ResearchLabels[i], true, i == (int)branch % (int)ResearchBranch.Count, compact: true );
         Span<char> line = stackalloc char[64];
         if ( fleet.ResearchRate == 0 ) _canvas.Text( "BUILD A LAB OR OBSERVATORY TO START", x + 11, y + 94, 1, Label );
-        else {
+        else if ( (int)branch % (int)ResearchBranch.Count == (int)ResearchBranch.Computing && fleet.Frontier ) {
+            // The computing page says what the datacenters' compute is worth to research once Amdahl's law has its share.
+            int compute = fleet.ComputeOutput, n;
+            if ( compute == 0 ) line.TryWrite( $"NO COMPUTE RUNNING / {fleet.SerialPercent}% SERIAL", out n );
+            else line.TryWrite( $"COMPUTE {compute} > +{fleet.ComputeResearch}X RESEARCH / {fleet.SerialPercent}% SERIAL", out n );
+            _canvas.FitText( line[..n], x + 11, y + 94, 238, 1, Label );
+        } else {
             line.TryWrite( $"LAB {fleet.ResearchRate}X / {fleet.ProductionRate( fleet.ScienceIncome ):0.##} SCI PER CYCLE", out int n );
             _canvas.FitText( line[..n], x + 11, y + 94, 238, 1, Label );
         }
@@ -199,7 +207,7 @@ internal sealed partial class FleetHud {
             _canvas.Rect( x + 10 + inset, row, 330 - inset, 49, fleet.ActiveResearch == topic ? Active : Well );
             Art( (Tile)tech.Artwork, x + 14 + inset, row + 4, 28, 27 );
             _canvas.FitText( tech.Name, x + 47 + inset, row + 6, 278 - inset, 1.1f, White );
-            _canvas.FitText( tech.Benefit, x + 47 + inset, row + 20, 278 - inset, 1, tech.Exclusive is null ? Label : EnergyTint );
+            _canvas.FitText( tech.Benefit, x + 47 + inset, row + 20, 288 - inset, 1, tech.Exclusive is null ? Label : EnergyTint );
             if ( fleet.Researched( topic ) ) {
                 _canvas.Text( "COMPLETE", x + 17 + inset, row + 34, 1, SpaceDraw.Cyan );
                 continue;
@@ -208,11 +216,16 @@ internal sealed partial class FleetHud {
                 var status = ResearchStatus( fleet, speed );
                 _canvas.FitText( status, x + 17 + inset, row + 33, 175 - inset, 1, ScienceTint );
                 Progress( new( x + 197, row + 36 ), 60, fleet.ResearchProgress, ScienceTint );
-                Button( x + 270, row + 25, 64, "CANCEL", true );
+                Button( x + 270, row + 25, 64, "PAUSE", true );
+            } else if ( fleet.ResearchShelved( topic ) ) {
+                line.TryWrite( $"PAUSED / {fleet.ShelvedProgress( topic ):P0} DONE / RESUMES FREE", out int kept );
+                _canvas.FitText( line[..kept], x + 17 + inset, row + 34, 175 - inset, 1, ScienceTint );
+                Progress( new( x + 197, row + 36 ), 60, fleet.ShelvedProgress( topic ), Disabled );
+                Button( x + 270, row + 25, 64, "RESUME", fleet.CanResearch( topic ) );
             } else if ( !fleet.ResearchUnlocked( topic ) ) {
                 var block = fleet.ResearchBlock( topic );
                 line.TryWrite( $"{(block is not null && block.StartsWith( "SPECIALIZED" ) ? "" : "REQUIRES / ")}{block}", out int length );
-                _canvas.FitText( line[..length], x + 17 + inset, row + 34, 310 - inset, 1, Disabled );
+                _canvas.FitText( _canvas.ShortReason( line[..length].ToString( ), 318 - inset, 1 ), x + 17 + inset, row + 34, 318 - inset, 1, Disabled );
             } else {
                 Cost( fleet.ResearchStartCost( tech ), x + 17 + inset, row + 33 );
                 if ( fleet.ResearchBlock( topic ) is { } wait ) _canvas.FitText( wait, x + 139 + inset, row + 34, 128 - inset, 1, EnergyTint );
@@ -223,7 +236,8 @@ internal sealed partial class FleetHud {
                     else line.TryWrite( $"{TimeLeft( fleet.ResearchTicks( tech ), speed )}", out length );
                     _canvas.Text( line[..length], x + 139 + inset, row + 34, 1, Label );
                 }
-                Button( x + 270, row + 25, 64, "START", fleet.CanResearch( topic ) );
+                Button( x + 270, row + 25, 64, fleet.ResearchShelved( topic ) ? "RESUME" : fleet.ActiveResearch is null ? "START" : "SWITCH",
+                    fleet.CanResearch( topic ) );
             }
         }
     }

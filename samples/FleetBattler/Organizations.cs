@@ -3,8 +3,9 @@ namespace FleetBattler;
 // The belt organizations of the Sol campaign: the Ceres Combine and the Helix Survey Consortium each keep their own
 // stores and science, work their home body once a campaign week, and take a bounded number of decisions drawn from a
 // generator seeded by the campaign seed, the organization and the week, so the same campaign always plays out the same
-// way. They trade food and ore with each other and with the player through the exchange, and press a claim they both
-// hold until it becomes a dispute the player can mediate or settle for one side. Every unit and every energy point that
+// way. They trade food and ore with each other and with the player through the exchange, put contracts to the player
+// (OrganizationContracts.cs), and press a claim they both hold until it becomes a dispute the player can mediate or
+// settle for one side. Every unit and every energy point that
 // changes hands in a trade leaves one store and arrives in another; production, use and spoilage are the only other
 // movements. Piracy is separate: raiders never touch these books.
 internal sealed partial class FleetSimulation {
@@ -15,6 +16,26 @@ internal sealed partial class FleetSimulation {
 
     internal bool OrganizationsActive => IsSol && FoodActive;
     internal static int OrganizationCount => OrganizationStore.Count;
+
+    // Bodies a player ship has reached and parked at: with surveys, what Sol has seen for itself. The belt's quarrels
+    // and offers wait until Sol has met one of its organizations there, so no notice names a place the player has never
+    // been to.
+    private ulong _reached;
+    internal bool Reached( int body ) => ((_reached >> body) & 1) != 0 || Planet( body ).Surveyed;
+    // Whether Sol has met org: a ship has parked at, or surveyed, its home or the claim it presses.
+    internal bool MetOrganization( int org ) => OrganizationsActive &&
+        (Scenario?.BeltContact == true || Reached( Belt.Charters[org].Home ) || Reached( Belt.Charters[org].Claim ));
+    internal bool BeltContact => MetOrganization( 0 ) || MetOrganization( 1 );
+    // Disputes that ran their course without the player and ended with one side taking the claim; read without opening
+    // the books, like DisputesOpened.
+    internal int ClaimsSeized => _orgs.Seized;
+
+    private void NoteReached( ) {
+        for ( int squad = 0; squad < SquadCount; ++squad )
+            if ( _squads[squad].Faction == (int)FactionId.Sol && ShipCount( squad ) > 0 &&
+                 EffectiveOrder( new( squad ) ) is { Body: > 0 and <= 64 and var host, Transfer.End: 0 } )
+                _reached |= 1ul << (host - 1);
+    }
 
     internal string OrganizationName( int org ) => Factions.Name( Belt.Charters[org].Faction );
     internal OrganizationCharter OrganizationCharterOf( int org ) => Belt.Charters[org];
@@ -39,12 +60,12 @@ internal sealed partial class FleetSimulation {
     internal int DisputesSettled => Orgs.Settlements;
     internal int PricePercent( Commodity commodity ) => Orgs.PricePercent[(int)commodity];
 
-    // The organization that owns body: its home, or the contested claim once it is awarded; -1 for none.
+    // The organization that owns body: its home, the contested claim once it is awarded, or an outpost; -1 for none.
     internal int OrganizationOwning( int body ) {
         if ( !OrganizationsActive ) return -1;
         for ( int org = 0; org < OrganizationCount; ++org )
             if ( Belt.Charters[org].Home == body ) return org;
-        return body == Belt.Charters[0].Claim ? Orgs.ClaimOwner : -1;
+        return body == Belt.Charters[0].Claim ? Orgs.ClaimOwner : OutpostOwner( body );
     }
 
     // The books, opened from the charters the first time anything asks for them.
@@ -199,7 +220,9 @@ internal sealed partial class FleetSimulation {
     }
 
     private void AdvanceOrganizations( ) {
-        if ( OrganizationsActive && (Tick + 1) % ProductionInterval == 0 ) SettleOrganizations( );
+        if ( !OrganizationsActive ) return;
+        if ( Tick % 30 == 0 ) NoteReached( );
+        if ( (Tick + 1) % ProductionInterval == 0 ) SettleOrganizations( );
     }
 
     // One campaign week: a dispute left open since last week costs the player standing with both sides; each
@@ -212,8 +235,17 @@ internal sealed partial class FleetSimulation {
         if ( orgs.Dispute > 0 ) {
             ++orgs.Dispute;
             for ( int org = 0; org < OrganizationCount; ++org ) orgs.Standing[org] = Math.Max( 0, orgs.Standing[org] - table.DisputeLoss );
+            // Left alone long enough, the side with the deeper accounts takes the claim and the quarrel ends without Sol.
+            if ( orgs.Dispute > table.SettleWeeks ) {
+                orgs.ClaimOwner = orgs.Energy[1] > orgs.Energy[0] ? 1 : 0;
+                ++orgs.Seized;
+                CloseDispute( );
+            }
         }
+        SiegeOutposts( );
+        if ( ExpansionActive ) CollectCharterIncome( );
         for ( int org = 0; org < OrganizationCount; ++org ) Produce( org );
+        SettleContracts( );
         for ( int org = 0; org < OrganizationCount; ++org ) {
             ulong state = DecisionSeed( org, week );
             orgs.Last.AsSpan( org * 4, 4 ).Clear( );
@@ -230,27 +262,30 @@ internal sealed partial class FleetSimulation {
         var table = Belt;
         var charter = table.Charters[org];
         int bonus = 100 + _orgs.Level[org] * table.LevelBonusPercent;
+        int outposts = System.Numerics.BitOperations.PopCount( _orgs.Outposts[org] );
         for ( int c = 0; c < OrganizationTable.CommodityCount; ++c ) {
             ref int stock = ref _orgs.Stock[org * OrganizationTable.CommodityCount + c];
-            stock += charter.Output[c] * bonus / 100;
+            stock += charter.Output[c] * bonus / 100 + charter.OutpostOutput[c] * outposts;
             int use = charter.Use[c], eaten = Math.Min( stock, use );
             stock = Math.Min( stock - eaten, charter.Storage[c] );
             if ( c == (int)Commodity.Food ) _orgs.Hungry[org] = eaten < use ? _orgs.Hungry[org] + 1 : 0;
         }
         _orgs.Energy[org] = Math.Min( charter.EnergyStorage, _orgs.Energy[org] + charter.EnergyIncome );
-        _orgs.Science[org] += charter.Science;
+        _orgs.Science[org] += charter.Science + charter.OutpostScience * outposts;
     }
 
     // One seeded decision. The weights follow the organization's situation: it trades when it runs below its reserve of
-    // something the other can spare, presses the claim while it does not hold it, and researches when it can afford to.
+    // something the other can spare, presses the claim while it does not hold it, researches when it can afford to, and
+    // sends a claim ship out when it has the energy and a world it wants is still free.
     private OrganizationAction Decide( int org, ref ulong state ) {
         var table = Belt;
         int other = 1 - org;
         int trade = TradeNeed( org, other, out _ ) >= 0 ? 50 : 0;
         int press = _orgs.Dispute == 0 && _orgs.ClaimOwner != org ? 25 : 0;
         int research = _orgs.Science[org] >= table.ResearchCost && _orgs.Level[org] < table.MaxLevel ? 25 : 0;
+        int expand = CanExpand( org ) ? table.Expansion.Weight : 0;
         const int idle = 20;
-        int roll = (int)(Next( ref state ) % (ulong)(trade + press + research + idle));
+        int roll = (int)(Next( ref state ) % (ulong)(trade + press + research + expand + idle));
         ++_orgs.Decisions;
         if ( (roll -= trade) < 0 ) {
             TradeBetween( org, other );
@@ -258,7 +293,8 @@ internal sealed partial class FleetSimulation {
         }
         if ( (roll -= press) < 0 ) {
             _orgs.Tension = Math.Min( table.TensionLimit, _orgs.Tension + table.TensionStep );
-            if ( _orgs.Tension >= table.TensionLimit ) {
+            // The claim turns into a dispute only once Sol has met the belt; until then it stays a quarrel between them.
+            if ( _orgs.Tension >= table.TensionLimit && BeltContact ) {
                 _orgs.Dispute = 1;
                 ++_orgs.Disputes;
             }
@@ -269,6 +305,7 @@ internal sealed partial class FleetSimulation {
             ++_orgs.Level[org];
             return OrganizationAction.Research;
         }
+        if ( (roll -= expand) < 0 && SendClaimShip( org ) ) return OrganizationAction.Expand;
         return OrganizationAction.Idle;
     }
 
@@ -339,6 +376,9 @@ internal sealed partial class FleetSimulation {
         }
         foreach ( int value in _orgs.PricePercent ) append( (uint)value );
         append( (uint)_orgs.Tension ); append( (uint)_orgs.Dispute ); append( (uint)_orgs.ClaimOwner ); append( (uint)_orgs.Week );
-        append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges );
+        append( (uint)_orgs.Decisions ); append( (uint)_orgs.Trades ); append( (uint)_orgs.Exchanges ); append( (uint)_orgs.Seized );
+        append( (uint)_reached ); append( (uint)(_reached >> 32) );
+        AppendExpansion( append );
+        AppendContracts( append );
     }
 }

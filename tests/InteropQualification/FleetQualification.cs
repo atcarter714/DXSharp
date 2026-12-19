@@ -77,6 +77,9 @@ internal static class FleetQualification {
         VerifyBurnsFaceThrust( );
         VerifyLunarRoute( );
         VerifySmallBodyArrivals( );
+        VerifyOrderReasons( );
+        VerifyDecisionList( );
+        VerifyRaiderBands( );
         OrbitQualification.Run( );
         FlightQualification.Run( );
         PilotQualification.Run( );
@@ -100,17 +103,26 @@ internal static class FleetQualification {
         AtDayWarp( VerifyPower );
         AtDayWarp( VerifyOreUpkeep );
         AtDayWarp( VerifyScienceBurn );
+        AtDayWarp( VerifyResearchShelf );
         AtDayWarp( VerifyColonyOverview );
+        VerifyHudLabelsFit( );
         AtDayWarp( VerifyExpansionPressure );
         AtDayWarp( VerifyColonySupplies );
+        AtDayWarp( VerifyComputingModel );
+        AtDayWarp( VerifyDatacenterRefits );
+        AtDayWarp( VerifyComputeStation );
+        AtDayWarp( VerifyFreightLanes );
+        AtDayWarp( VerifyRivalExpansion );
         AtDayWarp( VerifyProximaColony );
         AtDayWarp( VerifyOrganizations );
+        AtDayWarp( VerifyOrganizationContracts );
         AtDayWarp( VerifyCampaignEconomy );
         AtDayWarp( VerifyTankerRescue );
         AtDayWarp( VerifyCivilianAutomation );
         AtDayWarp( VerifyHullFittings );
         AtDayWarp( VerifyResearchTree );
         VerifyEraGates( );
+        VerifyStoryChapters( );
         VerifySurveyFieldwork( );
         VerifyTechTree( );
         VerifySiteBadges( );
@@ -118,9 +130,11 @@ internal static class FleetQualification {
         VerifyDesignTiers( );
         VerifyHardpoints( );
         AtDayWarp( VerifyLongChase );
+        AtDayWarp( VerifyBlockadeRelief );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
         AtDayWarp( VerifyRouteSampling );
+        AtDayWarp( VerifyDepartureRoute );
         VerifyFactionAccount( );
         AtDayWarp( VerifyExplorationCampaign );
         VerifyCampaignPacing( );
@@ -131,6 +145,8 @@ internal static class FleetQualification {
         VerifyTacticalDoctrine( );
         VerifySystemCamera( );
         VerifyShipCamera( );
+        VerifyGlowTuning( );
+        VerifyGalaxyChart( );
         VerifyPlayerState( );
         VerifySimulationStores( );
         VerifyWorldPoints( );
@@ -153,6 +169,7 @@ internal static class FleetQualification {
         VerifyFoundingProvisions( );
         AtDayWarp( VerifyFarms );
         AtDayWarp( VerifyOrganizations );
+        AtDayWarp( VerifyBeltContact );
     }
 
     static void VerifyFreighterPolicy( ) {
@@ -190,6 +207,12 @@ internal static class FleetQualification {
         food.LoadCargo( ref route, 10, 55 );
         food.LoseRoute( ref route );
         Require( !route.Active && food.StockAt( 0 ) == 55 && food.Lost == 39, "closing a wrecked route records its remaining cargo" );
+        route = new( 0, 0, 1, 5, 1, RouteLeg.Returning, 0, 0 );
+        food.ReturnCargo( ref route, 57, settleWeek: true );
+        food.SettleWeek( 0, demand: 0, production: 0, capacity: 57 );
+        Require( route.Aboard == 0 && food.StockAt( 0 ) == 57 &&
+                 food.LastWeek( 0 ) is { Returned: 5, Overflow: 3 },
+            "canceling closes a route with a full warehouse and records the returned overflow" );
         Console.WriteLine( "PASS: food inventory conservation across loading, delivery, returns, loss and weekly settlement." );
     }
 
@@ -578,6 +601,9 @@ internal static class FleetQualification {
         var before = (sol.Ore, sol.Energy, sol.Science);
         Require( sol.BeginSurvey( scout, moon ), "the campaign scout takes the survey" );
         AdvanceUntil( sol, ( ) => sol.SurveyWorking( moon ), "the scout reaches its survey orbit", sol.RouteTicks( scout ) + 2 );
+        int scoutShip = -1;
+        for ( int i = 0; i < sol.Count && scoutShip < 0; ++i ) if ( sol.Alive( i ) && sol.SquadronOf( i ) == 0 ) scoutShip = i;
+        Require( sol.CameraSubject( scoutShip ) == (moon, -1), $"the scout's camera watches the moon it surveys ({sol.CameraSubject( scoutShip )})" );
         int left = sol.SurveyTicksLeft( moon );
         AdvanceUntil( sol, ( ) => sol.Planet( moon ).SurveyOrbit == orbits, "the scout begins its last orbit", left );
         Require( !sol.Planet( moon ).Surveyed && sol.Planet( moon ).SurveyProgress < 1 && sol.Planet( moon ).Find is null &&
@@ -643,6 +669,12 @@ internal static class FleetQualification {
         copy.AddCopy( flight, donor );
         Require( copy.CargoTons[0] == flight.CargoTons[donor] && copy.DeltaVLeft( 0 ) == flight.DeltaVLeft( donor ),
             "trajectory trial copies preserve cargo mass" );
+        copy.Tons[0] = copy.InertTons( 0 );
+        double strandedMass = copy.Tons[0];
+        double reserve = copy.CargoTons[0] / 2;
+        Require( FleetSimulation.FeedDriveFromHold( copy, 0, tanker.PropellantTons, reserve ) == reserve &&
+                 copy.CargoTons[0] == reserve && copy.Tons[0] == strandedMass && copy.DeltaVLeft( 0 ) > 0,
+            "a tanker can feed its empty drive while preserving mass and an outstanding delivery's reserve" );
     }
 
     private static void VerifyPropellantSharing( ) {
@@ -794,6 +826,225 @@ internal static class FleetQualification {
         Require( approaches > 3 && kink < 8 && nearest > marsRadius,
             $"the Mars approach route swings smoothly into orbit and never into the planet ({approaches} looks, sharpest turn {kink:F1} degrees, closest {nearest:F0} km of {marsRadius:F0})" );
         Console.WriteLine( $"PASS: burns face their thrust (Frontier, seed 37: {burns} burn ticks to Mars, {cruising} in mid-course corrections, worst cosine {worst:F2}); approach route sharpest turn {kink:F1} degrees." );
+    }
+
+    // Choices wait in a list under the flight plan instead of the log: each row opens its briefing, LATER puts it back,
+    // a choice that can't be carried out stays, and offers drop off when they lapse or stop applying. The merchants'
+    // offer is one of them.
+    private static void VerifyDecisionList( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        var player = new PlayerState( fleet, new FleetCampaign( fleet, 37 ), null, new RecordedCues( ), galaxy: false );
+        bool taken = false;
+        int tries = 0;
+        var text = new Briefing( "A TEST OFFER", "QUALIFICATION", "A choice for the list.", ContentArt.Lab, "TAKE IT", "TRY THE OTHER" );
+        player.Offer( new( "test", HudIcon.Science, "TEST OFFER / TAKE IT", text, ( ) => taken = true, ( ) => { ++tries; return false; } ) );
+        player.RefreshDecisions( );
+        Require( player.Panels.Decisions is [{ Summary: "TEST OFFER / TAKE IT", Fresh: true, TicksLeft: -1 }] &&
+            player.Notices[0].Text == "DECISION WAITING / TEST OFFER / TAKE IT", "a new choice is listed under the flight plan with a notice" );
+        int row = -1;
+        foreach ( var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080) } ) {
+            row = -1;
+            for ( int y = 0; y < h && row < 0; y += 2 )
+                if ( FleetHud.Hit( new( w * .045f, y ), w, h, fleet, -1, player.Panels ) is { Action: HudAction.Decision, Index: 0 } ) row = y;
+            Require( row >= 0, $"a decision row takes a click under the flight plan at {w}x{h}" );
+        }
+        player.OpenDecision( 0 );
+        Require( player.CurrentBriefing( ) is { Later: true, Title: "A TEST OFFER" } && player.Briefings.Count == 1,
+            "a row opens its full briefing with a LATER choice" );
+        player.DeferBriefing( );
+        player.RefreshDecisions( );
+        Require( player.Briefings.Count == 0 && player.Panels.Decisions is [{ Fresh: false }], "LATER puts the choice back, marked as seen" );
+        player.OpenDecision( 0 );
+        player.ResolveBriefing( accept: false );
+        Require( tries == 1 && player.Decisions.Count == 1, "a choice that can't be carried out stays listed" );
+        player.OpenDecision( 0 );
+        player.ResolveBriefing( accept: true );
+        Require( taken && player.Decisions.Count == 0 && player.Panels.Decisions.Count == 0, "making the choice clears it" );
+
+        bool applies = true;
+        player.Offer( new( "lapse", HudIcon.Log, "LAPSING OFFER", text, null, null, Expires: fleet.Tick + 3 ) );
+        player.Offer( new( "valid", HudIcon.Log, "STANDING OFFER", text, null, null, ( ) => applies ) );
+        player.RefreshDecisions( );
+        Require( player.Panels.Decisions is [{ TicksLeft: 3 }, { TicksLeft: -1 }], "an offer shows how long until it lapses" );
+        for ( int i = 0; i < 3; ++i ) fleet.Step( );
+        player.RefreshDecisions( );
+        Require( player.Decisions is [{ Key: "valid" }] && player.Notices[0].Text == "OFFER LAPSED / LAPSING OFFER", "a lapsed offer drops off with a notice" );
+        applies = false;
+        player.RefreshDecisions( );
+        Require( player.Decisions.Count == 0, "a choice that no longer applies drops off" );
+
+        Require( fleet.BeginSurvey( new( 0 ), 3 ), "the scout surveys for the merchants' prospect" );
+        AdvanceUntil( fleet, ( ) => fleet.HasMerchantOffer, "a prospect brings the merchants' offer", SurveyLimit( fleet, 3 ) );
+        player.QueueCampaignBriefings( );
+        int offer = player.Decisions.FindIndex( decision => decision.Key == "merchants" ), ore = fleet.Ore;
+        Require( offer >= 0, "the merchant offer waits in the decisions list, not only in the log" );
+        player.OpenDecision( offer );
+        player.ResolveBriefing( accept: true );
+        Require( fleet.MerchantAgreement == MerchantDecision.Trade && fleet.Ore == ore + 25 && !player.Decisions.Exists( decision => decision.Key == "merchants" ),
+            "accepting signs the trade route and clears the offer" );
+        Console.WriteLine( "PASS: choices wait in the decisions list, open as briefings, can wait for later and lapse when they no longer apply." );
+    }
+
+    // The raiders carry a band's name drawn from the campaign seed, and the first raid warning names that band, the
+    // route it watches and a patrol from someone Sol knows: the Free Merchants near Earth until Sol has met the Combine.
+    private static void VerifyRaiderBands( ) {
+        var bands = RaiderCatalog.Bands;
+        var firsts = new HashSet<string>( );
+        for ( uint seed = 1; seed <= 40; ++seed ) firsts.Add( new FleetSimulation( 3, seed, frontier: true ).RaidingBand.Id );
+        Require( bands.Length >= 4 && bands.Select( band => band.Name ).Distinct( ).Count( ) == bands.Length && firsts.Count >= 3,
+            $"raiders.json names {bands.Length} bands, and forty campaign seeds open with {firsts.Count} different ones" );
+        var watch = ScenarioCatalog.Load( "frontier" ).Events.Single( story => story.Id == "the-second-watch" );
+        Require( watch.Body == SolarCatalog.Ceres, "the Ceres relay dispatch waits for Sol to survey Ceres" );
+
+        const int body = 2;
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        var campaign = new FleetCampaign( fleet, 37 );
+        var player = new PlayerState( fleet, campaign, null, new RecordedCues( ), galaxy: false );
+        var band = fleet.RaidingBand;
+        Require( fleet.FactionName( FactionId.Raiders ) == band.Name && band.Name != "BREAKWATER FREEHOLDS",
+            $"this campaign's raiders are the {band.Title}" );
+        fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+        Require( fleet.BeginSurvey( new( 0 ), body ), "the raid fixture surveys a prospect" );
+        AdvanceSurvey( fleet, body, "survey completes" );
+        Require( fleet.BuildFacility( body, PlanetFacility.Skimmer, new( 1 ) ), "the raid fixture opens a trade route" );
+        AdvanceUntil( fleet, () => fleet.RaidWarningTicks > 0, "mining draws the raiders' attention", ConstructionLimit( fleet, new( 1 ), PlanetFacility.Skimmer ) );
+        campaign.Advance( );
+        player.QueueCampaignBriefings( );
+        int offer = player.Decisions.FindIndex( decision => decision.Key == "patrol" ), energy = fleet.Energy;
+        Require( offer >= 0 && !fleet.CombinePatrol && player.Decisions[offer] is { Summary: "CONVOY ESCORT OFFER", Text: var text } &&
+            text.Title == band.Name && text.Body.Contains( band.Title ) && text.Body.Contains( band.Haunt ) && text.Body.Contains( "Free Merchants" ) &&
+            text.Body.Contains( "Jupiter" ) && !text.Body.Contains( "Ceres" ),
+            $"the raid warning names the {band.Title}, the Jupiter route and a convoy escort from the Free Merchants, not Ceres" );
+        player.OpenDecision( offer );
+        player.ResolveBriefing( accept: true );
+        Require( fleet.PaidPatrol && fleet.Energy == energy - 15 && player.Notices[0].Text == "CONVOY ESCORTS HIRED / RAID DELAYED" &&
+            !player.Decisions.Exists( decision => decision.Key == "patrol" ), "hiring the escorts delays the raid and clears the offer" );
+        Console.WriteLine( $"PASS: raider bands ({firsts.Count} first bands over forty seeds; seed 37 meets the {band.Title} from {band.Haunt}, warned through the Free Merchants)." );
+    }
+
+    // The Combine and Helix quarrel over Vesta from the start, but the quarrel becomes a dispute, and the dispute a choice
+    // for the player, only once a Sol ship has reached their worlds.
+    private static void VerifyBeltContact( ) {
+        var table = FleetSimulation.Belt;
+        var scenario = ScenarioCatalog.Load( "belt-exchange" );
+        Require( scenario.BeltContact, "the Belt Exchange opens with Sol already trading in the belt" );
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        sim.StartScenario( scenario with { BeltContact = false } );
+        Require( sim.OrganizationsActive && !sim.BeltContact && !sim.CombinePatrol, "a campaign that has not been to the belt has not met its organizations" );
+        sim.PlayerFaction.Unlock( ResearchTopic.Drive );
+        int envoy = Enumerable.Range( 0, sim.SquadCount ).First( i => sim.Role( i ) is HullRole.Scout or HullRole.Freighter );
+        Require( sim.Orbit( new( envoy ), SolarCatalog.Ceres ), "a ship sets out for Ceres" );
+        int week = Pacing.Table.ProductionCycleTicks, pressed = 0, contact = 0, opened = 0;
+        for ( int w = 1; w <= 160 && opened == 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            Require( sim.BeltContact || !sim.DisputeOpen && sim.DisputesOpened == 0, $"no dispute opens in week {w}, before Sol has reached the belt" );
+            if ( pressed == 0 && sim.ClaimTension == table.TensionLimit ) pressed = w;
+            if ( contact == 0 && sim.BeltContact ) contact = w;
+            if ( sim.DisputeOpen ) opened = w;
+        }
+        Require( pressed > 0 && pressed < contact && opened >= contact && sim.Reached( SolarCatalog.Ceres ) && sim.MetOrganization( 0 ) && sim.CombinePatrol,
+            $"the claim is pressed to its limit by week {pressed}, but the dispute waits for the ship to reach Ceres in week {contact}" );
+
+        var player = new PlayerState( sim, new FleetCampaign( sim, 37 ), null, new RecordedCues( ), galaxy: false );
+        player.QueueCampaignBriefings( );
+        int dispute = player.Decisions.FindIndex( decision => decision.Key.StartsWith( "dispute:" ) ), energy = sim.Energy;
+        Require( dispute >= 0 && player.Decisions[dispute] is { Summary: "VESTA DISPUTE", Text.Title: "WHO HOLDS VESTA?" },
+            "the dispute waits in the decisions list with its full story" );
+        player.OpenDecision( dispute );
+        player.ResolveBriefing( accept: true );
+        player.QueueCampaignBriefings( );
+        Require( !sim.DisputeOpen && sim.Energy == energy - table.MediateCost && !player.Decisions.Exists( decision => decision.Key.StartsWith( "dispute:" ) ),
+            $"mediating from the list costs {table.MediateCost} energy, closes the dispute and is not offered again" );
+        Console.WriteLine( $"PASS: belt contact (seed 37: Vesta pressed to the limit in week {pressed}, a ship reached Ceres in week {contact}, dispute in week {opened}, mediated from the decisions list)." );
+    }
+
+    // An order the ships can't carry out says why: an out-of-reach target names the propellant it needs, the drive gate
+    // names the research, and a repeated refusal shows again rather than doing nothing.
+    private static void VerifyOrderReasons( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        var player = new PlayerState( fleet, new FleetCampaign( fleet, 37 ), null, new RecordedCues( ), galaxy: false );
+        FleetSelection scout = new( 0 );
+        int pallas = SolarCatalog.Find( "pallas" ), ceres = SolarCatalog.Find( "ceres" );
+        Require( fleet.OrbitBlock( scout, CelestialSystem.OuterBelt ) is { } belt && belt.Contains( "LONG BURN DRIVE" ) &&
+            fleet.OrbitBlock( scout, ceres ) is null,
+            $"the drive gate names the research it needs ({fleet.OrbitBlock( scout, CelestialSystem.OuterBelt )})" );
+        player.Selection.Clear( );
+        player.Selection.Squadron( fleet, 0, SelectionMode.Replace );
+        player.PlanetOrder( PlanetAction.Orbit, CelestialSystem.OuterBelt );
+        Require( player.Notices[0].Text is { } refused && refused.Contains( "LONG BURN DRIVE" ) && fleet.RouteTicks( scout ) == 0,
+            $"a refused orbit order says why instead of a generic notice ({player.Notices[0].Text})" );
+        player.PlanetOrder( PlanetAction.Orbit, pallas );
+        string pallasNotice = player.Notices[0].Text ?? "";
+        Require( pallasNotice.Contains( "CAN'T REACH PALLAS" ) && pallasNotice.Contains( "KM/S" ) &&
+            fleet.RouteExceedsRange( scout ),
+            $"Pallas's inclined orbit is past the scout's propellant, and the order says so at once ({player.Notices[0].Text})" );
+        player.PlanetOrder( PlanetAction.Orbit, ceres );
+        Require( player.Notices[0].Text is { } ceresNotice && ceresNotice.Contains( "CERES" ) && !ceresNotice.Contains( "CAN'T" ),
+            $"a reachable target is ordered and named ({player.Notices[0].Text})" );
+        Console.WriteLine( $"PASS: order reasons ({pallasNotice})." );
+    }
+
+    // Lays out the command tabs of a settled campaign at common window sizes and lists every label cut short.
+    private static List<string> HudCuts( FleetSimulation fleet, int width, int height ) {
+        var hud = new FleetHud( );
+        var cuts = new List<string>( );
+        hud.Canvas.Cuts = cuts;
+        var bodies = new Vector4[CelestialSystem.BodyCount];
+        var labels = new Vector4[CelestialSystem.BodyCount];
+        var badges = new Vector4[4096];
+        foreach ( var tab in new[] { CommandTab.Hidden, CommandTab.Economy, CommandTab.Research, CommandTab.Orders, CommandTab.Events } ) {
+            int views = tab == CommandTab.Economy ? FleetHud.WorldsView + 1 : tab == CommandTab.Research ? (int)ResearchBranch.Count : 1;
+            for ( int view = 0; view < views; ++view ) {
+                var panels = new HudPanels { CommandTab = tab, LedgerView = tab == CommandTab.Economy ? view : 0,
+                    ResearchBranch = tab == CommandTab.Research ? (ResearchBranch)view : ResearchBranch.Industry };
+                int before = cuts.Count;
+                hud.Compose( new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Bodies = bodies, BodyLabels = labels,
+                    SiteBadges = badges, Planet = FleetSimulation.Homeworld, Selected = new( 0 ), SelectionCount = -1 }, panels );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} {tab}/{view}: {cuts[i]}";
+            }
+        }
+        // The planet panel's pages for each worked world.
+        for ( int body = 1; body < fleet.Bodies.Length; ++body ) {
+            if ( body != FleetSimulation.Homeworld && !fleet.SuppliesHome( body ) && fleet.Colony( body ).Population == 0 ) continue;
+            foreach ( var panels in new[] { new HudPanels( ), new HudPanels { BuildCatalog = true }, new HudPanels { BuildCatalog = true, CatalogLayer = SiteLayer.Surface },
+                         new HudPanels { ColonyView = true } } ) {
+                int before = cuts.Count;
+                hud.Compose( new FlightHudFrame { Fleet = fleet, Width = width, Height = height, Bodies = bodies, BodyLabels = labels,
+                    SiteBadges = badges, Planet = body, Selected = new( 0 ), SelectionCount = -1 }, panels );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} planet {fleet.BodyName( body )}: {cuts[i]}";
+            }
+        }
+        // The research desk's three views, on every project.
+        var desk = new ResearchDesk( );
+        for ( int view = 0; view < 3; ++view )
+            for ( int topic = 0; topic < ResearchCatalog.Current.Count; ++topic ) {
+                desk.View = (ResearchView)view;
+                desk.Select( (ResearchTopic)topic );
+                int before = cuts.Count;
+                hud.ResearchStation( desk, fleet, width, height );
+                for ( int i = before; i < cuts.Count; ++i ) cuts[i] = $"{width}x{height} desk {(ResearchView)view}: {cuts[i]}";
+            }
+        return cuts;
+    }
+
+    // Every HUD label fits its box at the common window sizes: tabs, the outliner, the ledgers, the planet pages and the
+    // research desk, with a project running and another paused, so nothing is cut short.
+    private static void VerifyHudLabelsFit( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
+        for ( int i = 0; i < 400; ++i ) fleet.Step( );
+        var sizes = new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) };
+        var cuts = new List<string>( );
+        foreach ( var (w, h) in sizes ) cuts.AddRange( HudCuts( fleet, w, h ) );
+        // One project paused on the shelf and another running.
+        int started = 0;
+        for ( int topic = 0; topic < ResearchCatalog.Current.Count && started < 2; ++topic )
+            if ( fleet.CanResearch( (ResearchTopic)topic ) && fleet.StartResearch( (ResearchTopic)topic ) ) ++started;
+        foreach ( var (w, h) in sizes ) cuts.AddRange( HudCuts( fleet, w, h ) );
+        var unique = cuts.Distinct( ).ToList( );
+        Require( started > 0 && unique.Count == 0,
+            $"every HUD label fits at 1280x720 to 2560x1440 ({started} started; {unique.Count} cut: {string.Join( "; ", unique.Take( 12 ) )})" );
     }
 
     internal static void VerifyScoutToMars( ) {
@@ -1022,6 +1273,18 @@ internal static class FleetQualification {
                      fleet.TrackedRouteTarget( unit, 1 ) is { } current && prior != current ) sawMovingIntercept = true;
             }
             fleet.Step( );
+            RecordAttackEndings( );
+            for ( int ship = 0; ship < fleet.Count; ++ship ) {
+                if ( !fleet.Alive( ship ) ) continue;
+                var faction = fleet.FactionOf( ship );
+                var loadout = fleet.Loadout( ship );
+                sawRaiders |= faction == FactionId.Raiders;
+                sawRival |= faction == FactionId.Rival;
+                sawRailBypass |= fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Corvette &&
+                    fleet.Armor( ship ) < loadout.Armor && fleet.Shield( ship ) == loadout.Shield;
+            }
+        }
+        void RecordAttackEndings( ) {
             for ( int squad = 0; squad < Math.Min( fleet.SquadCount, attacking.Length ); ++squad ) {
                 if ( !fleet.IsPlayerSquad( squad ) || fleet.Role( squad ) != HullRole.Corvette || fleet.ShipCount( squad ) == 0 ) continue;
                 var plan = fleet.Plan( new( squad ) );
@@ -1034,18 +1297,12 @@ internal static class FleetQualification {
                 }
                 attacking[squad] = plan.Order == FlightOrder.Attack;
             }
-            for ( int ship = 0; ship < fleet.Count; ++ship ) {
-                if ( !fleet.Alive( ship ) ) continue;
-                var faction = fleet.FactionOf( ship );
-                var loadout = fleet.Loadout( ship );
-                sawRaiders |= faction == FactionId.Raiders;
-                sawRival |= faction == FactionId.Rival;
-                sawRailBypass |= fleet.Role( fleet.SquadronOf( ship ) ) == HullRole.Corvette &&
-                    fleet.Armor( ship ) < loadout.Armor && fleet.Shield( ship ) == loadout.Shield;
-            }
         }
         // Half a minute on, each corvette still in the orbit it took up after its last fight is still at that planet.
-        for ( int i = 0; i < 1800; ++i ) fleet.Step( );
+        for ( int i = 0; i < 1800; ++i ) {
+            fleet.Step( );
+            RecordAttackEndings( );
+        }
         for ( int squad = 0; squad < Math.Min( fleet.SquadCount, settled.Length ); ++squad ) {
             int at = settled[squad].Host;
             if ( at == 0 || fleet.ShipCount( squad ) == 0 || fleet.Plan( new( squad ) ) is not { Order: FlightOrder.Orbit } plan || plan.Body != at ) continue;
@@ -1053,7 +1310,16 @@ internal static class FleetQualification {
                 "a corvette in orbit after a fight keeps pace with its planet" );
             sawHeldOrbit = true;
         }
-        Require( sawHeldOrbit, "a corvette settles into orbit at the planet where its fight ended" );
+        if ( !fleet.Won ) {
+            Console.WriteLine( $"Frontier combat at tick {fleet.Tick} with {fleet.ShotsFired} shots, {fleet.Ore} ore, {fleet.Energy} energy, and {fleet.ShipsLaunched} ships launched." );
+            for ( int ship = 0; ship < fleet.Count; ++ship ) {
+                if ( !fleet.Alive( ship ) ) continue;
+                int squad = fleet.SquadronOf( ship );
+                var unit = new FleetSelection( squad, ship );
+                Console.WriteLine( $"  {ship}/{squad} {fleet.FactionOf( ship )} {fleet.Role( squad )} {fleet.SolPhase( ship )} in {fleet.SolBody( ship )}, deltaV {fleet.SolDeltaV( ship ):F2}, HP {fleet.Hull( ship )}, {fleet.Plan( unit )}" );
+            }
+        }
+        Require( sawHeldOrbit, $"a corvette settles into orbit at the planet where its fight ended (won {fleet.Won}, raids {fleet.ActiveRaids}, hostile hulls {fleet.AmberCount})" );
         Require( sawRaiders && sawRival && sawRailBypass && sawMovingIntercept && fleet.Won && fleet.ActiveRaids == 2 &&
             fleet.Dispatch( fleet.DispatchCount - 1 ) == FrontierEvent.Secured,
             "pirates and rival military participate in both raids, piercing weapons work, and the frontier can be secured" );
@@ -1243,8 +1509,8 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 400, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Surface ) &&
             FleetHud.Hit( new( 470, 215 ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) == new HudHit( HudAction.BuildLayer, 1 + (int)SiteLayer.Orbit ),
             "the surface and orbit tabs each select their own layer" );
-        // Ten orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them all,
-        // and a click finds each row in the order the list is built.
+        // Eleven orbital types now fill the catalog. With no slot footer under a build list, its rows close up to fit them
+        // all, and a click finds each row in the order the list is built, the compute station last.
         Span<PlanetFacility> orbital = stackalloc PlanetFacility[FleetSimulation.FacilityCount];
         var listed = orbital[..fleet.CatalogSites( belt, SiteLayer.Orbit, orbital )].ToArray( );
         var clicked = new List<PlanetFacility>( );
@@ -1252,8 +1518,9 @@ internal static class FleetQualification {
             if ( FleetHud.Hit( new( 465, y ), 660, 500, fleet, belt, new HudPanels { BuildCatalog = true } ) is { Action: HudAction.BuildSite } row &&
                  !clicked.Contains( (PlanetFacility)row.Index ) )
                 clicked.Add( (PlanetFacility)row.Index );
-        Require( listed.Length == 10 && listed[^1] == PlanetFacility.Hydroponics && clicked.SequenceEqual( listed ),
-            $"every orbital type, orbital hydroponics last, gets a row that a click finds ({string.Join( ",", clicked )})" );
+        Require( listed.Length == 11 && listed[^2] == PlanetFacility.Hydroponics && listed[^1] == PlanetFacility.ComputeStation &&
+            clicked.SequenceEqual( listed ),
+            $"every orbital type, the compute station last, gets a row that a click finds ({string.Join( ",", clicked )})" );
 
         // Sol's pilots fly true conics, so the scripted pass is refused there and in every true-scale system; a system on
         // the classic board still flies it.
@@ -1478,10 +1745,19 @@ internal static class FleetQualification {
         fleet.Step( );
         Require( fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) == FleetSimulation.FacilityDuration,
             "travel does not consume orbital construction time" );
+        Require( fleet.Duty( miner ) == FleetDuty.Construct && fleet.AssignedSite( miner.Squad ) == new SiteOrder( moon, PlanetFacility.Skimmer ),
+            "the outliner shows a constructor on its way to a site as busy building" );
         Require( fleet.Orbit( miner, home ), "the constructor is called back to Earth" );
         fleet.Step( );
-        Require( fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) < 0 && fleet.Ore == originalOre &&
-            fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ), "reassigning a constructor refunds unfinished orbital construction" );
+        int paidOre = fleet.Ore;
+        for ( int i = 0; i < 30; ++i ) fleet.Step( );
+        Require( fleet.SitePaused( moon, PlanetFacility.Skimmer ) && fleet.PausedConstruction == 1 &&
+            fleet.SiteRemaining( moon, PlanetFacility.Skimmer ) == FleetSimulation.FacilityDuration &&
+            paidOre < originalOre && fleet.Ore == paidOre && fleet.Duty( miner ) != FleetDuty.Construct,
+            "a new order pauses unfinished orbital construction: the site keeps its progress and payment" );
+        Require( fleet.BuildFacility( moon, PlanetFacility.Skimmer, miner ) && fleet.Ore == paidOre &&
+            !fleet.SitePaused( moon, PlanetFacility.Skimmer ) && fleet.Duty( miner ) == FleetDuty.Construct,
+            "a paused site resumes at no new cost" );
         // The Moon sits sixty Earth radii out, so the constructor's trip sets how long to wait.
         AdvanceUntil( fleet, () => fleet.StartedConstruction == 1, "orbital extraction starts when its constructor reaches the site",
             fleet.RouteTicks( miner ) + Pacing.Ticks( 2 ) );
@@ -1505,7 +1781,7 @@ internal static class FleetQualification {
         Require( fleet.StartResearch( ResearchTopic.Industry ) && !fleet.IndustryUpgrade &&
             fleet.ResearchRemaining == FleetSimulation.Tech( ResearchTopic.Industry ).Duration &&
             !fleet.StartResearch( ResearchTopic.Weapons ) && fleet.CancelResearch( ) && fleet.Science == science &&
-            fleet.Energy == originalEnergy, "research is timed and exclusive, and cancellation releases its budget" );
+            fleet.Energy == originalEnergy, "research is timed, a locked project cannot start, and cancellation releases its budget" );
 
         fleet.SetPlating( true );
         Require( fleet.QueueShip( home, HullBlueprint.Corvette ), "armored order queued" );
@@ -1987,8 +2263,12 @@ internal static class FleetQualification {
             "the freighter sets out loaded again", 4 * week );
         Require( fleet.CancelFoodRoute( freighter ) && fleet.FoodRoutes[fleet.FoodRouteOf( freighter )].Leg == RouteLeg.Returning,
             "a cancelled route with cargo turns for home" );
-        Until( () => fleet.FoodRouteOf( freighter ) < 0, "the returning freighter unloads and closes its route", Pacing.Ticks( 20 ) );
-        Require( fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == 0, "cancellation returns every unit it carried" );
+        int returningAt = fleet.Tick;
+        var returningShip = fleet.FirstShip( freighter );
+        for ( int i = 0; i < Pacing.Ticks( 20 ) + week && fleet.FoodRouteOf( freighter ) >= 0; ++i ) Step( );
+        int currentRoute = fleet.FoodRouteOf( freighter );
+        Require( currentRoute < 0, $"the returning freighter unloads and closes its route (from {returningAt} to {fleet.Tick}: {(currentRoute < 0 ? "CLOSED" : fleet.FoodRoutes[currentRoute].ToString())}; host {fleet.SolBody( returningShip )}, phase {fleet.SolPhase( returningShip )}, target {fleet.Plan( new( freighter ) ).Body}, Earth stock {fleet.FoodStock( earth )}/{fleet.FoodCapacity( earth )}, next settlement in {week - fleet.Tick % week})" );
+        Require( fleet.FoodInTransit == 0 && fleet.FoodLostInTransit == 0, "cancellation accounts for every unit it carried" );
 
         // A destroyed freighter loses its cargo, once.
         Require( fleet.SetFoodRoute( freighter, earth, moon ), "the route restarts" );
@@ -2045,6 +2325,45 @@ internal static class FleetQualification {
 
     // A full science store speeds research up: each week the running project burns economy.json's share of the science its
     // funding no longer needs into research work. Earth's own grid is a starting bonus that tapers to its floor.
+    // Pausing or switching research keeps its progress, resuming costs nothing, and only abandoning a project refunds it.
+    private static void VerifyResearchShelf( ) {
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        Require( fleet.BuildFacility( FleetSimulation.Homeworld, PlanetFacility.Lab, new( 1 ) ), "a homeworld lab is ordered" );
+        AdvanceUntil( fleet, () => fleet.ScienceIncome > 0, "the lab comes online" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        fleet.PlayerFaction.Science = fleet.ResourceCapacity.Science;
+        Require( fleet.StartResearch( ResearchTopic.Industry ), "start Industry" );
+        ResearchTopic? other = ResearchTopic.Drive;
+        Require( fleet.CanResearch( ResearchTopic.Drive ) && fleet.ResearchBlock( ResearchTopic.Industry ) == "IN PROGRESS",
+            $"a second project can be started beside the running one ({fleet.ResearchBlock( ResearchTopic.Drive )})" );
+        fleet.PlayerFaction.Science = fleet.ResourceCapacity.Science;
+        int week = Pacing.Table.ProductionCycleTicks;
+        for ( int tick = 0; tick < week + 1; ++tick ) fleet.Step( );
+        int remaining = fleet.ResearchRemaining, funded = fleet.ResearchScienceFunded;
+        Require( remaining > 0 && remaining < FleetSimulation.Tech( ResearchTopic.Industry ).Duration * 4, "Industry makes progress" );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        var before = (fleet.Ore, fleet.Energy);
+        var cost = fleet.ResearchStartCost( FleetSimulation.Tech( other!.Value ) );
+        Require( fleet.StartResearch( other.Value ) && fleet.ActiveResearch == other && fleet.ResearchShelved( ResearchTopic.Industry ) &&
+            fleet.PausedResearch == 1 && fleet.ShelvedProgress( ResearchTopic.Industry ) > 0 &&
+            fleet.Ore == before.Ore - cost.Ore && fleet.Energy == before.Energy - cost.Energy,
+            "switching focus sets the running project aside with its progress and pays only for the new one" );
+        before = (fleet.Ore, fleet.Energy);
+        Require( fleet.StartResearch( ResearchTopic.Industry ) && fleet.ResumedResearch == 1 && fleet.ResearchShelved( other.Value ) &&
+            fleet.ResearchRemaining == remaining && fleet.ResearchScienceFunded == funded && fleet.Ore == before.Ore && fleet.Energy == before.Energy,
+            $"switching back resumes Industry free, exactly where it stopped ({remaining} ticks left)" );
+        Require( fleet.PauseResearch( ) && fleet.ActiveResearch is null && fleet.ResearchDraw == 0 && fleet.ResearchShelved( ResearchTopic.Industry ) &&
+            !fleet.PauseResearch( ),
+            "pausing stops the draw and keeps the project on the shelf" );
+        before = (fleet.Ore, fleet.Energy);
+        Require( fleet.CancelResearch( other.Value ) && !fleet.ResearchShelved( other.Value ) &&
+            fleet.Ore == Math.Min( fleet.ResourceCapacity.Ore, before.Ore + cost.Ore ) && !fleet.CancelResearch( other.Value ),
+            "abandoning a shelved project refunds its start and forgets its progress" );
+        Console.WriteLine( $"PASS: research shelf ({other} switched in and out, Industry resumed at {remaining} ticks)." );
+    }
+
     private static void VerifyScienceBurn( ) {
         var table = FleetSimulation.Economy;
         Require( table.HomeworldEnergyOn( 0 ) == table.HomeworldEnergy && table.HomeworldEnergyOn( table.HomeworldTaperDays ) == table.HomeworldFloor &&
@@ -2150,6 +2469,14 @@ internal static class FleetQualification {
         Require( FleetHud.Hit( new( 200, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, (int)Stockpile.Energy ) &&
             FleetHud.Hit( new( 560, 150 ), 660, 500, fleet, -1, panels ) == new HudHit( HudAction.LedgerView, FleetHud.WorldsView ),
             "the overview's cards pick the energy books and the worlds list" );
+        // Under the energy books, Earth's commodity desk offers a lot of ore for energy.
+        var energyBooks = new HudPanels { CommandTab = CommandTab.Economy, LedgerView = (int)Stockpile.Energy };
+        bool desk = false;
+        for ( int py = 0; py < 500 && !desk; py += 2 )
+            for ( int px = 0; px < 660 && !desk; px += 4 )
+                desk = FleetHud.Hit( new( px, py ), 660, 500, fleet, -1, energyBooks ) ==
+                    new HudHit( HudAction.DeskTrade, (int)Stockpile.Ore * (int)Stockpile.Count + (int)Stockpile.Energy );
+        Require( desk, "the energy books offer the commodity desk's ore-for-energy trade" );
         foreach ( var (w, h) in new[] { (660, 500), (1280, 720), (1920, 1080), (3840, 2160) } )
             for ( int view = 0; view <= FleetHud.WorldsView; ++view ) {
                 float scale = HudCanvas.ScaleFor( w, h );
@@ -2275,8 +2602,433 @@ internal static class FleetQualification {
             grid.ConstructionDuration( PlanetFacility.Mine ) > powered, "a browned-out grid leaves datacenters idle" );
         Require( research > 1 && grid.ResearchRate <= Math.Max( 1, research / 2 ),
             $"a browned-out grid runs research at half speed or less ({research} to {grid.ResearchRate})" );
+        // The way out of a brownout: the notice names the structure whose power-down saves the most, and powering it down
+        // ends its draw and its output while keeping it built.
+        string remedy = grid.BrownoutRemedy( );
+        Require( remedy.Contains( "POWER DOWN", StringComparison.Ordinal ), $"the brownout notice names a structure to power down ({remedy})" );
+        int drawing = grid.EnergyUpkeep, saving = grid.PowerSaving( mars, PlanetFacility.Datacenter );
+        Require( saving > 0 && grid.SetSitePower( mars, PlanetFacility.Datacenter, false ) && grid.SitePoweredDown( mars, PlanetFacility.Datacenter ) &&
+            grid.SiteRemaining( mars, PlanetFacility.Datacenter ) == 0 && grid.EnergyUpkeep == drawing - saving &&
+            grid.DatacentersOnline == 1 && grid.DatacenterCompute( mars ) == 0 && !grid.SetSitePower( mars, PlanetFacility.Datacenter, false ),
+            $"powering a datacenter down stops its draw and its compute but keeps it built ({drawing} to {grid.EnergyUpkeep})" );
+        Require( grid.PowerBlock( home, PlanetFacility.Solar ) == "DRAWS NO POWER" &&
+            grid.SetSitePower( mars, PlanetFacility.Datacenter, true ) && grid.EnergyUpkeep == drawing && grid.DatacentersOnline == 2,
+            "an array can't be switched off, and a powered-down structure comes back as it was" );
+        // Earth's commodity desk sells ore for energy at a loss, dearer with every lot, and the price eases off week by week.
+        var desk = table.Desk;
+        grid.PlayerFaction.Ore = 5 * desk.Lot;
+        int first = grid.DeskYield( Stockpile.Ore, Stockpile.Energy );
+        Require( first > 0 && first * desk.Worth[(int)Stockpile.Energy] < desk.Lot * desk.Worth[(int)Stockpile.Ore] &&
+            grid.DeskTrade( Stockpile.Ore, Stockpile.Energy ) && grid.Energy == first && grid.Ore == 4 * desk.Lot &&
+            grid.DeskYield( Stockpile.Ore, Stockpile.Energy ) < first && grid.DeskBlock( Stockpile.Ore, Stockpile.Science ) is not null,
+            $"the commodity desk buys energy with ore at a loss and raises its price ({desk.Lot} ore for {first}, then {grid.DeskYield( Stockpile.Ore, Stockpile.Energy )})" );
+        grid.PlayerFaction.Ore = 0;
+        Require( grid.DeskBlock( Stockpile.Ore, Stockpile.Energy ) == $"NEED {desk.Lot} ORE", "the desk needs a full lot to trade" );
+        AdvanceUntil( grid, () => grid.DeskPressure( Stockpile.Energy ) < desk.Pressure, "the desk's price eases back after a week",
+            Pacing.Table.ProductionCycleTicks + 2 );
         Console.WriteLine( $"PASS: power (income {fleet.EnergyIncome}, upkeep {fleet.EnergyUpkeep}, datacenter compute {compute + 1}, " +
             $"builds -{table.ManufacturingPercent}%, two datacenters -{stacked}%, brownout at {grid.EnergyIncome} in and {grid.EnergyUpkeep} out)." );
+    }
+
+    // Computing as hard science: compute speeds research under Amdahl's law, so parallelism research is what lets a large
+    // datacenter estate pay off; a site's temperature decides what a datacenter gets from cold-logic research, so the
+    // outer system is where computing goes; and efficiency research cuts what each datacenter draws.
+    private static void VerifyComputingModel( ) {
+        var catalog = ResearchCatalog.Current;
+        var tuning = FleetSimulation.Computing;
+        var table = FleetSimulation.Economy;
+        Require( FleetSimulation.AmdahlCompute( 0, 30 ) == 0 && FleetSimulation.AmdahlCompute( 1, 30 ) == 1 &&
+            FleetSimulation.AmdahlCompute( 12, 0 ) == 12 && FleetSimulation.AmdahlCompute( 12, 30 ) == 2 &&
+            FleetSimulation.AmdahlCompute( 12, 2 ) == 9 && FleetSimulation.AmdahlCompute( 400, 30 ) < 100 / 30 + 1,
+            "N compute adds N / (1 + s(N - 1)) to research: nothing for none, all of one, and never past 1 / s" );
+        Require( FleetSimulation.Tech( catalog.Resolve( "ParallelComputing" ) ).SerialCut > 0 &&
+            FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).Surveys.Contains( "ceres" ) &&
+            FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).Era == ResearchEra.Outer &&
+            FleetSimulation.Tech( catalog.Resolve( "deep.reversible-computing" ) ).Era == ResearchEra.Interstellar,
+            "parallelism research cuts the serial share, cold logic needs Ceres's field data, and the deepest gains are late eras" );
+
+        // Datacenters at Mercury (hot), Europa (cold) and Miranda (deep cold), with the same crews.
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int mercury = SolarCatalog.Find( "mercury" ), europa = SolarCatalog.Find( "europa" ), miranda = SolarCatalog.Find( "miranda" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies,
+            new( mercury, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ), new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] ),
+            new( miranda, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        Require( fleet.SiteKelvin( FleetSimulation.Homeworld ) is > 250 and < 300 && fleet.Climate( FleetSimulation.Homeworld ) == FleetSimulation.SiteClimate.Temperate &&
+            fleet.SiteKelvin( mercury ) == tuning.SiteKelvin["mercury"] && fleet.Climate( mercury ) == FleetSimulation.SiteClimate.Hot &&
+            fleet.SiteKelvin( SolarCatalog.Find( "ceres" ) ) <= tuning.ColdKelvin && fleet.SiteKelvin( SolarCatalog.Find( "vesta" ) ) > tuning.ColdKelvin &&
+            fleet.Climate( europa ) == FleetSimulation.SiteClimate.Cold && fleet.Climate( miranda ) == FleetSimulation.SiteClimate.DeepCold &&
+            fleet.SiteKelvin( SolarCatalog.Find( "titan" ) ) == tuning.SiteKelvin["titan"],
+            $"sites run from Mercury's {fleet.SiteKelvin( mercury )} K through Earth's {fleet.SiteKelvin( FleetSimulation.Homeworld )} K, Ceres's " +
+            $"{fleet.SiteKelvin( SolarCatalog.Find( "ceres" ) )} K and Europa's {fleet.SiteKelvin( europa )} K to Miranda's {fleet.SiteKelvin( miranda )} K" );
+        int cold = fleet.DatacenterCompute( europa );
+        Require( cold > 0 && fleet.DatacenterCompute( miranda ) == cold && fleet.DatacenterCompute( mercury ) == cold - tuning.HotPenalty,
+            $"before cold-logic research a hot site loses {tuning.HotPenalty} compute to cooling and cold sites gain nothing ({cold})" );
+
+        // Amdahl: the estate's compute is worth far less than its sum until parallelism research cuts the serial share.
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+        int raw = fleet.ComputeOutput, serial = fleet.SerialPercent, worth = fleet.ComputeResearch, rate = fleet.ResearchRate;
+        Require( !fleet.PowerShortage && raw == 3 * cold - tuning.HotPenalty && serial == tuning.SerialPercent - FleetSimulation.Tech( catalog.Resolve( "ParallelComputing" ) ).SerialCut &&
+            worth == FleetSimulation.AmdahlCompute( raw, serial ) && worth < raw,
+            $"{raw} compute adds only {worth} to research at {serial}% serial" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.asynchronous-optimization" ) );
+        Require( fleet.SerialPercent == serial - 6 && fleet.ComputeResearch > worth && fleet.ResearchRate == rate + fleet.ComputeResearch - worth,
+            $"Asynchronous Optimization cuts the serial share to {fleet.SerialPercent}% and the same compute adds {fleet.ComputeResearch}" );
+
+        // Cold logic pays only at cold sites; superconducting logic only at deep-cold ones, and it cuts their draw.
+        int upkeep = fleet.StructureUpkeep( PlanetFacility.Datacenter );
+        Require( upkeep == table.StructureUpkeep[(int)PlanetFacility.Datacenter], "a datacenter draws its economy.json upkeep before efficiency research" );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.cryogenic-cmos" ) );
+        int coldGain = FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).ColdCompute;
+        Require( fleet.DatacenterCompute( europa ) == cold + coldGain && fleet.DatacenterCompute( miranda ) == cold + coldGain &&
+            fleet.DatacenterCompute( mercury ) == cold - tuning.HotPenalty, "Cryogenic CMOS adds compute at cold sites and nowhere else" );
+        int drawing = fleet.EnergyUpkeep;
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "sol.superconducting-logic" ) );
+        var superconducting = FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) );
+        Require( fleet.DatacenterCompute( miranda ) == cold + coldGain + superconducting.DeepColdCompute && fleet.DatacenterCompute( europa ) == cold + coldGain &&
+            fleet.StructureUpkeep( PlanetFacility.Datacenter ) == upkeep - superconducting.ComputeUpkeepCut &&
+            fleet.EnergyUpkeep == drawing - 3 * superconducting.ComputeUpkeepCut,
+            $"Superconducting Logic adds {superconducting.DeepColdCompute} compute below {tuning.DeepColdKelvin} K and cuts every datacenter's draw ({drawing} to {fleet.EnergyUpkeep})" );
+        foreach ( string id in new[] { "sol.immersion-cooling", "deep.reversible-computing" } ) fleet.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        Require( fleet.StructureUpkeep( PlanetFacility.Datacenter ) == Math.Max( Math.Min( upkeep, tuning.UpkeepFloor ), upkeep - 7 ),
+            "efficiency research cuts a datacenter's draw down to computing.json's floor" );
+        foreach ( string id in new[] { "DistributedIntelligence", "sol.research-agents" } ) fleet.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        Require( fleet.SerialPercent == tuning.SerialFloor, $"the serial share stops at computing.json's floor ({fleet.SerialPercent}%)" );
+
+        // computing.json is checked as it loads.
+        using var broken = JsonDocument.Parse( """{ "computing": [ { "id": "serial-percent", "value": 10 }, { "id": "serial-floor", "value": 20 } ] }""" );
+        bool rejected = false;
+        try { ComputingTuning.Parse( broken.RootElement ); }
+        catch ( InvalidDataException ) { rejected = true; }
+        Require( rejected, "a computing.json missing rows or out of order is rejected" );
+        Console.WriteLine( $"PASS: computing ({raw} compute adds {worth} at {serial}% serial; Mercury {fleet.SiteKelvin( mercury )} K, Europa {fleet.SiteKelvin( europa )} K, " +
+            $"Miranda {fleet.SiteKelvin( miranda )} K; Miranda's datacenter {cold} to {fleet.DatacenterCompute( miranda )} compute; draw {upkeep} to {fleet.StructureUpkeep( PlanetFacility.Datacenter )})." );
+    }
+
+    // A datacenter climbs four refits, each opened by its own computing research, dearer than the last and drawing more
+    // power, while a lab keeps its single upgrade.
+    private static void VerifyDatacenterRefits( ) {
+        var catalog = ResearchCatalog.Current;
+        var table = FleetSimulation.Economy;
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int europa = SolarCatalog.Find( "europa" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario with { Colonies = [.. scenario.Colonies, new( europa, 3, 30, [PlanetFacility.Depot, PlanetFacility.Datacenter] )] } );
+        fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+        var plan = FleetSimulation.Facility( PlanetFacility.Datacenter );
+        Require( plan.UpgradeLevels == 4 && FleetSimulation.Facility( PlanetFacility.Lab ).UpgradeLevels == 1 &&
+            plan.LevelName( 1 ) == "PHOTONIC FABRIC", $"structures.json gives the datacenter four upgrade levels and the lab one ({plan.UpgradeLevels})" );
+        int compute = fleet.DatacenterCompute( europa ), price = fleet.NextUpgradeCost( europa, PlanetFacility.Datacenter ).Ore;
+        string[] research = ["", "sol.optical-interconnects", "sol.neuromorphic-cores", "sol.cryogenic-cmos"];
+        var levels = new List<string>( );
+        for ( int level = 0; level < plan.UpgradeLevels; ++level ) {
+            if ( research[level].Length > 0 ) {
+                var topic = catalog.Resolve( research[level] );
+                Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == $"REQUIRES {FleetSimulation.Tech( topic ).Name}",
+                    $"refit {level + 1} waits for {FleetSimulation.Tech( topic ).Name} ({fleet.UpgradeBlock( europa, PlanetFacility.Datacenter )})" );
+                fleet.PlayerFaction.Unlock( topic );
+            }
+            fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            var cost = fleet.NextUpgradeCost( europa, PlanetFacility.Datacenter );
+            int before = fleet.DatacenterCompute( europa ), drawing = fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw, ore = fleet.Ore;
+            string name = fleet.NextUpgradeName( europa, PlanetFacility.Datacenter ), block = fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) ?? "";
+            Require( cost.Ore == price * (level + 1) && block.Length == 0 && fleet.UpgradeSite( europa, PlanetFacility.Datacenter ) &&
+                fleet.Ore == ore - cost.Ore && fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "UPGRADE ALREADY ORDERED",
+                $"refit {level + 1} ({name}) costs {level + 1} times the first's ore ({cost.Ore}; {block})" );
+            AdvanceUntil( fleet, () => fleet.SiteUpgradeRemaining( europa, PlanetFacility.Datacenter ) == 0, $"refit {level + 1} finishes",
+                plan.UpgradeTicks + Pacing.Ticks( 30 ) );
+            fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+            int gained = fleet.DatacenterCompute( europa ) - before;
+            Require( fleet.SiteUpgradeLevel( europa, PlanetFacility.Datacenter ) == level + 1 && gained == plan.UpgradeBonus &&
+                fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw == drawing + table.UpgradeUpkeep,
+                $"refit {level + 1} adds {plan.UpgradeBonus} compute and {table.UpgradeUpkeep} weekly draw (gained {gained}, draw {drawing} to {fleet.EnergyUpkeep - fleet.ResearchDraw - fleet.ColonyPowerDraw})" );
+            levels.Add( name );
+        }
+        Require( fleet.UpgradeBlock( europa, PlanetFacility.Datacenter ) == "FULLY REFITTED", "a datacenter stops after its last refit" );
+        Console.WriteLine( $"PASS: datacenter refits ({string.Join( ", ", levels )}; compute {compute} to {fleet.DatacenterCompute( europa )}, first refit {price} ore)." );
+    }
+
+    // Freight lanes: every lane is busy from the first day; each hauler flies a real arc from one end of its lane to the
+    // other; raiders waiting at the busiest port take what comes in; and Sol's warships standing guard collect the fee.
+    internal static void VerifyCommercialTraffic( ) => AtDayWarp( VerifyFreightLanes );
+
+    private static void VerifyFreightLanes( ) {
+        var table = FleetSimulation.Freight;
+        bool refused = false;
+        try {
+            using var tuning = JsonDocument.Parse( """{"freight":[]}""" );
+            using var lanes = JsonDocument.Parse( """{"lanes":[{"id":"x","name":"X","operator":"Raiders","from":"earth","to":"mars","out":"ore","outUnits":1,"back":"ore","backUnits":1,"everyDays":5,"maxDeltaV":5}]}""" );
+            FreightTable.Parse( tuning.RootElement, lanes.RootElement );
+        } catch ( InvalidDataException error ) when ( error.Message.Contains( "operator" ) ) { refused = true; }
+        Require( refused && table.Lanes.Length >= 5, "freight.json lanes load, and a lane run by raiders is refused" );
+
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        var frontier = ScenarioCatalog.Load( "frontier" );
+        sim.StartScenario( frontier );
+        for ( int i = 0; i < Pacing.Ticks( 8 ); ++i ) sim.Step( );
+        Require( sim.FreightActive && sim.Hauls.IsEmpty && sim.HaulsLaunched == 0 && sim.HaulsHeld == 0,
+            "an unlinked Earth has no scheduled or backfilled freight" );
+
+        int moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" ), ceres = SolarCatalog.Ceres;
+        var lunarDepot = new ScenarioColony( moon, 3, 200, [PlanetFacility.Depot] );
+        var ceresDepot = new ScenarioColony( ceres, 3, 200, [PlanetFacility.Depot] );
+        var vestaDepot = new ScenarioColony( SolarCatalog.Vesta, 3, 200, [PlanetFacility.Depot] );
+        double opening = sim.SolNow;
+        int lunarOpeningTick = sim.Tick;
+        var lunarLink = frontier with { Colonies = [lunarDepot, ceresDepot, vestaDepot] };
+        sim.Settle( lunarLink );
+        AdvanceUntil( sim, () => !sim.Hauls.IsEmpty, "the Earth–Luna freight link starts service", Pacing.Ticks( 8 ) );
+        Require( sim.Hauls.ToArray().All( haul => table.Lanes[haul.Lane].Id == "cislunar-run" && haul.Launch >= opening ),
+            "only Earth–Luna dispatches, with no older launches or service between disconnected Ceres and Vesta" );
+        var firstHaul = sim.Hauls[0];
+        sim.Step( );
+        var anchor = sim.HaulPosition( firstHaul, sim.SolNow ) ?? throw new InvalidOperationException( "the lunar haul is still in flight" );
+        var contact = new CivilianContact( firstHaul.Lane, firstHaul.Launch, firstHaul.Back );
+        MapHaul[] markers = new MapHaul[8];
+        Matrix4x4 map = Matrix4x4.CreateScale( 1e-5f );
+        Vector2 size = new( 900, 600 );
+        MapContacts.GatherHauls( sim, map, anchor, size, .25f, contact, markers, out var early );
+        int shown = MapContacts.GatherHauls( sim, map, anchor, size, .75f, contact, markers, out var late );
+        Require( early is { } && late is { OnScreen: true } && early.Value.Pixel != late.Value.Pixel &&
+            late.Value.Heading.LengthSquared( ) > .95f && late.Value.Speed > 0 && late.Value.Contact == contact,
+            "a stable voyage ID, heading and interpolated position survive between frames" );
+        Span<WorldPoint> flightPlan = stackalloc WorldPoint[48];
+        Require( late is { } filed && MapContacts.FilesFlightPlan( sim, filed ) &&
+                 MapContacts.Forecast( sim, contact, null, .75f, flightPlan, out _ ) == flightPlan.Length &&
+                 flightPlan[^1] == sim.HaulPosition( firstHaul, firstHaul.Arrive ),
+            "a public flight plan reaches the actual scheduled destination" );
+        bool[] hits = new bool[shown];
+        var hud = new FleetHud( );
+        var panels = new HudPanels { Layers = HudLayers.Traffic, InspectedTraffic = contact };
+        var frame = new FlightHudFrame {
+            Fleet = sim, Width = (int)size.X, Height = (int)size.Y, Planet = -1, SelectionCount = 0, WorldPerPixel = 1e4f,
+            Bodies = new Vector4[sim.Bodies.Length], Hauls = markers.AsSpan( 0, shown ), HaulHits = hits, InspectedHaul = late
+        };
+        hud.Compose( frame, panels );
+        Require( MapContacts.PickTraffic( markers.AsSpan( 0, shown ), hits, late!.Value.Pixel, 1 ) == contact &&
+            MapContacts.PickTraffic( markers.AsSpan( 0, shown ), new bool[shown], late.Value.Pixel, 1 ) is null,
+            "only a civilian marker actually drawn on screen can be picked" );
+        hits.AsSpan().Clear( );
+        panels.Layers = HudLayers.Contacts;
+        hud.Compose( frame, panels );
+        Require( !hits.Contains( true ), "the hostile overlay can stay visible while commercial markers are hidden" );
+        var layers = HudLayers.All ^ HudLayers.Traffic;
+        Require( (layers & HudLayers.Contacts) != 0 && (layers & HudLayers.Traffic) == 0 &&
+            ((HudLayers.All ^ HudLayers.Contacts) & HudLayers.Traffic) != 0, "hostile and civilian filters are independent" );
+
+        // Each arc starts at its origin and ends at its destination: the planet standing in for a moon on a lane between
+        // planets, the moon itself on a lane to it, or a low parking orbit about the planet.
+        var eph = Ephemeris.Sol;
+        double worst = 0;
+        foreach ( var haul in sim.Hauls ) {
+            foreach ( var (end, t) in new[] { (haul.Origin, haul.Launch), (haul.Destination, haul.Arrive) } ) {
+                var at = sim.HaulPosition( haul, t ) ?? throw new InvalidOperationException( "a hauler is in flight at its own launch and arrival" );
+                var point = new Vector3d( at.X, at.Y, at.Z );
+                int stand = end;
+                if ( haul.Center == 0 ) while ( eph.Parent[stand] != 0 ) stand = eph.Parent[stand];
+                double miss = (point - eph.PositionOf( stand, t )).Length;
+                double allowed = stand == haul.Center ? eph.Radius[stand] * 3 : 1e-3 * eph.PositionOf( stand, t ).Length + 2000;
+                if ( haul.Center != 0 && stand != haul.Center ) allowed = 5000;
+                worst = Math.Max( worst, miss / allowed );
+            }
+        }
+        Require( worst <= 1, $"every hauler's arc joins its lane's two ends (worst miss {worst:P0} of what is allowed)" );
+        int launched = sim.HaulsLaunched;
+        for ( int day = 0; day < 60; ++day ) for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+        Require( sim.HaulsLaunched > launched && sim.HaulsDelivered > 0 && sim.HaulsSeized == 0 && sim.Hauls.Length > 0,
+            $"haulers keep leaving and arriving ({sim.HaulsLaunched} launched, {sim.HaulsDelivered} in, {sim.HaulsHeld} held for a season)" );
+
+        // Raiders set down at the port they would choose themselves stay there and take the next laden hauler in.
+        var linked = frontier with { Raids = false, Colonies = [lunarDepot, new( mars, 3, 200, [PlanetFacility.Depot] ), ceresDepot, vestaDepot] };
+        int outerOpeningTick = sim.Tick;
+        sim.Settle( linked );
+        int port = -1;
+        for ( int day = 0; day < 1100 && port < 0; ++day ) {
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+            port = sim.FreightAmbush( sim.Bodies[ceres].Center, 1000 );
+        }
+        Require( port > 0, "raiders with nothing else to take find a port worth watching" );
+        int watchTick = sim.Tick;
+        sim.StationSquad( FactionId.Raiders, 3, HullRole.Corvette, port );
+        VerifyHostileContacts( sim );
+        int seizedDay = -1;
+        for ( int day = 0; day < 240 && seizedDay < 0; ++day ) {
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) sim.Step( );
+            Require( sim.PortWatch( port ).Raiders == 3, $"the raiders hold {sim.BodyName( port )} (day {day})" );
+            if ( sim.HaulsSeized > 0 ) seizedDay = day;
+        }
+        int plundered = sim.Plundered( Commodity.Food ) + sim.Plundered( Commodity.Ore );
+        Require( seizedDay >= 0 && sim.LastSeizedBody == port && plundered > 0,
+            $"raiders at {sim.BodyName( port )} seize a laden hauler (day {seizedDay}, {plundered} units taken)" );
+
+        // Sol's corvettes standing guard at a busy port out in the belt see haulers in and are paid for it.
+        var guarded = new FleetSimulation( 3, 37, frontier: true );
+        guarded.StartScenario( frontier );
+        while ( guarded.Tick < lunarOpeningTick ) guarded.Step( );
+        guarded.Settle( lunarLink );
+        while ( guarded.Tick < outerOpeningTick ) guarded.Step( );
+        guarded.Settle( linked );
+        while ( guarded.Tick < watchTick ) guarded.Step( );
+        guarded.StationSquad( FactionId.Sol, 3, HullRole.Corvette, port );
+        int escortedDay = -1;
+        for ( int day = 0; day < table.WatchDays + 1 && escortedDay < 0; ++day ) {
+            guarded.PlayerFaction.Energy = 0;
+            for ( int i = 0; i < Pacing.TicksPerDay; ++i ) guarded.Step( );
+            if ( guarded.HaulsEscorted > 0 ) escortedDay = day;
+        }
+        var lane = table.Lanes[Math.Max( 0, guarded.LastEscortedLane )];
+        Require( escortedDay >= 0 && guarded.LastEscortedBody == port && guarded.EscortFees > 0 && guarded.HaulsSeized == 0,
+            $"a hauler in under Sol's guard pays the escort fee (day {escortedDay}, {lane.Name}, {guarded.EscortFees} energy)" );
+        Console.WriteLine( $"PASS: freight lanes ({sim.Hauls.Length} haulers in flight; raiders at {sim.BodyName( port )} took one on day {seizedDay}; " +
+            $"the {lane.Name} paid {guarded.EscortFees} energy at {guarded.BodyName( port )} on day {escortedDay})." );
+    }
+
+    // The belt organizations race Sol for the solar system: from the expansion row's start week each sends claim ships
+    // down its prospects list on real transfer arcs; an outpost keeps Sol from settling or building, Sol warships waiting
+    // at a world turn a claim ship back, holding an outpost long enough takes it, and good standing buys one out.
+    private static void VerifyRivalExpansion( ) {
+        var belt = FleetSimulation.Belt;
+        var table = belt.Expansion;
+        bool refused = false;
+        try {
+            using var document = FleetContent.Read( "organizations", "organizations" );
+            var root = System.Text.Json.Nodes.JsonNode.Parse( document.RootElement.GetRawText( ) )!;
+            foreach ( var row in root["organizations"]!.AsArray( ) )
+                if ( (string?)row!["id"] == "Compact" ) row["prospects"] = new System.Text.Json.Nodes.JsonArray( "titan" );
+            using var edited = JsonDocument.Parse( root.ToJsonString( ) );
+            OrganizationTable.Parse( edited.RootElement );
+        } catch ( InvalidDataException error ) when ( error.Message.Contains( "prospect" ) ) { refused = true; }
+        Require( refused && table.MaxOutposts > 0 && table.StartWeek > 0 && belt.Charters.All( charter => charter.Prospects.Length > 0 ),
+            "organizations.json gives both organizations worlds to claim, and a prospect that is another's home is refused" );
+
+        int week = Pacing.Table.ProductionCycleTicks;
+        FleetSimulation Start( ) {
+            var sim = new FleetSimulation( 3, 37, frontier: true );
+            sim.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+            return sim;
+        }
+        var sim = Start( );
+        var raced = Start( );
+        Require( sim.ExpansionActive && sim.NextProspect( 0 ) == belt.Charters[0].Prospects[0], "true-scale Sol runs the race, the Combine's first prospect free" );
+        // No claim ship leaves before the start week; then the first one is out within a season.
+        int sentWeek = -1;
+        for ( int w = 1; w <= table.StartWeek + 26 && sentWeek < 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) { sim.Step( ); raced.Step( ); }
+            Require( sim.StateHash( ) == raced.StateHash( ), $"the same seed sends the same claim ships (week {w})" );
+            if ( sim.ClaimsSent > 0 ) sentWeek = w;
+        }
+        Require( sentWeek >= table.StartWeek && sim.ClaimVoyages.Length >= 1, $"the first claim ship leaves in week {sentWeek}, not before week {table.StartWeek}" );
+        var voyage = sim.ClaimVoyages[0];
+        int org = voyage.Org, target = voyage.Body;
+        var charter = belt.Charters[org];
+        var eph = Ephemeris.Sol;
+        double Miss( int body, double t ) {
+            var at = sim.ClaimPosition( voyage, t ) ?? throw new InvalidOperationException( "a claim ship is in flight at its launch and arrival" );
+            int stand = body;
+            if ( voyage.Center == 0 ) while ( eph.Parent[stand] != 0 ) stand = eph.Parent[stand];
+            var place = eph.PositionOf( stand, t );
+            double allowed = voyage.Center == 0 ? 1e-3 * place.Length + 2000 : stand == voyage.Center ? eph.Radius[stand] * 3 : 5000;
+            return (new Vector3d( at.X, at.Y, at.Z ) - place).Length / allowed;
+        }
+        Require( charter.Prospects.Contains( target ) && sim.ClaimShipBound( org ) == target && Miss( charter.Home, voyage.Launch ) <= 1 &&
+            Miss( target, voyage.Arrive ) <= 1 && sim.OutpostOwner( target ) == -1,
+            $"the {sim.OrganizationName( org )} sends its claim ship from {sim.BodyName( charter.Home )} to {sim.BodyName( target )} on an arc that joins the two" );
+
+        // Sol's corvettes waiting at the world turn the ship back; left alone, the world becomes an outpost.
+        raced.StationSquad( FactionId.Sol, 3, HullRole.Corvette, target );
+        int days = (int)Math.Ceiling( (voyage.Arrive - sim.SolNow) / Ephemeris.Day ) + 1;
+        for ( int i = 0; i < days * Pacing.TicksPerDay; ++i ) { sim.Step( ); raced.Step( ); }
+        Require( raced.ClaimsRebuffed == 1 && raced.OutpostOwner( target ) == -1 && raced.ClaimShipBound( org ) != target,
+            $"Sol's warships at {raced.BodyName( target )} turn the claim ship back" );
+        string held = $"HELD BY THE {sim.OrganizationName( org ).ToUpperInvariant( )}";
+        Require( sim.OutpostsFounded >= 1 && sim.OutpostOwner( target ) == org && sim.OrganizationOwning( target ) == org &&
+            sim.ConstructionBlock( target, PlanetFacility.Mine, null ) is { } block && (block == held || block == "SURVEY THIS BODY FIRST") &&
+            sim.NextProspect( org ) != target,
+            $"left alone, {sim.BodyName( target )} becomes the {sim.OrganizationName( org )}'s outpost, and Sol cannot build there" );
+
+        // Good standing buys an outpost out (set as a scene in a fresh game, where both sides have room to trade); holding
+        // one with warships takes it.
+        var bought = Start( );
+        bought.FoundOutpost( org, target );
+        Require( bought.OutpostOwner( target ) == org && bought.BuyoutBlock( target ) == $"NEEDS {table.BuyoutStanding} STANDING",
+            $"the {bought.OrganizationName( org )} will not sell its outpost below {table.BuyoutStanding} standing" );
+        // Room to buy and to sell: half full of ore and of energy.
+        bought.PlayerFaction.Ore = bought.ResourceCapacity.Ore / 2;
+        bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy / 2;
+        int lots = 0;
+        while ( bought.Standing( org ) < table.BuyoutStanding && lots < 200 ) {
+            int moved = bought.SellLot( Commodity.Ore, org ) + bought.BuyLot( Commodity.Ore, org );
+            if ( moved == 0 ) break;
+            ++lots;
+            bought.PlayerFaction.Ore = bought.ResourceCapacity.Ore / 2;
+            bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy / 2;
+        }
+        bought.PlayerFaction.Energy = bought.ResourceCapacity.Energy;
+        int energy = bought.Energy;
+        Require( bought.CharterOutpost( target ) && bought.SharedOutpost( target ) && bought.OutpostOwner( target ) == org,
+            "a shared charter opens development while the organization keeps its outpost" );
+        Require( bought.BuyoutBlock( target ) is null && bought.BuyOutpost( target ) && bought.Energy == energy - table.BuyoutCost &&
+            bought.OutpostOwner( target ) == -1 && bought.OutpostsBoughtOut == 1 && !bought.SharedOutpost( target ),
+            $"after {lots} rounds of trade the {bought.OrganizationName( org )} sells its {bought.BodyName( target )} outpost for {table.BuyoutCost} energy" );
+
+        int standing = sim.Standing( org );
+        sim.StationSquad( FactionId.Sol, 3, HullRole.Corvette, target );
+        int takenWeek = -1;
+        for ( int w = 1; w <= table.SeizeWeeks + 2 && takenWeek < 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            if ( sim.OutpostsTaken > 0 ) takenWeek = w;
+        }
+        Require( takenWeek >= table.SeizeWeeks - 1 && takenWeek <= table.SeizeWeeks + 1 && sim.OutpostOwner( target ) == -1 &&
+            sim.Standing( org ) <= Math.Max( 0, standing - table.SeizeLoss ) + 8 && !sim.HasPact( org ) &&
+            sim.ConstructionBlock( target, PlanetFacility.Mine, null ) != held,
+            $"Sol's corvettes holding {sim.BodyName( target )} take the outpost in week {takenWeek} (standing {standing} -> {sim.Standing( org )})" );
+        Console.WriteLine( $"PASS: rival expansion (seed 37: the {sim.OrganizationName( org )} sent a claim ship to {sim.BodyName( target )} in week {sentWeek}; " +
+            $"corvettes there turned it back in one game, bought out after {lots} trades in another, and taken in {takenWeek} weeks in a third)." );
+    }
+
+    // An orbital compute station needs no crew and no ground, so it can circle an ice giant, where the coldest sites are;
+    // it adds compute but not the datacenters' manufacturing cut, and it takes its own refits.
+    private static void VerifyComputeStation( ) {
+        var catalog = ResearchCatalog.Current;
+        var tuning = FleetSimulation.Computing;
+        var plan = FleetSimulation.Facility( PlanetFacility.ComputeStation );
+        var scenario = ScenarioCatalog.Load( "lunar-larder" );
+        int uranus = SolarCatalog.Find( "uranus" ), miranda = SolarCatalog.Find( "miranda" ), venus = SolarCatalog.Find( "venus" );
+        var fleet = new FleetSimulation( 3, 37, frontier: true );
+        fleet.StartScenario( scenario );
+        fleet.PlayerFaction.Ore = fleet.ResourceCapacity.Ore;
+        fleet.PlayerFaction.Energy = fleet.ResourceCapacity.Energy;
+        var station = catalog.Resolve( "sol.orbital-compute" );
+        Require( plan.Layer == SiteLayer.Orbit && plan.UpgradeLevels == 4 && FleetSimulation.Food.Staff[(int)PlanetFacility.ComputeStation] == 0 &&
+            fleet.ConstructionBlock( FleetSimulation.Homeworld, PlanetFacility.ComputeStation, null ) == $"REQUIRES {FleetSimulation.Tech( station ).Name}" &&
+            FleetSimulation.Tech( station ).Era == ResearchEra.Belt,
+            $"an orbital compute station is an uncrewed orbital structure with four levels, opened by belt-era research ({fleet.ConstructionBlock( FleetSimulation.Homeworld, PlanetFacility.ComputeStation, null )})" );
+        Require( fleet.SiteKelvin( venus ) == tuning.SiteKelvin["venus"] && fleet.SiteKelvin( venus, SiteLayer.Orbit ) < 400 &&
+            fleet.Climate( venus, SiteLayer.Orbit ) == FleetSimulation.SiteClimate.Hot && fleet.Climate( uranus, SiteLayer.Orbit ) == FleetSimulation.SiteClimate.DeepCold && fleet.FitsBody( uranus, PlanetFacility.ComputeStation ) &&
+            !fleet.FitsBody( uranus, PlanetFacility.Datacenter ),
+            $"a station fits an ice giant a datacenter can't, and goes by a body's bare temperature, not its surface's (Venus {fleet.SiteKelvin( venus )} K below, {fleet.SiteKelvin( venus, SiteLayer.Orbit )} K in orbit)" );
+
+        var grid = new FleetSimulation( 3, 37, frontier: true );
+        grid.StartScenario( scenario with { Colonies = [.. scenario.Colonies, new( miranda, 1, 30, [PlanetFacility.ComputeStation] )] } );
+        grid.PlayerFaction.Energy = grid.ResourceCapacity.Energy;
+        int compute = grid.SiteCompute( miranda, PlanetFacility.ComputeStation );
+        Require( compute == plan.Output && grid.ComputeOutput == compute && grid.ManufacturingPercent == 0 && grid.DatacentersOnline == 0 &&
+            grid.CrewShortfall( miranda, PlanetFacility.ComputeStation ) is null,
+            $"a station at Miranda runs its full compute with no crew and adds no manufacturing cut ({compute})" );
+        foreach ( string id in new[] { "ParallelComputing", "sol.cryogenic-cmos", "sol.superconducting-logic" } ) grid.PlayerFaction.Unlock( catalog.Resolve( id ) );
+        int deep = FleetSimulation.Tech( catalog.Resolve( "sol.cryogenic-cmos" ) ).ColdCompute + FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).DeepColdCompute;
+        Require( grid.SiteCompute( miranda, PlanetFacility.ComputeStation ) == compute + deep &&
+            grid.StructureUpkeep( PlanetFacility.ComputeStation ) == FleetSimulation.Economy.StructureUpkeep[(int)PlanetFacility.ComputeStation] -
+                FleetSimulation.Tech( catalog.Resolve( "sol.superconducting-logic" ) ).ComputeUpkeepCut,
+            $"cold-logic research pays at a deep-cold station and cuts its draw ({compute} to {grid.SiteCompute( miranda, PlanetFacility.ComputeStation )})" );
+        grid.PlayerFaction.Ore = grid.ResourceCapacity.Ore;
+        grid.PlayerFaction.Energy = grid.ResourceCapacity.Energy;
+        grid.PlayerFaction.Unlock( station );
+        Require( grid.UpgradeSite( miranda, PlanetFacility.ComputeStation ) && grid.NextUpgradeName( miranda, PlanetFacility.ComputeStation ) == "RADIATOR WINGS",
+            "a station's first refit is its radiator wings" );
+        Console.WriteLine( $"PASS: compute station (Miranda {grid.SiteKelvin( miranda, SiteLayer.Orbit )} K, compute {compute} to {compute + deep}; Venus {fleet.SiteKelvin( venus, SiteLayer.Orbit )} K in orbit)." );
     }
 
     // Food as a strategic resource: Earth's ports open with provisions, a colony ship loads its founders' food from the
@@ -2487,6 +3239,16 @@ internal static class FleetQualification {
             sim.ClaimOwner == -1 && sim.ClaimTension == 0 && sim.Standing( combine ) == Math.Min( 100, combineStanding + table.MediateGain ) &&
             sim.MediationBlock( ) == "NO DISPUTE",
             $"mediation costs {table.MediateCost} energy, leaves Vesta shared and lifts both standings" );
+        // Left alone, the next dispute runs its course and the side with the deeper accounts takes Vesta.
+        int reopened = 0, seizedIn = 0;
+        for ( int w = 1; w <= 80 && sim.ClaimsSeized == 0; ++w ) {
+            for ( int i = 0; i < week; ++i ) sim.Step( );
+            if ( reopened == 0 && sim.DisputeOpen ) reopened = w;
+            seizedIn = w;
+        }
+        Require( reopened > 0 && sim.ClaimsSeized == 1 && sim.DisputesOpened == 2 && !sim.DisputeOpen && seizedIn - reopened == table.SettleWeeks &&
+            sim.ClaimOwner >= 0 && sim.OrganizationOwning( SolarCatalog.Vesta ) == sim.ClaimOwner,
+            $"a dispute nobody settles ends {table.SettleWeeks} weeks later with one side taking Vesta (opened week {reopened}, taken week {seizedIn})" );
         int helixStanding = twin.Standing( helix ), combineAgainst = twin.Standing( combine );
         Require( twin.BackClaim( helix ) && twin.ClaimOwner == helix && twin.OrganizationOwning( SolarCatalog.Vesta ) == helix && !twin.DisputeOpen &&
             twin.Standing( helix ) == Math.Min( 100, helixStanding + table.BackGain ) && twin.Standing( combine ) == Math.Max( 0, combineAgainst - table.BackGain ),
@@ -2503,7 +3265,115 @@ internal static class FleetQualification {
         Require( twin.PactBlock( helix ) is null && twin.ProposePact( helix ) && twin.HasPact( helix ) && twin.PactBlock( helix ) == "PACT SIGNED" &&
             twin.LotAsk( Commodity.Food, helix ) < wideAsk && twin.LotBid( Commodity.Food, helix ) > wideBid && !twin.HasPact( combine ),
             $"after {lots} more lots Helix signs a trade pact and quotes a narrower spread" );
-        Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
+        Console.WriteLine( $"PASS: organizations (Belt Exchange, seed 37: {exchanges} trades between them, then the Vesta dispute in week {opened}; mediated for {table.MediateCost} energy in one game, settled for Helix in the other, and left alone to {sim.OrganizationName( sim.ClaimOwner )} in a third; pact after {lots} lots, food {wideAsk}/{wideBid} -> {twin.LotAsk( Commodity.Food, helix )}/{twin.LotBid( Commodity.Food, helix )} a lot)." );
+    }
+
+    // The belt organizations put their swings to Sol as contracts: a store near full becomes a cheap lot, a short store a
+    // well-paid request, and full accounts a survey bounty. Each moves goods and energy between books without creating
+    // any, a declined or lapsed contract hands back what it held, and the same seed posts the same contracts.
+    private static void VerifyOrganizationContracts( ) {
+        var table = FleetSimulation.Contracts;
+        var belt = FleetSimulation.Belt;
+        Require( table.StartWeek > 0 && table.SurplusPrice < 100 && table.ShortfallPrice > 100 && table.BountyEnergy > 0 && table.BountyWeeks > table.OfferWeeks,
+            "organizations.json offers lots under the exchange price, requests over it and survey bounties that stand longer" );
+        var scenario = ScenarioCatalog.Load( "belt-exchange" );
+        FleetSimulation Start( ) {
+            var sim = new FleetSimulation( 3, 37, frontier: true );
+            sim.StartScenario( scenario );
+            return sim;
+        }
+        var sim = Start( );
+        var twin = Start( );
+        int week = Pacing.Table.ProductionCycleTicks, firstWeek = -1, lapsed = 0;
+        var tested = new HashSet<ContractKind>( );
+        var notes = new List<string>( );
+        void Both( Action<FleetSimulation> act ) {
+            act( sim );
+            act( twin );
+        }
+        for ( int w = 1; w <= 208 && tested.Count < 3; ++w ) {
+            for ( int i = 0; i < week; ++i ) Both( s => s.Step( ) );
+            Require( sim.StateHash( ) == twin.StateHash( ), $"the same seed posts the same contracts (week {w})" );
+            lapsed = Math.Max( lapsed, sim.ContractsLapsed );
+            for ( int org = 0; org < FleetSimulation.OrganizationCount; ++org ) {
+                var charter = belt.Charters[org];
+                for ( var kind = ContractKind.Surplus; kind <= ContractKind.Bounty; ++kind ) {
+                    var deal = sim.Contract( org, kind );
+                    if ( deal.Kind == ContractKind.None ) continue;
+                    if ( firstWeek < 0 ) firstWeek = w;
+                    Require( sim.OrganizationWeek >= table.StartWeek && sim.MetOrganization( org ), $"contracts wait for week {table.StartWeek} and for Sol to meet the organization" );
+                    if ( !tested.Add( kind ) ) continue;
+                    string name = sim.OrganizationName( org );
+                    switch ( kind ) {
+                        case ContractKind.Surplus: {
+                            int c = (int)deal.Commodity;
+                            Require( deal.Units > 0 && sim.OrganizationStock( org, deal.Commodity ) + deal.Units <= charter.Storage[c] &&
+                                deal.Energy * 100L < (long)sim.LotAsk( deal.Commodity, org ) * deal.Units / belt.Lot * 100,
+                                $"the {name}'s full {deal.Commodity} store offers {deal.Units} units for {deal.Energy} energy, under the exchange's ask" );
+                            Both( s => { s.PlayerFaction.Energy = Math.Max( s.PlayerFaction.Energy, deal.Energy + 10 ); if ( deal.Commodity == Commodity.Ore ) s.PlayerFaction.Ore = 0; } );
+                            if ( sim.SurplusUnits( deal ) == 0 ) {
+                                // Earth's ports or the ore stores are full: the lot says so, and selling at the exchange makes room.
+                                Require( sim.ContractBlock( org, kind ) is "NO ROOM IN EARTH'S PORTS" or "NO ROOM IN THE ORE STORES",
+                                    $"a lot Sol has no room for says so ({sim.ContractBlock( org, kind )})" );
+                                for ( int lots = 0; lots < 4; ++lots ) Both( s => { if ( s.SellLot( deal.Commodity, 1 - org ) == 0 ) s.SellLot( deal.Commodity, org ); } );
+                            }
+                            int energy = sim.Energy, theirs = sim.OrganizationEnergy( org ), stock = sim.OrganizationStock( org, deal.Commodity );
+                            int mine = deal.Commodity == Commodity.Food ? sim.FoodStock( FleetSimulation.Homeworld ) : sim.Ore;
+                            int units = sim.SurplusUnits( deal ), cost = sim.SurplusCost( deal );
+                            bool took = false;
+                            Both( s => took = s.TakeContract( org, kind ) );
+                            int after = deal.Commodity == Commodity.Food ? sim.FoodStock( FleetSimulation.Homeworld ) : sim.Ore;
+                            Require( took && units > 0 && cost <= deal.Energy && (long)cost * deal.Units >= (long)deal.Energy * units &&
+                                sim.Energy == energy - cost && after == mine + units &&
+                                sim.OrganizationStock( org, deal.Commodity ) == Math.Min( charter.Storage[c], stock + deal.Units - units ) &&
+                                sim.OrganizationEnergy( org ) == Math.Min( charter.EnergyStorage, theirs + cost ) &&
+                                sim.Contract( org, kind ).Kind == ContractKind.None && sim.ContractBlock( org, kind ) == "THE OFFER IS GONE",
+                                $"buying the lot moves the {units} of {deal.Units} {deal.Commodity} Sol has room for to Sol, {cost} energy to the {name} and the rest back to its store" );
+                            notes.Add( $"{units} of {deal.Units} {deal.Commodity} for {cost}" );
+                            break;
+                        }
+                        case ContractKind.Shortfall: {
+                            int theirs = sim.OrganizationEnergy( org ), held = sim.OrganizationStock( org, deal.Commodity );
+                            Require( deal.Units > 0 && deal.Energy > 0 && held + deal.Units <= charter.Storage[(int)deal.Commodity],
+                                $"the {name} asks for {deal.Units} {deal.Commodity} and sets aside {deal.Energy} energy to pay for it" );
+                            int energy = sim.Energy, standing = sim.Standing( org );
+                            if ( sim.ContractBlock( org, kind ) is { } block ) {
+                                Require( block.StartsWith( "NEED ", StringComparison.Ordinal ), $"a request Sol can't fill says what it lacks ({block})" );
+                                Both( s => s.DeclineContract( org, kind ) );
+                                Require( sim.OrganizationEnergy( org ) == Math.Min( charter.EnergyStorage, theirs + deal.Energy ) && sim.Contract( org, kind ).Kind == ContractKind.None,
+                                    $"declining the {name}'s request hands its {deal.Energy} energy back" );
+                                notes.Add( $"request for {deal.Units} {deal.Commodity} declined" );
+                                break;
+                            }
+                            bool took = false;
+                            Both( s => { s.PlayerFaction.Energy = Math.Min( s.PlayerFaction.Energy, s.ResourceCapacity.Energy - deal.Energy ); took = s.TakeContract( org, kind ); } );
+                            Require( took && sim.OrganizationStock( org, deal.Commodity ) == held + deal.Units && sim.Standing( org ) == Math.Min( 100, standing + deal.Standing ) &&
+                                sim.Energy == Math.Min( energy, sim.ResourceCapacity.Energy - deal.Energy ) + deal.Energy,
+                                $"filling the {name}'s request delivers {deal.Units} {deal.Commodity} for {deal.Energy} energy and {deal.Standing} standing" );
+                            notes.Add( $"{deal.Units} {deal.Commodity} sent for {deal.Energy}" );
+                            break;
+                        }
+                        case ContractKind.Bounty: {
+                            Require( charter.Prospects.Contains( deal.Body ) && !sim.Planet( deal.Body ).Surveyed && deal.Energy == table.BountyEnergy,
+                                $"the {name} posts a {deal.Energy}-energy bounty for a survey of {sim.BodyName( deal.Body )}, a world it wants" );
+                            int paid = sim.ContractsPaid, standing = sim.Standing( org );
+                            Both( s => s.TakeContract( org, kind ) );
+                            Require( sim.Contract( org, kind ).Accepted && sim.ContractBlock( org, kind ) == "ALREADY TAKEN", "a taken bounty waits for the survey" );
+                            Both( s => { s.PlayerFaction.Energy = 0; s.CompleteSurveyForTest( deal.Body ); } );
+                            for ( int i = 0; i < week; ++i ) Both( s => s.Step( ) );
+                            Require( sim.ContractsPaid == paid + 1 && sim.Contract( org, kind ).Kind == ContractKind.None &&
+                                sim.Standing( org ) >= Math.Min( 100, Math.Max( 0, standing - belt.DisputeLoss ) + deal.Standing ),
+                                $"the survey of {sim.BodyName( deal.Body )} pays the bounty at the next week" );
+                            notes.Add( $"{sim.BodyName( deal.Body )} bounty paid" );
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Require( tested.SetEquals( [ContractKind.Surplus, ContractKind.Shortfall, ContractKind.Bounty] ),
+            $"four years of Belt Exchange bring every kind of contract (saw {string.Join( ", ", tested )})" );
+        Console.WriteLine( $"PASS: organization contracts (Belt Exchange, seed 37: first in week {firstWeek}; {string.Join( "; ", notes )}; {lapsed} lapsed)." );
     }
 
     // economy.json raises campaign prices, makes research wait on lab output and caps science by the labs that hold it.
@@ -2613,17 +3483,25 @@ internal static class FleetQualification {
             fleet.RescueUnderWay( scout ) && fleet.RescueBlock( selected ) == "TANKER ALREADY ON THE WAY" && !fleet.AvailableTanker( tanker ),
             "TANKER RESCUE sends that tanker to the scout once" );
         double shortfall = scoutDrive.FullTons - flight.Tons[scout];
-        Require( Math.Abs( flight.CargoTons[tanker] - shortfall * FleetSimulation.DeliveryMargin ) < 1e-6 &&
-            flight.DeltaVLeft( tanker ) > FleetBattler.Orbits.Drive.Hulls["Tanker"].FullDeltaV + 4,
-            "the tanker loads the scout's shortfall plus a margin, which leaves it light enough for Mars" );
+        var tankerDrive = FleetBattler.Orbits.Drive.Hulls["Tanker"];
+        double expected = Math.Min( tankerDrive.CargoCapacity, tankerDrive.PropellantTons * FleetSimulation.DeliveryReturnShare +
+            shortfall * FleetSimulation.DeliveryMargin );
+        Require( Math.Abs( flight.CargoTons[tanker] - expected ) < 1e-6 && flight.DeltaVLeft( tanker ) > tankerDrive.FullDeltaV,
+            "the tanker leaves port with the delivery and a separate return reserve" );
         int deliveries = fleet.CompletedFuelDeliveries, sent = fleet.Tick;
-        double cargo = flight.CargoTons[tanker];
-        AdvanceUntil( fleet, ( ) => fleet.CompletedFuelDeliveries > deliveries, "the tanker reaches Mars and transfers propellant", Pacing.Ticks( 1000 ) );
-        double delivered = cargo - flight.CargoTons[tanker];
+        double cargoDelivered = fleet.DeliveredPropellantTons;
+        int limit = fleet.Tick + Pacing.Ticks( 1000 );
+        while ( fleet.Tick < limit && fleet.CompletedFuelDeliveries == deliveries ) fleet.Step( );
+        Require( fleet.CompletedFuelDeliveries > deliveries, $"the tanker reaches Mars and transfers propellant ({fleet.SolPhase( tanker )}, body {fleet.SolBody( tanker )}, drive {fleet.SolDeltaV( tanker ):F2} km/s, cargo {fleet.FuelCargo( tanker ):F0} t, scout {fleet.SolPhase( scout )}, abandoned {fleet.AbandonedFuelDeliveries}, route {fleet.Plan( new( fleet.SquadronOf( tanker ), tanker ) )})" );
+        double delivered = fleet.DeliveredPropellantTons - cargoDelivered;
         Require( !fleet.NeedsPropellant( scout ) && delivered > 0 && !fleet.RescueUnderWay( scout ),
             "the scout is refuelled from the tanker's hold and the delivery ends" );
-        Console.WriteLine( $"PASS: tanker rescue (Frontier, seed 37: a tanker from Earth reached a scout at 5% propellant at Mars in " +
-            $"{(fleet.Tick - sent) / (double)Pacing.Ticks( 1 ):F0} days and delivered {delivered:F0} t)." );
+        int deliveryDays = (fleet.Tick - sent) / Pacing.TicksPerDay;
+        var tankerUnit = new FleetSelection( fleet.SquadronOf( tanker ), tanker );
+        Require( fleet.SolDeltaV( tanker ) > 0 && fleet.Orbit( tankerUnit, home ), "the tanker can plot its return after delivering" );
+        AdvanceUntil( fleet, () => fleet.SolBody( tanker ) == home && fleet.SolPhase( tanker ) == PilotPhase.Arrived,
+            "the tanker reaches its supply port after the Mars rescue", Pacing.Ticks( 1500 ) );
+        Console.WriteLine( $"PASS: Earth–Mars tanker rescue delivered {delivered:F0} t after {deliveryDays} days, then returned to Earth." );
     }
 
     // AUTO work: yard-launched prospectors and tankers start on it, a player's order takes a squad off it, and turning
@@ -2719,7 +3597,7 @@ internal static class FleetQualification {
         designer.Click( fleet, new( DesignerControl.Save ) );
         var lean = fleet.DesignDrive( HullRole.Tanker, fleet.Blueprint( HullBlueprint.Tanker ).Fit );
         Require( fleet.Blueprint( HullBlueprint.Tanker ).Fit == new HullFit( Hold: 2 ) && designer.Message == "DESIGN SAVED / NEW BUILDS AND REFITS" &&
-            stock.FullDeltaV < 5 && lean.FullDeltaV > 6, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
+            lean.CargoCapacity < stock.CargoCapacity && lean.FullDeltaV > stock.FullDeltaV + 1, $"a lean hold lifts a laden tanker from {stock.FullDeltaV:F2} to {lean.FullDeltaV:F2} km/s" );
 
         // Extended tanks wait for Lunar Propellant Plants.
         var logistics = ResearchCatalog.Current.Resolve( "sol.isru-propellant" );
@@ -3018,7 +3896,7 @@ internal static class FleetQualification {
             try { using var doc = JsonDocument.Parse( json ); MapOverlays.Parse( doc.RootElement ); return false; }
             catch ( InvalidDataException ) { return true; }
         }
-        Require( MapOverlays.Parse( overlays.RootElement ).Length == 5 && Rejects( text.Replace( "\"Routes\"", "\"Names\"" ) ) &&
+        Require( MapOverlays.Parse( overlays.RootElement ).Length == 6 && Rejects( text.Replace( "\"Routes\"", "\"Names\"" ) ) &&
             Rejects( text.Replace( "\"Routes\"", "\"All\"" ) ) && Rejects( "{\"overlays\":[]}" ),
             "overlays.json lists every overlay once" );
     }
@@ -3129,6 +4007,47 @@ internal static class FleetQualification {
             $"over {pairs} coasting frames) and its dashes stay fixed in space ({slip:E2} of {longest:E3} km drift)" );
     }
 
+    // A ship about to leave Earth draws its parking orbit as an orbit about Earth as it stands now, then climbs away on a
+    // smooth curve. Drawn where the ship would really be at each moment, the parking orbit was a wave smeared a hundred
+    // thousand km along Earth's path round the Sun, and the climb out bent sharply where it joined the transfer.
+    private static void VerifyDepartureRoute( ) {
+        const int mars = 7;
+        var fleet = new FleetSimulation( FleetSimulation.DefaultShips, 37, rivalPatrol: true, battle: true, frontier: true );
+        fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) );
+        int ship = Enumerable.Range( 0, fleet.Count ).First( s => fleet.Alive( s ) && fleet.IsPlayerSquad( fleet.SquadronOf( s ) ) &&
+            fleet.Role( fleet.SquadronOf( s ) ) == HullRole.Miner && fleet.ShipCount( fleet.SquadronOf( s ) ) == 1 );
+        var unit = new FleetSelection( fleet.SquadronOf( ship ) );
+        Require( fleet.Orbit( unit, mars ), "the constructor is sent to Mars" );
+        var points = new WorldPoint[FleetSimulation.SolRoutePoints];
+        var times = new double[points.Length];
+        var anchors = new RouteAnchor[points.Length];
+        int count = 0;
+        double burn = double.NaN;
+        for ( int tick = 0; tick < Pacing.Ticks( 3 * 365 ); ++tick ) {
+            burn = fleet.SolPlannedBurn( ship );
+            if ( fleet.SolBody( ship ) == FleetSimulation.Homeworld && burn > fleet.SolNow &&
+                 (count = fleet.SampleRoute( unit, points, out _, out _, 1, times, anchors )) >= 3 && times[1] < burn ) break;
+            count = 0;
+            fleet.Step( );
+        }
+        Require( count >= 3, "the constructor plans its departure burn from Earth's parking orbit" );
+        var earth = fleet.VisualBody( FleetSimulation.Homeworld, 1 ).Center;
+        float parking = fleet.OrbitRadius( FleetSimulation.Homeworld, 1 ), farthest = 0, sharpest = 0;
+        int parked = 0, sharpAt = -1;
+        for ( int i = 1; i < count && times[i] <= burn; ++i, ++parked )
+            farthest = MathF.Max( farthest, WorldPoint.Distance( points[i], earth ) );
+        for ( int i = 1; i + 1 < count && double.IsFinite( times[i + 1] ); ++i ) {
+            var incoming = WorldPoint.Delta( points[i], points[i - 1] );
+            var outgoing = WorldPoint.Delta( points[i + 1], points[i] );
+            if ( incoming.LengthSquared( ) < 1e-6f || outgoing.LengthSquared( ) < 1e-6f ) continue;
+            float turn = MathF.Acos( Math.Clamp( Vector3.Dot( Vector3.Normalize( incoming ), Vector3.Normalize( outgoing ) ), -1, 1 ) );
+            if ( turn > sharpest ) (sharpest, sharpAt) = (turn, i);
+        }
+        Require( parked > 3 && farthest < parking * 1.3f && sharpest < 9 * MathF.PI / 180,
+            $"the parking orbit is drawn about Earth ({parked} points, farthest {farthest:F0} km of {parking:F0}) and the climb bends smoothly (sharpest {sharpest * 180 / MathF.PI:F1} degrees)" );
+        Console.WriteLine( $"PASS: the departure route rides a {parking:F0} km parking orbit about Earth on {parked} points (none past {farthest:F0} km), bending at most {sharpest * 180 / MathF.PI:F1} degrees a point." );
+    }
+
     // A constructor given an order of its own, then sent on as its one-ship squad, flies the squad's transfer. It used to
     // try to rejoin its squad's formation at cruise speed measured against the Sun, fell behind a course that leaves Earth
     // far faster than that, and was left in space while its flight plan read parked at Mars.
@@ -3176,6 +4095,43 @@ internal static class FleetQualification {
         // within a thousandth of it, and above the ground.
         Require( high - low < parked * 1e-3f && low > fleet.Bodies[mars].Radius,
             $"the ship stays on its parking circle ({low:F2} to {high:F2} from a {parked:F2} orbit)" );
+    }
+
+    // Play-test round 6: a warship sent to orbit a blockaded Mars fills its tanks at the skimmer there, takes
+    // on the raiders it finds without a separate attack order, and fights them from its orbit with guns that reach across
+    // the planet, instead of sitting out of reach or burning its tanks dry chasing them.
+    private static void VerifyBlockadeRelief( ) {
+        int mars = SolarCatalog.Find( "mars" );
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+        Require( fleet.BeginSurvey( new( 0 ), mars ), "the relief fixture surveys Mars" );
+        AdvanceSurvey( fleet, mars, "the Mars survey completes" );
+        Require( fleet.BuildFacility( mars, PlanetFacility.Skimmer, new( 1 ) ), "the relief fixture builds a skimmer over Mars" );
+        AdvanceUntil( fleet, () => fleet.IsPirateControlled( mars ), "raiders blockade Mars", Voyage( fleet, new( 1 ) ) + 40000 );
+        Require( fleet.RefuelsAt( mars ), "a skimmer under blockade still fills tanks from the propellant it holds" );
+        var hulls = Enumerable.Repeat( new ExpeditionHull( HullRole.Corvette, fleet.Design, FleetSimulation.HullCapacity, 0, 0,
+            FleetStance.Aggressive, null ), 3 ).ToArray( );
+        fleet.ReceiveTravelHulls( hulls, default, survey: false );
+        var corvettes = Enumerable.Range( 0, fleet.SquadCount ).Where( squad => fleet.IsPlayerSquad( squad ) &&
+            fleet.Role( squad ) == HullRole.Corvette && fleet.ShipCount( squad ) > 0 ).ToArray( );
+        int raiders = fleet.FactionCount( FactionId.Raiders );
+        Require( corvettes.Length == 3 && raiders > 0 && corvettes.All( squad => fleet.Orbit( new( squad ), mars ) ),
+            $"three aggressive corvettes take orbit orders for Mars against {raiders} raiders" );
+        int lead = fleet.FirstShip( corvettes[0] );
+        double full = fleet.SolDeltaV( lead ), range = fleet.WeaponRangeScale * (fleet.Design.Range + fleet.FireControlRange);
+        Require( range >= 4000, $"a corvette's guns reach {range:F0} km at true scale" );
+        int trip = corvettes.Max( squad => Voyage( fleet, new( squad ) ) );
+        bool topped = false, engaged = false;
+        AdvanceUntil( fleet, ( ) => {
+            if ( fleet.Alive( lead ) && fleet.SolBody( lead ) == mars ) {
+                topped |= fleet.SolDeltaV( lead ) >= full * .99;
+                engaged |= fleet.Plan( new( corvettes[0] ) ).Order == FlightOrder.Attack;
+            }
+            return fleet.FactionCount( FactionId.Raiders ) == 0;
+        }, "the corvettes clear the blockade at Mars", trip + 12000 );
+        double left = corvettes.Where( squad => fleet.ShipCount( squad ) > 0 ).Select( squad => fleet.SolDeltaV( fleet.FirstShip( squad ) ) ).DefaultIfEmpty( 0 ).Max( );
+        Require( topped && engaged && left > 1, $"the strike refuels at Mars, engages on arrival and keeps {left:F2} km/s" );
+        Console.WriteLine( $"PASS: blockade relief (seed 37: {raiders} raiders at Mars cleared by three corvettes with {range:F0} km guns; {left:F2} km/s left)." );
     }
 
     // Corvettes sent from Earth against raiders blockading Jupiter fly a planned transfer there, starting with the
@@ -3356,6 +4312,32 @@ internal static class FleetQualification {
         Require( SystemNavigator.Resolve( fleet, moon, default, 1 ) is { Current: moon, Previous: earth, Next: mars, Focused: true } &&
             !SystemNavigator.IsMajor( fleet, moon ) && !SystemNavigator.IsMajor( fleet, SolarCatalog.Ceres ) && SystemNavigator.IsMajor( fleet, jupiter ),
             "a focused moon steps back to its planet and only the Sun and planets are stops" );
+        // The small arrows step through what is around here: a planet's moons innermost first, or the small bodies
+        // circling the Sun inner to outer, each followed by its moons; from a moonless planet, the nearest of those.
+        int io = SolarCatalog.Find( "io" ), callisto = SolarCatalog.Find( "callisto" ), phobos = SolarCatalog.Find( "phobos" ),
+            deimos = SolarCatalog.Find( "deimos" ), pluto = SolarCatalog.Find( "pluto" ), charon = SolarCatalog.Find( "charon" ),
+            arrokoth = SolarCatalog.Find( "arrokoth" ), vesta = SolarCatalog.Find( "vesta" ), ceres = SolarCatalog.Ceres;
+        var atJupiter = SystemNavigator.Resolve( fleet, jupiter, default, 1 );
+        var atMars = SystemNavigator.Resolve( fleet, mars, default, 1 );
+        var atDeimos = SystemNavigator.Resolve( fleet, deimos, default, 1 );
+        Require( atJupiter is { MinorNext: var first, MinorPrevious: var last, MinorIndex: 0, Moons: true } && first == io && last == callisto &&
+                 atMars is { MinorNext: var near, MinorCount: 3 } && near == phobos && atDeimos is { MinorNext: mars, MinorIndex: 2, Moons: true } &&
+                 SystemNavigator.Resolve( fleet, earth, default, 1 ) is { MinorNext: moon, MinorPrevious: moon },
+            $"at a planet the small arrows cycle its moons, innermost first (Jupiter {atJupiter}, Mars {atMars}, Deimos {atDeimos})" );
+        var atCeres = SystemNavigator.Resolve( fleet, ceres, default, 1 );
+        var atPluto = SystemNavigator.Resolve( fleet, pluto, default, 1 );
+        var atVenus = SystemNavigator.Resolve( fleet, venus, default, 1 );
+        Require( atCeres is { Moons: false, MinorIndex: >= 0 } && fleet.CatalogBody( atCeres.MinorNext ).Axis > fleet.CatalogBody( ceres ).Axis &&
+                 atPluto.MinorNext == charon && SystemNavigator.Resolve( fleet, arrokoth, default, 1 ).MinorNext == vesta &&
+                 atVenus is { MinorPrevious: -1 } && atVenus.MinorNext == vesta && star.MinorNext == vesta,
+            $"out among the small bodies the arrows step outward through them and their moons (Ceres {atCeres}, Pluto {atPluto}, Venus {atVenus})" );
+        // The small arrows sit inside the big ones and each part of the bar answers its own click.
+        float scale = HudCanvas.ScaleFor( 1280, 800 ), barX = (1280 / scale - 268) / 2, barY = 800 / scale - 64 + 8 + 17;
+        HudHit At( float x ) => FleetHud.Hit( new Vector2( barX + x, barY ) * scale, 1280, 800, fleet, -1, navigator: true );
+        Require( At( 10 ) == new HudHit( HudAction.Navigate, -1 ) && At( 33 ) == new HudHit( HudAction.Navigate, -2 ) &&
+                 At( 134 ) == new HudHit( HudAction.Navigate, 0 ) && At( 268 - 33 ) == new HudHit( HudAction.Navigate, 2 ) &&
+                 At( 268 - 10 ) == new HudHit( HudAction.Navigate, 1 ),
+            "the navigator's big arrows, small arrows and centre each take their own click" );
         float frame = SystemNavigator.FrameZoom( fleet, jupiter );
         Require( frame * fleet.BoardRadius > fleet.Bodies[jupiter].Radius * 5 && frame >= SolarCatalog.Get( 23 ).Axis &&
             SystemNavigator.FrameZoom( fleet, 0 ) > SolarCatalog.Axis( 1.524f ),
@@ -3676,8 +4658,12 @@ internal static class FleetQualification {
             new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale && !new FleetSimulation( 3, 37, frontier: true, system: 2, classicBoard: true ).TrueScale,
             "Proxima reads its fixture at true scale; the other systems are generated at true scale unless the classic board is asked for" );
         var camera = new SystemCamera( proxima );
-        Require( camera.TrackedBody == FleetSimulation.Homeworld && float.IsFinite( camera.Zoom ) && camera.Zoom > 0,
-            "the true-scale camera frames the Receiver World using Proxima's own body count" );
+        float worldOrbit = proxima.CatalogBody( FleetSimulation.Homeworld ).Axis;
+        Require( camera.TrackedBody == 0 && camera.Focus == proxima.Bodies[0].Center && float.IsFinite( camera.Zoom ) &&
+            camera.Zoom > worldOrbit && camera.Zoom <= SystemCamera.OverviewZoom( proxima ),
+            $"another star's system opens on the star, far enough out to show its planets' orbits ({camera.Zoom} against the Receiver World's {worldOrbit})" );
+        var home = new SystemCamera( new FleetSimulation( 3, 37, frontier: true ) );
+        Require( home.TrackedBody == FleetSimulation.Homeworld, "Sol still opens on the homeworld" );
         double axisKm = WorldPoint.Distance( proxima.Bodies[FleetSimulation.Homeworld].Center, proxima.Bodies[0].Center );
         Require( Math.Abs( axisKm / FleetSimulation.AuKm - 0.04856 ) < 0.04856 * 0.03,
             $"the Receiver World orbits 0.0486 AU from the star ({axisKm / FleetSimulation.AuKm:F4} AU)" );
@@ -4534,6 +5520,114 @@ internal static class FleetQualification {
     // The live camera aims at what a ship attends to: parked at Earth it rides behind the ship with Earth beyond it, it
     // eases to a new subject, it holds a steady view of a fast orbit, and worlds hide the ships behind them.
 
+    // Bloom, the Sun and drive plumes take their strengths from glow.json, turned up from the old look, and the plume
+    // strengths reach the thruster shader whatever the machine's number format.
+    // The galaxy map in three dimensions: stars off the plane, a camera that turns and tilts, flights between the stars
+    // always on the chart, and stars still pickable at the starting tilt.
+    private static void VerifyGalaxyChart( ) {
+        var chart = GalaxyChart.Current;
+        int off = 0;
+        bool within = true;
+        foreach ( var star in chart.Stars ) {
+            if ( MathF.Abs( star.Y ) > chart.HeightSpread / 4 ) ++off;
+            within &= MathF.Abs( star.Y ) <= chart.HeightSpread + 1e-5f;
+        }
+        Require( chart.Stars.Length == CelestialSystem.SystemCount && chart.Stars[0].Y == 0 && within && off >= CelestialSystem.SystemCount / 4 &&
+            chart.TiltDegrees is > 20 and < 90 && chart.Stars[5].X == CelestialSystem.MapPositions[5].X && chart.Stars[5].Z == CelestialSystem.MapPositions[5].Y,
+            $"galaxy.json lifts {off} of {chart.Stars.Length} stars off the plane at their chart places, Sol on it, seen from {chart.TiltDegrees} degrees" );
+
+        // Proxima is the nearest star to Sol, in three dimensions, on the chart as in the sky.
+        float proxima = Vector3.Distance( chart.Stars[0], chart.Stars[FleetSimulation.Proxima] );
+        int nearer = Enumerable.Range( 2, chart.Stars.Length - 2 ).Count( star => Vector3.Distance( chart.Stars[0], chart.Stars[star] ) <= proxima );
+        Require( nearer == 0, $"no star sits nearer to Sol than Proxima ({nearer} do)" );
+
+        // A star above the plane draws above its foot; seen straight down it sits on it, as the flat map drew it.
+        int high = Array.FindIndex( chart.Stars, star => star.Y > chart.HeightSpread / 2 );
+        var view = GalaxyView.Overview;
+        var top = chart.Project( chart.Stars[high], view ).Offset;
+        var foot = chart.Project( chart.Foot( high ), view ).Offset;
+        var down = view with { Tilt = 90 - chart.TiltDegrees };
+        var flat = chart.Project( chart.Foot( high ), down ).Offset;
+        var plain = CelestialSystem.MapPositions[high] - new Vector2( .5f );
+        Require( top.Y < foot.Y - .005f && MathF.Abs( top.X - foot.X ) < .01f && Vector2.Distance( flat, plain ) < .02f * plain.Length( ) + 1e-4f,
+            $"a star above the plane draws above its foot, and straight down the chart is the flat map ({top}, {foot}, {flat} vs {plain})" );
+
+        // Turning moves the stars; zooming back out keeps the turn; the tilt stops at its limits; Home resets it all.
+        var turned = view.Turn( new( .5f, 0 ) );
+        var spun = chart.Project( high, turned ).Offset;
+        var tilted = view.Turn( new( 0, -10 ) );
+        var zoomed = turned.ZoomAt( new( .4f, .6f ), 2 ).ZoomAt( new( .4f, .6f ), .3f );
+        Require( MathF.Abs( turned.Yaw - MathF.PI / 2 ) < 1e-4f && Vector2.Distance( spun, top ) > .02f &&
+            MathF.Abs( chart.Pitch( tilted ) - MathF.PI / 2 ) < 1e-5f && MathF.Abs( chart.Pitch( view.Turn( new( 0, 10 ) ) ) - chart.MinTiltDegrees * MathF.PI / 180 ) < 1e-5f &&
+            zoomed.Zoom == 1 && zoomed.Yaw == turned.Yaw && turned.Pan( new( .1f, .1f ) ).Yaw == turned.Yaw && GalaxyView.Overview.Yaw == 0,
+            $"the chart turns and tilts within galaxy.json's limits and keeps its turn through zoom and pan ({turned.Yaw}, {chart.Pitch( tilted )})" );
+
+        // Flights between the stars are on the chart wherever they are, on or off the picked route.
+        const int width = 1280, height = 800;
+        var area = FleetHud.GalaxyAreaPixel( width, height, true );
+        FleetTransit Flight( int source, int destination ) => new( source, destination, 1000, 3000, [], false );
+        bool shown = true;
+        foreach ( var flight in new[] { Flight( 7, 40 ), Flight( 3, 90 ), Flight( 0, 1 ) } ) {
+            var start = FleetHud.GalaxyTransitPixel( flight, 1000, width, height );
+            var middle = FleetHud.GalaxyTransitPixel( flight, 2000, width, height );
+            var source = FleetHud.GalaxyNodePixel( flight.Source, width, height, true );
+            var destination = FleetHud.GalaxyNodePixel( flight.Destination, width, height, true );
+            shown &= Vector2.Distance( start, source ) < 1 && Vector2.Distance( FleetHud.GalaxyTransitPixel( flight, 9000, width, height ), destination ) < 1 &&
+                Vector2.Distance( middle, (source + destination) / 2 ) < .08f * Vector2.Distance( source, destination ) + 2 &&
+                middle.X > area.X && middle.X < area.X + area.Z && middle.Y > area.Y && middle.Y < area.Y + area.W;
+        }
+        Require( shown && FleetHud.TransitProgress( Flight( 7, 40 ), 1500 ) == .25f,
+            "every flight between the stars has its place on the chart, from its source to its destination" );
+
+        // Zoomed in, a far star's worlds are worked out at the campaign's date from their orbits alone, with no system
+        // loaded or stepped: a quarter of the inner world's year moves it round its star.
+        const int far = 40;
+        var zoom = GalaxyView.Overview.ZoomAt( new( .5f ), 2 );
+        Span<Vector2> now = stackalloc Vector2[3], later = stackalloc Vector2[3];
+        int quarter = (int)(Exoplanets.Get( far ).InnerPeriod / 4 * SolarCatalog.TicksPerDay);
+        FleetHud.GalaxyOrreryPixels( far, 0, width, height, zoom, now );
+        FleetHud.GalaxyOrreryPixels( far, quarter, width, height, zoom, later );
+        var sun = FleetHud.GalaxyNodePixel( far, width, height, true, zoom );
+        Require( Vector2.Distance( now[0], later[0] ) > 4 && Vector2.Distance( now[0], sun ) is > 2 and < 80 && Vector2.Distance( now[1], sun ) < 120,
+            $"a far star's worlds sit round it at the campaign's date and move with it ({now[0]} to {later[0]} about {sun})" );
+
+        int pickable = 0;
+        var route = new GalaxyRoute( 0, 0, "", null, 0 );
+        var hulls = new int[CelestialSystem.SystemCount];
+        for ( int i = 0; i < CelestialSystem.SystemCount; ++i )
+            if ( FleetHud.HitGalaxy( FleetHud.GalaxyNodePixel( i, width, height, true ), width, height, true, hulls, route ) == new GalaxyHit( GalaxyAction.Star, i ) ) ++pickable;
+        Require( pickable >= CelestialSystem.SystemCount * 9 / 10, $"stars stay pickable at the starting tilt ({pickable} of {CelestialSystem.SystemCount})" );
+
+        // A pack can place a system by its slug; an unknown slug is refused.
+        var rows = JsonDocument.Parse( """{"chart":[{"id":"tilt","value":40},{"id":"tilt-min","value":20},{"id":"tilt-max","value":90},{"id":"camera-distance","value":3},{"id":"height-spread","value":0.05},{"id":"ring-spacing","value":0.1}]}""" ).RootElement;
+        var placed = GalaxyChart.Parse( rows, JsonDocument.Parse( """{"stars":[{"id":"proxima","x":0.3,"y":0.7,"height":-0.02}]}""" ).RootElement );
+        bool refused = false;
+        try { GalaxyChart.Parse( rows, JsonDocument.Parse( """{"stars":[{"id":"nowhere","x":0.3,"y":0.7,"height":0}]}""" ).RootElement ); }
+        catch ( InvalidDataException ) { refused = true; }
+        Require( placed.Stars[FleetSimulation.Proxima] == new Vector3( .3f, -.02f, .7f ) && placed.TiltDegrees == 40 && refused,
+            "galaxy.json can place a system by its slug and refuses one it doesn't know" );
+        Console.WriteLine( $"PASS: 3D galaxy chart ({off} stars off the plane, {pickable} of {CelestialSystem.SystemCount} pickable at {chart.TiltDegrees} degrees)." );
+    }
+
+    private static void VerifyGlowTuning( ) {
+        var glow = GlowTuning.Current;
+        Require( glow.BloomNear > .34f && glow.BloomWide > .77f && glow.BloomStar > 1 && glow.SunGain > 1 &&
+                 glow.PlumeLength > 1 && glow.PlumeCore > 1 && glow.PlumeHalo > 1 && glow.PlumeSparks > 1,
+            $"glow.json turns bloom, the Sun and plumes up from the old look ({glow})" );
+        bool rejected = false;
+        try { GlowTuning.Parse( JsonDocument.Parse( """{"glow":[{"id":"bloom-near","value":0.5}]}""" ).RootElement ); }
+        catch ( InvalidDataException ) { rejected = true; }
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        string source;
+        try {
+            System.Globalization.CultureInfo.CurrentCulture = new( "de-DE" );
+            source = FleetDraw.ThrusterShader;
+        } finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        string plume = FormattableString.Invariant( $"float3({glow.PlumeLength:0.0###},{glow.PlumeCore:0.0###},{glow.PlumeHalo:0.0###})" );
+        Require( rejected && source.Contains( plume ) && source.Contains( "Plume.x" ),
+            $"glow.json needs every row, and the plume strengths compile into the thruster shader as {plume}" );
+    }
+
     private static void VerifyShipCamera( ) {
         var fleet = new FleetSimulation( 3, 37, frontier: true );
         fleet.StartScenario( ScenarioCatalog.Load( "lunar-larder" ) );
@@ -4571,6 +5665,46 @@ internal static class FleetQualification {
         disc = view.ProjectBody( marsPose.Center, marsPose.Radius, width, height );
         Require( frames > 45 && steepest < 6 * MathF.PI / 180 && MathF.Abs( disc.X - width / 2f ) < 2 && MathF.Abs( disc.Y - height / 2f ) < 2,
             $"a new subject eases in over {frames} frames, at most {steepest * 180 / MathF.PI:0.0} degrees a frame, and ends centred ({disc})" );
+
+        var live = new ShipCamera( );
+        var lookAhead = shot with { Subject = shot.Ship + new Vector3( 1e6f, 0, 0 ), Key = 200 };
+        var lookBack = lookAhead with { Subject = shot.Ship + new Vector3( -1e6f, 0, 0 ), Key = 201 };
+        var liveView = live.Update( lookAhead, frame, aspect, keepShipInFrame: true );
+        for ( int i = 0; i < 160; ++i ) {
+            var moving = lookBack with { Ship = lookBack.Ship + new Vector3( i * shot.Radius * 25, 0, 0 ) };
+            var nextView = live.Update( moving, frame, aspect, keepShipInFrame: true );
+            var hull = nextView.ProjectBody( moving.Ship, moving.Radius, width, height );
+            Require( hull.W is >= 0 and <= 1 && hull.X > 0 && hull.X < width && hull.Y > 0 && hull.Y < height &&
+                     Vector3.Dot( liveView.Forward, nextView.Forward ) > .99f,
+                "the live camera keeps the moving ship in frame through a gradual 180-degree target change" );
+            liveView = nextView;
+        }
+        Require( Vector3.Dot( liveView.Forward, -Vector3.UnitX ) > .99f, "the live camera settles onto the new target" );
+
+        // Within one shot a sudden swing (a ship in open space turning hard for a burn) springs across instead of
+        // cutting: no frame moves the eye more than a fraction of the whole swing, and it comes to rest dead behind.
+        var open = shot with { Subject = null, SubjectRadius = 0, Key = -1, Heading = Vector2.UnitX };
+        frames = 0;
+        do view = camera.Update( open, frame, aspect ); while ( camera.Blending && ++frames < 600 );
+        var flipped = open with { Heading = Vector2.UnitY };
+        var start = view.Eye;
+        float widest = 0, swing = 0;
+        steepest = 0;
+        forward = view.Forward;
+        for ( int i = 0; i < 180; ++i ) {
+            var before = view.Eye;
+            view = camera.Update( flipped, frame, aspect );
+            widest = MathF.Max( widest, WorldPoint.Delta( view.Eye, before ).Length( ) );
+            swing = MathF.Max( swing, WorldPoint.Delta( view.Eye, start ).Length( ) );
+            steepest = MathF.Max( steepest, MathF.Acos( Math.Clamp( Vector3.Dot( forward, view.Forward ), -1, 1 ) ) );
+            forward = view.Forward;
+        }
+        var rested = view.Eye;
+        view = camera.Update( flipped, frame, aspect );
+        float ahead = Vector3.Dot( view.Forward, new Vector3( 0, 0, 1 ) );
+        Require( swing > shot.Radius && widest < swing * .12f && steepest < 6 * MathF.PI / 180 && ahead > .9f &&
+                 WorldPoint.Delta( view.Eye, rested ).Length( ) < swing * 1e-3f,
+            $"a hard turn springs the eye across {swing:0.###} km in steps of at most {widest:0.###} km and {steepest * 180 / MathF.PI:0.0} degrees, then rests behind the ship (ahead {ahead:0.00})" );
 
         // A ship whipping round Earth at warp no longer spins the view like a turntable: the camera stands off above the
         // sunlit side and holds still while the ship circles.
@@ -4914,6 +6048,45 @@ internal static class FleetQualification {
     // the tanks it had before its drive refit ran dry halfway through the capture and flew on past. Each scout here
     // brakes before the sphere where it must, settles into orbit and finishes the survey.
     // Later eras open with fieldwork in Sol: a share of the era before, surveyed worlds and settled ones.
+    // The campaign's story comes in chapters, one as each era of research opens, so the precursor signal is heard
+    // on Luna, traced through the inner system and the belt and found at Proxima as Sol's reach grows.
+    private static void VerifyStoryChapters( ) {
+        var catalog = ResearchCatalog.Current;
+        foreach ( string id in new[] { "frontier", "quiet-sun" } ) {
+            var scenario = ScenarioCatalog.Load( id );
+            var chapters = scenario.Events.Where( story => story.Era is not null ).ToArray( );
+            Require( chapters.Select( story => story.Era!.Value ).SequenceEqual( Enumerable.Range( 1, (int)ResearchEra.Count - 1 ).Select( era => (ResearchEra)era ) ),
+                $"the {scenario.Name} campaign tells one chapter as each era past Earth orbit opens, in order" );
+            var fleet = new FleetSimulation( 3, 37, frontier: true );
+            fleet.StartScenario( scenario );
+            Require( fleet.FrontierProgression && !chapters.Any( fleet.MeetsTrigger ),
+                $"the {scenario.Name} campaign opens with no chapter waiting" );
+        }
+        var frontier = ScenarioCatalog.Load( "frontier" );
+        var story = frontier.Events.Where( entry => entry.Era is not null ).ToDictionary( entry => entry.Era!.Value );
+        var sim = new FleetSimulation( 3, 37, frontier: true );
+        sim.StartScenario( frontier );
+        var hud = new FleetHud( );
+        Require( hud.NextEraGoal( sim ) is { } shut && shut.StartsWith( "NEXT / CISLUNAR RESEARCH OPENS WITH", StringComparison.Ordinal ),
+            $"the Overview names the next era and what opens it ({hud.NextEraGoal( sim )})" );
+        foreach ( var topic in catalog.Era( ResearchEra.Orbit ) ) sim.PlayerFaction.Unlock( topic );
+        sim.Step( );
+        Require( hud.NextEraGoal( sim ) is { } next && next.StartsWith( "NEXT / INNER RESEARCH", StringComparison.Ordinal ),
+            $"the Overview moves on to the inner system once Earth and Moon research opens ({hud.NextEraGoal( sim )})" );
+        Require( sim.EraLock( ResearchEra.Cislunar ) is null && sim.MeetsTrigger( story[ResearchEra.Cislunar] ) &&
+            !sim.MeetsTrigger( story[ResearchEra.Inner] ) && !sim.MeetsTrigger( story[ResearchEra.Interstellar] ),
+            "the first chapter comes when Earth and Moon research opens, and the later ones wait for their eras" );
+        Require( story.Values.Count( entry => entry.Briefing.Dismiss != "DECLINE" ) >= 2 && story.Values.All( entry => entry.Briefing.Body.Length > 120 ),
+            "at least two chapters put a choice to the player, and every chapter carries its part of the story" );
+
+        // A campaign that does not gate research by era never tells the chapters, though every era is open to it.
+        var sandbox = new FleetSimulation( 3, 37 );
+        sandbox.StartScenario( ScenarioCatalog.Load( "assembly" ) );
+        Require( !sandbox.FrontierProgression && !story.Values.Any( sandbox.MeetsTrigger ) && hud.NextEraGoal( sandbox ) is null,
+            "the sandbox skips the campaign's story chapters and names no next era" );
+        Console.WriteLine( $"PASS: story chapters ({string.Join( ", ", story.Values.Select( entry => entry.Briefing.Title ) )})." );
+    }
+
     private static void VerifyEraGates( ) {
         var catalog = ResearchCatalog.Current;
         var fleet = new FleetSimulation( 3, 37, frontier: true );
@@ -4941,6 +6114,27 @@ internal static class FleetQualification {
         foreach ( var topic in catalog.Era( ResearchEra.Cislunar ) ) settled.PlayerFaction.Unlock( topic );
         Require( settled.PlayerFaction.Milestones is { Surveyed: >= 2, Settled: >= 2 } && settled.EraLock( ResearchEra.Inner ) is null,
             $"two settled worlds open the inner system ({settled.PlayerFaction.Milestones})" );
+
+        // The giant planets and beyond wait on an empire, not only on footholds: compute running and colonists off Earth.
+        // Their projects take their era's share more research work than they list.
+        var jovian = catalog.Gate( ResearchEra.Jovian );
+        var interstellar = catalog.Gate( ResearchEra.Interstellar );
+        foreach ( var topic in catalog.Era( ResearchEra.Inner ) ) settled.PlayerFaction.Unlock( topic );
+        foreach ( var topic in catalog.Era( ResearchEra.Belt ) ) settled.PlayerFaction.Unlock( topic );
+        Require( jovian.Compute > 0 && jovian.Colonists > 0 && interstellar.Compute > jovian.Compute && interstellar.Colonists > jovian.Colonists &&
+            interstellar.WorkPercent > jovian.WorkPercent && jovian.WorkPercent > 100 &&
+            settled.EraLock( ResearchEra.Jovian ) is { } giants && giants.Contains( "COMPUTE", StringComparison.Ordinal ) && giants.Contains( "COLONIST", StringComparison.Ordinal ),
+            $"the giant planets wait for {jovian.Compute} compute and {jovian.Colonists} colonists ({settled.EraLock( ResearchEra.Jovian )})" );
+        using var listed = FleetContent.Read( "research", "projects" );
+        int stretched = 0;
+        foreach ( var row in listed.RootElement.GetProperty( "projects" ).EnumerateArray( ) ) {
+            var topic = catalog.Resolve( row.GetProperty( "id" ).GetString( )! );
+            int work = row.GetProperty( "work" ).GetInt32( ), percent = catalog.Gate( catalog[topic].Era ).WorkPercent;
+            Require( catalog[topic].Duration == Math.Max( 1, work * (percent == 0 ? 100 : percent) / 100 ),
+                $"{catalog[topic].Name} takes its era's share of the {work} work it lists ({catalog[topic].Duration})" );
+            if ( percent > 100 ) ++stretched;
+        }
+        Require( stretched > 0, $"{stretched} far-era projects take more work than they list" );
         var sandbox = new FleetSimulation( 3, 37, frontier: true );
         sandbox.StartScenario( scenario with { FrontierProgression = false } );
         bool open = true;
@@ -4962,11 +6156,13 @@ internal static class FleetQualification {
             catalog.Crossing.ToArray( ).Count( t => catalog[t].Surveys.Length > 0 ) == catalog.Crossing.Length,
             $"research.json sends {gated} projects, every crossing project among them, to survey named Sol bodies" );
 
-        // Eight settled worlds open the giant planets' era; Climate Engineering then waits only for a survey of Venus.
+        // Settled worlds and two compute stations open the giant planets' era; Climate Engineering then waits only for a
+        // survey of Venus.
         var scenario = ScenarioCatalog.Load( "lunar-larder" );
         ScenarioColony Colony( string id ) => scenario.Colonies[0] with { Body = SolarCatalog.Find( id ) };
+        ScenarioColony Station( string id ) => new( SolarCatalog.Find( id ), 1, 30, [PlanetFacility.ComputeStation] );
         ScenarioColony[] worlds = [scenario.Colonies[0], Colony( "mars" ), Colony( "ceres" ), Colony( "vesta" ), Colony( "pallas" ),
-            Colony( "psyche" ), Colony( "io" ), Colony( "europa" ), Colony( "callisto" )];
+            Colony( "psyche" ), Colony( "io" ), Colony( "europa" ), Colony( "callisto" ), Station( "miranda" ), Station( "ariel" )];
         FleetSimulation Campaign( ScenarioColony[] colonies ) {
             var sim = new FleetSimulation( 3, 37, frontier: true );
             sim.StartScenario( scenario with { Colonies = colonies } );

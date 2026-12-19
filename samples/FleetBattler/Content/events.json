@@ -89,6 +89,7 @@
       "title": "Nightside relays",
       "source": "Ceres / beacon maintenance",
       "system": "Sol",
+      "body": "ceres",
       "fragment": "the-second-watch",
       "artwork": "Receiver",
       "accept": "Fund the relay watch",
@@ -308,6 +309,69 @@
       "artwork": "Scout",
       "accept": "Publish the fault map",
       "science": 22
+    },
+    {
+      "id": "chapter-cislunar",
+      "era": "Cislunar",
+      "title": "A tone above the hydrogen line",
+      "source": "Luna far side / night shift",
+      "fragment": "chapter-cislunar",
+      "artwork": "Receiver",
+      "accept": "Keep the recording",
+      "science": 10
+    },
+    {
+      "id": "chapter-inner",
+      "era": "Inner",
+      "title": "The carrier has a direction",
+      "source": "Mercury pole / Venus platform",
+      "fragment": "chapter-inner",
+      "artwork": "Receiver",
+      "accept": "Publish the bearing",
+      "science": 18,
+      "declineReward": { "label": "Seal it for Command", "energy": 20 }
+    },
+    {
+      "id": "chapter-belt",
+      "era": "Belt",
+      "title": "Six years of noise",
+      "source": "Ceres / relay watch",
+      "fragment": "chapter-belt",
+      "artwork": "Flyby",
+      "accept": "Sell to Helix",
+      "energy": 30,
+      "declineReward": { "label": "Seat Ceres on the board", "ore": 40 }
+    },
+    {
+      "id": "chapter-jovian",
+      "era": "Jovian",
+      "title": "Something keeps time with us",
+      "source": "Jovian relay / deep-space desk",
+      "fragment": "chapter-jovian",
+      "artwork": "Receiver",
+      "accept": "Log the reply loop",
+      "science": 26
+    },
+    {
+      "id": "chapter-outer",
+      "era": "Outer",
+      "title": "A receiver at Proxima",
+      "source": "Outer baseline / parallax team",
+      "fragment": "chapter-outer",
+      "artwork": "Receiver",
+      "accept": "Plan the crossing",
+      "science": 30
+    },
+    {
+      "id": "chapter-stars",
+      "era": "Interstellar",
+      "title": "The crossing charter",
+      "source": "Sol / expedition board",
+      "fragment": "chapter-stars",
+      "artwork": "Burn",
+      "accept": "Sign the shared charter",
+      "science": 36,
+      "declineReward": { "label": "Sign Command's charter", "ore": 40, "energy": 30 }
     }
   ]
 }

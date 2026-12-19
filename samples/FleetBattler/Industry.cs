@@ -39,7 +39,8 @@ internal sealed partial class FleetSimulation {
         faction.Energy += own.Energy;
         faction.Science += own.Science;
     }
-    internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name : Factions.Name( faction );
+    internal string FactionName( FactionId faction ) => faction == FactionId.Sol ? PlayerFaction.Name
+        : faction == FactionId.Raiders && Frontier ? RaidingBand.Name : Factions.Name( faction );
 
     internal int Energy { get => PlayerFaction.Energy; private set => PlayerFaction.Energy = value; }
     private bool _frontierProgression;
@@ -73,7 +74,7 @@ internal sealed partial class FleetSimulation {
     internal bool Established => IsSol;
     internal ResearchTopic? ActiveResearch { get; private set; }
     // A browned-out grid does research at half speed (see Power).
-    internal int ResearchRate => ScienceIncome == 0 ? 0 : Browned( ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeOutput );
+    internal int ResearchRate => ScienceIncome == 0 ? 0 : Browned( ResearchBaseRate + PlayerFaction.ComputingThroughput + ComputeResearch );
     private int ResearchBaseRate => FrontierProgression ? Math.Clamp( ScienceIncome / Economy.RateDivisor, 1, Economy.RateMax ) : Math.Max( 1, (ScienceIncome + 5) / 6 );
     internal int ResearchRemaining => ResearchRate == 0 || ActiveResearch is null ? 0 : (_researchWork + ResearchRate - 1) / ResearchRate;
     internal int ResearchScienceRequired => FrontierProgression && ActiveResearch is { } topic ? ResearchScience( Tech( topic ) ) : 0;
@@ -99,7 +100,7 @@ internal sealed partial class FleetSimulation {
     internal int CorvettesLaunched { get; private set; }
     // A campaign's homeworld grid and arrays deliver economy.json's share; a skirmish or sandbox keeps the catalogue figures.
     internal int EnergyIncome => (Established ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
-        SolarIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
+        SolarIncome + ReactorIncome + (CharterEconomy == EconomicCharter.Power ? 1 : 0);
     // Earth's share of its own grid this week: a starting bonus that tapers as the campaign goes on (economy.json).
     internal int HomeworldGrid => Economy.HomeworldEnergyOn( Pacing.DaysOf( Tick ) );
     internal int EnergyUpkeep => Math.Max( 0, -PlayerFaction.Upkeep + (FrontierProgression ? CampaignUpkeep( ) : (NavalUsed + 1) / 2 +
@@ -156,10 +157,10 @@ internal sealed partial class FleetSimulation {
     internal BodyOutput OutputAt( int body ) {
         if ( !Frontier || body <= 0 || body >= _bodyStore.Poses.Length ) return default;
         int energy = (Established && body == Homeworld ? FrontierProgression ? HomeworldGrid : EarthOutput : 0) +
-            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body );
+            SolarYield( Online( PlanetFacility.Solar ) + Online( PlanetFacility.Soletta ), body ) + ReactorOutput( body );
         return new( ExtractionIncome( body, Tick ), energy, Online( PlanetFacility.Lab ) + Online( PlanetFacility.Observatory ) );
 
-        int Online( PlanetFacility facility ) => SiteRemaining( body, facility ) == 0 ? SiteOutput( body, facility ) : 0;
+        int Online( PlanetFacility facility ) => SiteActive( body, facility ) ? SiteOutput( body, facility ) : 0;
     }
 
     // Whether a world is tied into the faction's supply chain: a settlement, or any structure of the faction's standing
@@ -183,10 +184,12 @@ internal sealed partial class FleetSimulation {
     internal string? ResearchBlock( ResearchTopic topic ) {
         if ( ResearchLock( topic ) is { } locked ) return locked;
         if ( Researched( topic ) ) return "COMPLETE";
-        if ( PlayerFaction.ResearchSystem is { } researchSystem )
-            return researchSystem == this ? "ANOTHER PROJECT ACTIVE" : $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
+        if ( ActiveResearch == topic ) return "IN PROGRESS";
+        // Another project in this system is set aside when this one starts; one in another system has to finish there.
+        if ( PlayerFaction.ResearchSystem is { } researchSystem && researchSystem != this )
+            return $"RESEARCH ACTIVE IN {researchSystem.SystemName}";
         if ( ScienceIncome == 0 ) return "BUILD A LAB";
-        return Shortfall( ResearchStartCost( Tech( topic ) ) );
+        return ResearchShelved( topic ) ? null : Shortfall( ResearchStartCost( Tech( topic ) ) );
     }
 
     // The research still between the player and a project: its unfinished prerequisites, however deep, prerequisites
@@ -259,15 +262,44 @@ internal sealed partial class FleetSimulation {
 
     internal bool CanResearch( ResearchTopic topic ) => ResearchBlock( topic ) is null;
 
+    // Starts a project, or resumes a shelved one where it stopped at no new cost. A project already running here is set
+    // aside with its progress, so switching focus loses nothing.
     internal bool StartResearch( ResearchTopic topic ) {
         if ( !CanResearch( topic ) ) return false;
         var tech = Tech( topic );
-        Spend( ResearchStartCost( tech ) );
+        PauseResearch( );
         PlayerFaction.ResearchSystem = this;
         ActiveResearch = topic;
+        if ( PlayerFaction.ShelvedResearch.Remove( topic, out var kept ) ) {
+            (_researchWork, _researchScience) = kept;
+            ++ResumedResearch;
+            return true;
+        }
+        Spend( ResearchStartCost( tech ) );
         _researchWork = ResearchWork( tech );
         _researchScience = 0;
         return true;
+    }
+
+    // Sets the running project aside with its work and funded science; it resumes from there, free, when started again.
+    internal bool PauseResearch( ) {
+        if ( ActiveResearch is not { } topic ) return false;
+        PlayerFaction.ShelvedResearch[topic] = (_researchWork, _researchScience);
+        ClearResearch( );
+        ++PausedResearch;
+        return true;
+    }
+
+    internal bool ResearchShelved( ResearchTopic topic ) => PlayerFaction.ShelvedResearch.ContainsKey( topic );
+    internal int PausedResearch { get; private set; }
+    internal int ResumedResearch { get; private set; }
+
+    // How far a shelved project had got, by the lesser of its work and its funding, as the running project's is measured.
+    internal float ShelvedProgress( ResearchTopic topic ) {
+        if ( !PlayerFaction.ShelvedResearch.TryGetValue( topic, out var kept ) ) return 0;
+        var tech = Tech( topic );
+        int science = FrontierProgression ? ResearchScience( tech ) : 0;
+        return Math.Clamp( Math.Min( 1 - (float)kept.Work / Math.Max( 1, ResearchWork( tech ) ), science == 0 ? 1 : (float)kept.Science / science ), 0, 1 );
     }
 
     internal ResourceCost ResearchStartCost( Technology tech ) => FrontierProgression ? tech.Cost with { Science = 0 } : tech.Cost;
@@ -279,10 +311,18 @@ internal sealed partial class FleetSimulation {
         return (ResearchWork( tech ) + rate - 1) / rate;
     }
 
+    // Abandons the running project, or a shelved one: its start cost comes back and its progress is lost.
     internal bool CancelResearch( ) {
         if ( ActiveResearch is not { } topic ) return false;
         Refund( ResearchStartCost( Tech( topic ) ) );
         ClearResearch( );
+        return true;
+    }
+
+    internal bool CancelResearch( ResearchTopic topic ) {
+        if ( ActiveResearch == topic ) return CancelResearch( );
+        if ( !PlayerFaction.ShelvedResearch.Remove( topic ) ) return false;
+        Refund( ResearchStartCost( Tech( topic ) ) );
         return true;
     }
 
@@ -324,11 +364,13 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier ) return;
         if ( (Tick + 1) % ProductionInterval == 0 ) {
             Energy = Math.Clamp( Energy + SettleProduction( EnergyIncome - EnergyUpkeep, ref _energyCarry ), 0, ResourceCapacity.Energy );
+            SettleDesk( );
             RecordHistory( );
         }
         if ( (Tick + 1) % EconomyInterval == 0 ) RestoreSites( );
         AdvanceFood( );
         AdvanceOrganizations( );
+        AdvanceFreight( );
         AdvanceContracts( );
         if ( ActiveResearch is { } topic ) {
             _researchWork = Math.Max( 0, _researchWork - ResearchRate );

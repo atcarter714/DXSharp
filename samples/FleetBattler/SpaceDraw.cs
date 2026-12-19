@@ -14,7 +14,10 @@ internal static class SpaceDraw {
 
     // The backdrop shader: sky, orbit tracks, plane markings, the star and the four bodies a system view paints, whose
     // surfaces come from the surface catalog's table.
-    private static string Shader( SurfaceCatalog surfaces ) => Header + SpaceMaterials.Hlsl( surfaces ) + GalacticSky.Hlsl + Scene;
+    // The Sun's brightness from glow.json is compiled in, since the constants are full.
+    private static string Shader( SurfaceCatalog surfaces, GlowTuning glow ) =>
+        Header + FormattableString.Invariant( $"static const float SunGain = {glow.SunGain:0.0###};\n" ) +
+        SpaceMaterials.Hlsl( surfaces ) + GalacticSky.Hlsl + Scene;
 
     private const string Header = """
         Texture2D<float4> MoonMap : register(t0);
@@ -333,8 +336,9 @@ internal static class SpaceDraw {
                          + Orbit(world,MoonOrbit.xy,MoonOrbit.z,solar ? 0.0549 : 0.08);
             sky += float3(0.066,0.108,0.172) * saturate(tracks);
 
-            sky = StarBody(sky,pixel,Star);
-            if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy);
+            float3 starless = sky;
+            sky = starless + (StarBody(starless,pixel,Star) - starless) * SunGain;
+            if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy) * SunGain;
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
             uint slots = solar ? (SiteTint.z > .5 ? (uint)(SiteTint.z + .5) : SolarSlots) : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
@@ -400,7 +404,7 @@ internal static class SpaceDraw {
     }
 
     internal static PipelineState CreatePipeline( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) {
-        string source = Shader( SurfaceCatalog.Current );
+        string source = Shader( SurfaceCatalog.Current, GlowTuning.Current );
         return device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ),
             compiler.Compile( source, "PS", "ps_6_0" ), PixelFormat.Rgba8Unorm, depthEnabled: true );
     }

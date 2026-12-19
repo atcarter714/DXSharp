@@ -372,9 +372,9 @@
       "acceleration": 38,
       "turn": 0.65,
       "dryTons": 1200,
-      "propellantTons": 3600,
+      "propellantTons": 5000,
       "thrustKn": 6000,
-      "exhaustKmS": 9,
+      "exhaustKmS": 12,
       "scale": 0.9,
       "cargoTons": 4000
     }
