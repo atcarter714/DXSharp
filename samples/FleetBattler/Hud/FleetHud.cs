@@ -282,6 +282,9 @@ internal sealed partial class FleetHud {
             float textWidth = _canvas.TextWidth( name.Length, 1 );
             float x = body.X - textWidth / 2, y = body.Y + body.Z + 9;
             bool pinned = pinnedMoons[i];
+            // A fast moon's name and marker go round with it, since they are the only way to find and pick a body a few
+            // pixels across; its yield readout stays put beside its planet, where it can be read at any warp.
+            float readX = x, readY = y;
             if ( pinned ) {
                 int host = fleet.CatalogBody( i ).Parent;
                 var parent = frame.Bodies[host] / _canvas.Scale;
@@ -291,10 +294,11 @@ internal sealed partial class FleetHud {
                 float orbitPixels = (float)(fleet.Physical.Ephemeris.Orbits[i].Apoapse / (frame.WorldPerPixel * _canvas.Scale));
                 float edge = MathF.Max( MathF.Min( orbitPixels, 116 ), MathF.Max( parent.Z,
                     _canvas.TextWidth( fleet.BodyName( host ).Length, 1 ) / 2 ) ) + 12;
-                y = parent.Y + 6 + 26 * satelliteRow;
-                x = parent.X + edge;
+                readY = parent.Y + 6 + 26 * satelliteRow;
+                readX = parent.X + edge;
                 if ( parent.X > layout.Width * .62f )
-                    x = parent.X - edge - textWidth;
+                    readX = parent.X - edge - textWidth;
+                MoonMarker( body.X, body.Y, MathF.Max( body.Z, 2 ) + 3, i == frame.Planet ? SpaceDraw.Cyan : Label );
             }
             var labelBox = new Vector4( x - 4, y - 3, textWidth + 8, 7 * _canvas.GlyphPitch( 1 ) / _canvas.Scale + 6 );
             if ( x < 0 || x + textWidth > layout.Width || y < 3 || y > layout.Bottom - 12 ||
@@ -303,7 +307,7 @@ internal sealed partial class FleetHud {
             if ( !names ) {
                 // With names hidden the readout takes the name's place under the world.
                 if ( production && i > 0 )
-                    ProductionReadout( x + textWidth / 2, y - 3, mapOutput[i], includesMoons[i], layout, fleet, frame.Planet,
+                    ProductionReadout( readX + textWidth / 2, readY - 3, mapOutput[i], includesMoons[i], layout, fleet, frame.Planet,
                         frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
                 continue;
             }
@@ -316,8 +320,8 @@ internal sealed partial class FleetHud {
             if ( i > 0 ) {
                 bool blockade = !crowded && fleet.IsPirateControlled( i );
                 if ( blockade ) _canvas.FitText( "BLOCKADE", x, y + 14, textWidth + 8, .85f, SpaceDraw.Amber );
-                if ( !crowded && production )
-                    ProductionReadout( x + textWidth / 2, labelBox.Y + labelBox.W + (blockade ? 12 : 1), mapOutput[i], includesMoons[i], layout, fleet,
+                if ( production && (pinned || !crowded) )
+                    ProductionReadout( readX + textWidth / 2, pinned ? readY - 3 : labelBox.Y + labelBox.W + (blockade ? 12 : 1), mapOutput[i], includesMoons[i], layout, fleet,
                         frame.Planet, frame.SelectionCount != 0, panels.ShipDetails, frame.SurveyUnit is not null );
                 // At true scale the tiles and readouts say what a world has; the old corner squares only crowd it.
                 if ( pinned || fleet.TrueScale ) continue;

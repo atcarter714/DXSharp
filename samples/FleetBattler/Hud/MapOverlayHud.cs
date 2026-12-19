@@ -73,8 +73,8 @@ internal sealed partial class FleetHud {
             var orbit = system.Orbits[i];
             double extent = orbit.Apoapse;
             if ( i == frame.Planet || extent >= 42 * worldPerUiPixel ) {
-                // Short-period moons keep names on the side of the parent's orbit at map zoom.
-                // The moon itself continues to move and remains selectable by its pinned name.
+                // Short-period moons keep their yield readouts on the side of the parent's orbit at map zoom; their names
+                // and markers still go round with them.
                 pinned[i] = extent <= 420 * worldPerUiPixel && system.Period( i ) < 3 * 86400;
                 continue;
             }
@@ -98,6 +98,17 @@ internal sealed partial class FleetHud {
 
     // A world's yield per cycle as icons and numbers in a strip centred at x, from top y. Returns the strip's height, or
     // 0 when there was nothing to show or no room for it.
+    // Four corner ticks round a small moon, so a body a few pixels across can be seen and clicked.
+    private void MoonMarker( float x, float y, float r, Vector4 tint ) {
+        const float tick = 3;
+        for ( int corner = 0; corner < 4; ++corner ) {
+            float sx = (corner & 1) == 0 ? -1 : 1, sy = corner < 2 ? -1 : 1;
+            float cx = x + sx * r, cy = y + sy * r;
+            _canvas.Rect( sx < 0 ? cx : cx - tick, cy, tick, 1, tint, 1 );
+            _canvas.Rect( cx, sy < 0 ? cy : cy - tick, 1, tick, tint, 1 );
+        }
+    }
+
     private float ProductionReadout( float x, float y, BodyOutput output, bool includesMoons, Layout layout, FleetSimulation fleet, int planet,
         bool selected, bool details, bool flightPlan ) {
         if ( !output.Any ) return 0;

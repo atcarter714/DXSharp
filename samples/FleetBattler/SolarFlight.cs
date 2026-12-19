@@ -215,7 +215,7 @@ internal sealed partial class FleetSimulation {
         if ( order.FuelTarget > 0 && Alive( order.FuelTarget - 1 ) &&
              ShipGeneration( order.FuelTarget - 1 ) == order.FuelGeneration )
             return PilotGoal.Meet( order.FuelTarget - 1, 5 );
-        if ( Alive( contact ) ) return PilotGoal.Meet( contact, Weapon( ship ).Range * .65 ) with { Engagement = true };
+        if ( Alive( contact ) ) return PilotGoal.Meet( contact, Weapon( ship ).Range * Pilot.EngagementStandoff ) with { Engagement = true };
         if ( order.Body != 0 ) {
             int body = order.Body - 1;
             if ( order.Construction != 0 ) return ConstructionBerth( body, (PlanetFacility)(order.Construction - 1) );
@@ -383,8 +383,9 @@ internal sealed partial class FleetSimulation {
     }
 
     // A ship settled in orbit where its faction keeps supplies tops its tanks up: Earth and its Moon, any world the
-    // player has settled, any body with a working depot or a skimmer drawing propellant from its atmosphere, and, for
-    // every other faction, wherever it stops, since their logistics are off the chart.
+    // player has settled, any body with a depot or a skimmer drawing propellant from its atmosphere, and, for every other
+    // faction, wherever it stops, since their logistics are off the chart. A depot or skimmer powered down or under
+    // blockade still pumps from the propellant it holds, so a warship sent to break a blockade can fill up on arrival.
     private void Refuel( int ship ) {
         var pilots = _pilots!;
         // A ship parked for its launch window fills up too, before it leaves: the course it waits for was planned on the
@@ -415,7 +416,7 @@ internal sealed partial class FleetSimulation {
 
     internal bool RefuelsAt( int body ) => TrueScale && body > 0 && body < _population.Length &&
         (body == Homeworld || string.Equals( CatalogBody( body ).Id, "moon", StringComparison.OrdinalIgnoreCase ) || _population[body] > 0 ||
-         _sites.Online( PlanetFacility.Depot, body, Tick ) || _sites.Online( PlanetFacility.Skimmer, body, Tick ));
+         _sites.Built( PlanetFacility.Depot, body, Tick ) || _sites.Built( PlanetFacility.Skimmer, body, Tick ));
 
     internal (float Fraction, double DeltaV, int Body)? Propellant( FleetSelection unit ) {
         if ( _flight is not { } flight || RouteShip( unit ) is not (>= 0 and var ship) ) return null;

@@ -130,6 +130,7 @@ internal static class FleetQualification {
         VerifyDesignTiers( );
         VerifyHardpoints( );
         AtDayWarp( VerifyLongChase );
+        AtDayWarp( VerifyBlockadeRelief );
         AtDayWarp( VerifyHeldOrbit );
         AtDayWarp( VerifySoloRejoin );
         AtDayWarp( VerifyRouteSampling );
@@ -4096,6 +4097,43 @@ internal static class FleetQualification {
             $"the ship stays on its parking circle ({low:F2} to {high:F2} from a {parked:F2} orbit)" );
     }
 
+    // Play-test round 6: a warship sent to orbit a blockaded Mars fills its tanks at the skimmer there, takes
+    // on the raiders it finds without a separate attack order, and fights them from its orbit with guns that reach across
+    // the planet, instead of sitting out of reach or burning its tanks dry chasing them.
+    private static void VerifyBlockadeRelief( ) {
+        int mars = SolarCatalog.Find( "mars" );
+        var fleet = new FleetSimulation( 3, 37, battle: true, frontier: true );
+        fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+        Require( fleet.BeginSurvey( new( 0 ), mars ), "the relief fixture surveys Mars" );
+        AdvanceSurvey( fleet, mars, "the Mars survey completes" );
+        Require( fleet.BuildFacility( mars, PlanetFacility.Skimmer, new( 1 ) ), "the relief fixture builds a skimmer over Mars" );
+        AdvanceUntil( fleet, () => fleet.IsPirateControlled( mars ), "raiders blockade Mars", Voyage( fleet, new( 1 ) ) + 40000 );
+        Require( fleet.RefuelsAt( mars ), "a skimmer under blockade still fills tanks from the propellant it holds" );
+        var hulls = Enumerable.Repeat( new ExpeditionHull( HullRole.Corvette, fleet.Design, FleetSimulation.HullCapacity, 0, 0,
+            FleetStance.Aggressive, null ), 3 ).ToArray( );
+        fleet.ReceiveTravelHulls( hulls, default, survey: false );
+        var corvettes = Enumerable.Range( 0, fleet.SquadCount ).Where( squad => fleet.IsPlayerSquad( squad ) &&
+            fleet.Role( squad ) == HullRole.Corvette && fleet.ShipCount( squad ) > 0 ).ToArray( );
+        int raiders = fleet.FactionCount( FactionId.Raiders );
+        Require( corvettes.Length == 3 && raiders > 0 && corvettes.All( squad => fleet.Orbit( new( squad ), mars ) ),
+            $"three aggressive corvettes take orbit orders for Mars against {raiders} raiders" );
+        int lead = fleet.FirstShip( corvettes[0] );
+        double full = fleet.SolDeltaV( lead ), range = fleet.WeaponRangeScale * (fleet.Design.Range + fleet.FireControlRange);
+        Require( range >= 4000, $"a corvette's guns reach {range:F0} km at true scale" );
+        int trip = corvettes.Max( squad => Voyage( fleet, new( squad ) ) );
+        bool topped = false, engaged = false;
+        AdvanceUntil( fleet, ( ) => {
+            if ( fleet.Alive( lead ) && fleet.SolBody( lead ) == mars ) {
+                topped |= fleet.SolDeltaV( lead ) >= full * .99;
+                engaged |= fleet.Plan( new( corvettes[0] ) ).Order == FlightOrder.Attack;
+            }
+            return fleet.FactionCount( FactionId.Raiders ) == 0;
+        }, "the corvettes clear the blockade at Mars", trip + 12000 );
+        double left = corvettes.Where( squad => fleet.ShipCount( squad ) > 0 ).Select( squad => fleet.SolDeltaV( fleet.FirstShip( squad ) ) ).DefaultIfEmpty( 0 ).Max( );
+        Require( topped && engaged && left > 1, $"the strike refuels at Mars, engages on arrival and keeps {left:F2} km/s" );
+        Console.WriteLine( $"PASS: blockade relief (seed 37: {raiders} raiders at Mars cleared by three corvettes with {range:F0} km guns; {left:F2} km/s left)." );
+    }
+
     // Corvettes sent from Earth against raiders blockading Jupiter fly a planned transfer there, starting with the
     // velocity they already carry around the Sun, and close in once they arrive. A straight chase capped at cruise speed
     // around the Sun would trail raiders that Jupiter carries along faster than that, and never reach them.
@@ -4620,8 +4658,12 @@ internal static class FleetQualification {
             new FleetSimulation( 3, 37, frontier: true, system: 2 ).TrueScale && !new FleetSimulation( 3, 37, frontier: true, system: 2, classicBoard: true ).TrueScale,
             "Proxima reads its fixture at true scale; the other systems are generated at true scale unless the classic board is asked for" );
         var camera = new SystemCamera( proxima );
-        Require( camera.TrackedBody == FleetSimulation.Homeworld && float.IsFinite( camera.Zoom ) && camera.Zoom > 0,
-            "the true-scale camera frames the Receiver World using Proxima's own body count" );
+        float worldOrbit = proxima.CatalogBody( FleetSimulation.Homeworld ).Axis;
+        Require( camera.TrackedBody == 0 && camera.Focus == proxima.Bodies[0].Center && float.IsFinite( camera.Zoom ) &&
+            camera.Zoom > worldOrbit && camera.Zoom <= SystemCamera.OverviewZoom( proxima ),
+            $"another star's system opens on the star, far enough out to show its planets' orbits ({camera.Zoom} against the Receiver World's {worldOrbit})" );
+        var home = new SystemCamera( new FleetSimulation( 3, 37, frontier: true ) );
+        Require( home.TrackedBody == FleetSimulation.Homeworld, "Sol still opens on the homeworld" );
         double axisKm = WorldPoint.Distance( proxima.Bodies[FleetSimulation.Homeworld].Center, proxima.Bodies[0].Center );
         Require( Math.Abs( axisKm / FleetSimulation.AuKm - 0.04856 ) < 0.04856 * 0.03,
             $"the Receiver World orbits 0.0486 AU from the star ({axisKm / FleetSimulation.AuKm:F4} AU)" );
@@ -5493,6 +5535,11 @@ internal static class FleetQualification {
         Require( chart.Stars.Length == CelestialSystem.SystemCount && chart.Stars[0].Y == 0 && within && off >= CelestialSystem.SystemCount / 4 &&
             chart.TiltDegrees is > 20 and < 90 && chart.Stars[5].X == CelestialSystem.MapPositions[5].X && chart.Stars[5].Z == CelestialSystem.MapPositions[5].Y,
             $"galaxy.json lifts {off} of {chart.Stars.Length} stars off the plane at their chart places, Sol on it, seen from {chart.TiltDegrees} degrees" );
+
+        // Proxima is the nearest star to Sol, in three dimensions, on the chart as in the sky.
+        float proxima = Vector3.Distance( chart.Stars[0], chart.Stars[FleetSimulation.Proxima] );
+        int nearer = Enumerable.Range( 2, chart.Stars.Length - 2 ).Count( star => Vector3.Distance( chart.Stars[0], chart.Stars[star] ) <= proxima );
+        Require( nearer == 0, $"no star sits nearer to Sol than Proxima ({nearer} do)" );
 
         // A star above the plane draws above its foot; seen straight down it sits on it, as the flat map drew it.
         int high = Array.FindIndex( chart.Stars, star => star.Y > chart.HeightSpread / 2 );

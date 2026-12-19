@@ -59,17 +59,28 @@ internal sealed class SystemCamera {
     internal static float DefaultZoom( FleetSimulation fleet ) =>
         fleet.TrueScale ? SystemNavigator.FrameZoom( fleet, FleetSimulation.Homeworld ) : 0.85f;
 
-    // Home view: the homeworld in the solar system, the board's center elsewhere, with nothing gliding.
+    // Another star's system opens on its star, far enough out that its planets' orbits are in view, rather than on
+    // whichever world happens to be its first.
+    internal static float StarZoom( FleetSimulation fleet ) {
+        float extent = 0;
+        for ( int body = 1; body < fleet.Bodies.Length; ++body )
+            if ( fleet.CatalogBody( body ).Parent == 0 ) extent = MathF.Max( extent, fleet.CatalogBody( body ).Axis * 1.25f );
+        return extent > 0 ? Math.Clamp( extent, ClosestZoom( fleet ), OverviewZoom( fleet ) ) : OverviewZoom( fleet );
+    }
+
+    // Home view: the homeworld in the solar system, another system's star, or the board's center, with nothing gliding.
     internal void Reset( FleetSimulation fleet ) {
-        Zoom = DefaultZoom( fleet );
+        bool star = fleet.TrueScale && fleet.SystemIndex != 0;
+        int home = star ? 0 : FleetSimulation.Homeworld;
+        Zoom = star ? StarZoom( fleet ) : DefaultZoom( fleet );
         Yaw = 0;
         Tilt = CameraLimits.Current.TiltDefault;
-        Focus = fleet.TrueScale ? fleet.Bodies[FleetSimulation.Homeworld].Center : default;
+        Focus = fleet.TrueScale ? fleet.Bodies[home].Center : default;
         ViewFocus = Focus;
         ViewZoom = Zoom;
         ViewTilt = Tilt;
         ViewYaw = Yaw;
-        TrackedBody = fleet.TrueScale ? FleetSimulation.Homeworld : -1;
+        TrackedBody = fleet.TrueScale ? home : -1;
         TrackedUnit = null;
         _inspectUnit = false;
         _zoomingAtCursor = false;

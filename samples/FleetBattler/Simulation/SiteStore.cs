@@ -42,6 +42,12 @@ internal sealed class SiteStore {
     internal int[] this[PlanetFacility facility] => _deadlines[(int)facility];
 
     // Whether a facility at a body is built, powered and online at tick.
+    // Whether the facility is finished at tick, whether or not it is powered.
+    internal bool Built( PlanetFacility facility, int body, int tick ) {
+        int deadline = _deadlines[(int)facility][body];
+        return deadline > 0 && deadline <= tick;
+    }
+
     internal bool Online( PlanetFacility facility, int body, int tick ) {
         int deadline = _deadlines[(int)facility][body];
         return deadline > 0 && deadline <= tick && !Idle[Slot( body, facility )];

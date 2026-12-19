@@ -266,6 +266,11 @@ internal sealed class SystemView {
             int shipRemaining = yard ? fleet.ShipRemaining( body ) : 0;
             bool producing = shipRemaining > 0;
             float orbitRadius = fleet.TrueScale ? WorldPoint.Distance( point, scene.VisualBodies.Span[body].Center ) : 0;
+            // At true scale a station is drawn larger than life so it can be seen, but never so large that it dwarfs a
+            // small moon or reaches down into the body it circles: at most three fifths of the body's radius and half its
+            // height above the ground.
+            float bodyRadius = scene.VisualBodies.Span[body].Radius;
+            float limit = fleet.TrueScale ? MathF.Max( .5f, MathF.Min( bodyRadius * .6f, (orbitRadius - bodyRadius) * .5f ) ) : float.MaxValue;
             _view.ScreenSites[_view.SiteCount++] = new( pixel, body, facility, producing ? shipRemaining : remaining,
                 producing ? fleet.YardQueue( body )[0].Duration : duration, producing, orbitRadius );
             var (size, tint) = facility switch {
@@ -284,12 +289,12 @@ internal sealed class SystemView {
             if ( !fleet.SiteEnRoute( body, facility ) || yard ) {
                 if ( _assets.Receiver is not null && fleet.SystemIndex == FleetSimulation.Proxima &&
                      body == FleetSimulation.Homeworld && facility == PlanetFacility.Lab )
-                    receiverInstance = Station( position, 1, remaining, duration, Vector4.One, height );
+                    receiverInstance = Station( position, 1, remaining, duration, Vector4.One, height, limit );
                 else if ( facility == PlanetFacility.Soletta )
-                    _habitatInstances[habitatCount++] = Station( position, 2.72f, remaining, duration, new( 1.18f, .92f, .62f, 1 ), height );
+                    _habitatInstances[habitatCount++] = Station( position, 2.72f, remaining, duration, new( 1.18f, .92f, .62f, 1 ), height, limit );
                 else if ( facility == PlanetFacility.Habitat )
-                    _habitatInstances[habitatCount++] = Station( position, 1.18f, remaining, duration, new( 1.15f, 1.37f, 1.85f, 1 ), height );
-                else AddStation( position, size, Math.Max( 0, remaining ), duration, tint, height );
+                    _habitatInstances[habitatCount++] = Station( position, 1.18f, remaining, duration, new( 1.15f, 1.37f, 1.85f, 1 ), height, limit );
+                else AddStation( position, size, Math.Max( 0, remaining ), duration, tint, height, limit );
             }
         }
         _habitatInstances.AsSpan( 0, habitatCount ).CopyTo( _instances.AsSpan( nextStation ) );
@@ -303,13 +308,14 @@ internal sealed class SystemView {
             FleetDraw.Record( frame.Commands, _assets.Ships, _assets.Receiver!, upload, 1, viewProjection, (uint)receiverStart, stellarCenter, viewToward: viewToward );
         return (yardPixel, receiverInstance);
 
-        void AddStation( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height ) =>
-            _instances[nextStation++] = Station( position, size, remaining, duration, tint, height );
+        void AddStation( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height, float limit = float.MaxValue ) =>
+            _instances[nextStation++] = Station( position, size, remaining, duration, tint, height, limit );
 
-        ShipInstance Station( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height ) {
+        ShipInstance Station( Vector2 position, float size, int remaining, int duration, Vector4 tint, float height, float limit = float.MaxValue ) {
             float progress = 1 - Math.Clamp( (float)remaining / duration, 0, 1 );
+            float extent = MathF.Min( size * stationScale, limit );
             return new( position, Vector2.UnitY, remaining > 0 ? new( 0.91f, 0.68f, 0.32f, 1 ) : tint,
-                new( 0, 0, size * stationScale * (0.38f + 0.62f * progress), remaining > 0 ? -1 : 0 ), new( height, 0, 0, 0 ) );
+                new( 0, 0, extent * (0.38f + 0.62f * progress), remaining > 0 ? -1 : 0 ), new( height, 0, 0, 0 ) );
         }
     }
 

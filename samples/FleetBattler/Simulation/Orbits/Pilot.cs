@@ -109,6 +109,9 @@ internal static class Pilot {
     // How close a settled orbit's periapsis and apoapsis must be to the goal radius, and how far they may drift once
     // there before the pilot trims again. Burns smaller than MinBurn (km/s) aren't worth flying.
     private const double Tolerance = .02, Hold = .05, MinBurn = 5e-4;
+    // A warship closes to this share of its weapon's reach, and once the target is inside nine tenths of that reach it
+    // stops burning and fights from the orbit it is in: its guns reach, and a chase would only spend propellant.
+    internal const double EngagementStandoff = .65, EngagementHold = .9;
     // Station-keeping trims are far smaller: a centimetre a second, enough to keep a held station for many orbits.
     private const double KeepBurn = .00025;
     private const double BerthBurn = 1e-5;
@@ -908,6 +911,14 @@ internal static class Pilot {
             c.Phase = PilotPhase.Arrived;
             c.Leg = default;
             return;
+        }
+        if ( c.Goal.Engagement && c.Body != 0 && !c.Flight.Planned[c.Ship] && distance <= c.Standoff / EngagementStandoff * EngagementHold ) {
+            var held = c.Orbit;
+            if ( held.Bound && held.Periapse >= Safe( c.System, c.Body ) && held.Apoapse < c.System.SphereOfInfluence[c.Body] * .5 ) {
+                c.Phase = PilotPhase.Arrived;
+                c.Leg = default;
+                return;
+            }
         }
         double near = Math.Max( c.Standoff * .5, 5 ), slow = .005, around = c.Standoff;
         // A held station swings a little about its place, as two orbits a few kilometres apart do, so it holds with slack.

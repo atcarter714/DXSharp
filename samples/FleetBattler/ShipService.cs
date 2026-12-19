@@ -192,7 +192,10 @@ internal sealed partial class FleetSimulation {
                 if ( !Alive( target ) || !IsHostile( 0, SideOf( target ) ) ) continue;
                 int body = flight.Body[target];
                 if ( group.Stance == FleetStance.Normal && (!stakes[body] || flight.Body[lead] != body) ) continue;
-                if ( group.Stance == FleetStance.Aggressive && resistance[body] > strength * 1.25 ) continue;
+                // An aggressive squad roams only after fights it can win, but like any squad it stands and fights raiders
+                // at a world it is guarding, however many there are.
+                bool guarding = stakes[body] && flight.Body[lead] == body;
+                if ( group.Stance == FleetStance.Aggressive && !guarding && resistance[body] > strength * 1.25 ) continue;
                 double distance = WorldPoint.DistanceSquared( _ships.Positions[lead], _ships.Positions[target] );
                 if ( distance < nearest ) { nearest = distance; best = target; }
             }
