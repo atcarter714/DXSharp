@@ -209,8 +209,8 @@
       "ticks": 120,
       "output": 5,
       "upgradeBonus": 3,
-      "buildRequires": "ClosedEcology",
-      "requires": "ClosedEcology",
+      "buildRequires": "SurfaceEngineering",
+      "requires": "SurfaceEngineering",
       "upgradeOre": 14,
       "upgradeEnergy": 6,
       "upgradeTicks": 300

@@ -264,8 +264,8 @@
       "branch": "Infrastructure",
       "era": "Cislunar",
       "name": "Surface Engineering",
-      "benefit": "UPGRADE SURFACE STRUCTURES",
-      "description": "Improve extraction and observation at existing staffed colonies. Upgrades preserve the original structure slot.",
+      "benefit": "SURFACE UPGRADES AND GREENHOUSES",
+      "description": "Improve extraction and observation at existing staffed colonies, and raise pressurized greenhouses on any world with ground to build on. Upgrades preserve the original structure slot.",
       "artwork": "Lab",
       "requires": [
         "Habitation"
