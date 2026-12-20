@@ -18,8 +18,11 @@ static class Program {
                 e.Cancel = true;
                 if ( closing ) return;
                 closing = true;
+                // Detach rendering before yielding: another composition tick must not
+                // present while the bounded run is closing.
+                var drain = viewport.StopAsync();
                 await System.Windows.Threading.Dispatcher.Yield();
-                try { await viewport.StopAsync(); }
+                try { await drain; }
                 catch ( Exception error ) { failure ??= error; }
                 finally {
                     try { viewport.Dispose(); } catch ( Exception error ) { failure ??= error; }
@@ -32,7 +35,11 @@ static class Program {
             app.Run( window );
             if ( failure is not null ) throw new InvalidOperationException( "WPF rendering failed.", failure );
             DeviceOptions.Verify( device );
-            return limit > 0 && frames != limit ? 1 : 0;
+            if ( limit > 0 && frames != limit ) {
+                Console.Error.WriteLine( $"Expected {limit} presentations, observed {frames}." );
+                return 1;
+            }
+            return 0;
         } catch ( Exception error ) { Console.Error.WriteLine( error ); return 1; }
     }
 }

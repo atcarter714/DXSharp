@@ -10,6 +10,7 @@ $templateVersion = [string]$templateXml.Project.PropertyGroup.PackageVersion
 $sdkVersion = (Get-Content (Join-Path $root 'templates/content/projects/game/.template.config/template.json') -Raw | ConvertFrom-Json).symbols.'sdk-version'.defaultValue
 $oldPackages = $env:NUGET_PACKAGES
 $oldHttpCache = $env:NUGET_HTTP_CACHE_PATH
+$oldNodeReuse = $env:MSBUILDDISABLENODEREUSE
 function Test-SdkRestore([string]$Output) {
     $assets = @(Get-ChildItem $Output -Filter project.assets.json -File -Recurse)
     if (-not $assets.Count) { throw "Missing restore assets: $Output" }
@@ -28,7 +29,10 @@ function Test-SdkRestore([string]$Output) {
     if (-not $count) { throw "No DXSharp package restored: $Output" }
 }
 function Invoke-Dotnet {
-    & dotnet @args
+    # Do not retain MSBuild worker nodes or Roslyn servers holding the isolated cache.
+    if ($args[0] -in @('build','pack','publish')) {
+        & dotnet @args --disable-build-servers
+    } else { & dotnet @args }
     if ($LASTEXITCODE -ne 0) { throw "dotnet $args failed ($LASTEXITCODE)" }
     if ($args[0] -eq 'build') { Test-SdkRestore $args[1] }
 }
@@ -50,14 +54,21 @@ function Test-ShaderAssets([string]$Output, [string]$Application, [bool]$Precomp
     }
     Write-Host "PASS: deployed shader assets for $Application"
     if ($Smoke) {
-        $process = Start-Process -FilePath $executables[0].FullName -ArgumentList @('--warp','--frames=4') -PassThru -NoNewWindow
+        $stdout = Join-Path $temp "$Application-smoke-$([Guid]::NewGuid().ToString('N')).out"
+        $stderr = "$stdout.err"
+        $process = Start-Process -FilePath $executables[0].FullName -ArgumentList @('--warp','--frames=4') -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         try {
             if (-not $process.WaitForExit(120000)) {
                 $process.Kill($true)
                 throw "Graphics smoke test timed out: $Application"
             }
             if ($process.ExitCode -ne 0) { throw "Graphics smoke test failed: $Application ($($process.ExitCode))" }
-        } finally { $process.Dispose() }
+        } finally {
+            $process.Dispose()
+            foreach ($log in @($stdout, $stderr)) {
+                if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Host $_ } }
+            }
+        }
     }
 }
 function Test-Case([string]$Name, [scriptblock]$Body) {
@@ -71,6 +82,7 @@ function Test-Case([string]$Name, [scriptblock]$Body) {
 }
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
+    $env:MSBUILDDISABLENODEREUSE = '1'
     $env:NUGET_PACKAGES = Join-Path $temp 'packages'
     $env:NUGET_HTTP_CACHE_PATH = Join-Path $temp 'http-cache'
     @'
@@ -224,5 +236,12 @@ try {
 } finally {
     $env:NUGET_PACKAGES = $oldPackages
     $env:NUGET_HTTP_CACHE_PATH = $oldHttpCache
-    Remove-Item $temp -Recurse -Force
+    $env:MSBUILDDISABLENODEREUSE = $oldNodeReuse
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
+        try { Remove-Item $temp -Recurse -Force -ErrorAction Stop; break }
+        catch {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Seconds 2
+        }
+    }
 }
