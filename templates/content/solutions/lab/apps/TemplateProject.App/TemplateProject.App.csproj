@@ -31,4 +31,19 @@
     <ProjectReference Include="../../src/TemplateProject.Core/TemplateProject.Core.csproj" />
 
   </ItemGroup>
+  <!-- WindowsAppSDK #6720: unpackaged MrtCore builds generate the project PRI,
+       but do not add it to the publish item list. Retain it for both normal
+       publish and publish --no-build; do not change packaged projects. -->
+  <Target Name="AddProjectPriToResolvedFileToPublish"
+          BeforeTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="$(GenerateProjectPriFile)"
+          Condition="'$(UseWinUI)' == 'true' and '$(WindowsPackageType)' == 'None' and '$(CopyBuildOutputToPublishDirectory)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ProjectPriFullPath)"
+                             Condition="'$(ProjectPriFullPath)' != '' and Exists('$(ProjectPriFullPath)')">
+        <RelativePath>$(ProjectPriFileName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

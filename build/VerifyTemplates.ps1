@@ -106,6 +106,15 @@ try {
                 Invoke-Dotnet build $output -c Release
                 Test-ShaderAssets $output $name $precompiled
                 Invoke-Dotnet publish $output -c Release -o $published --no-build
+                # WinUI requires the project's resource index, not only the runtime PRIs.
+                $builtApp = @(Get-ChildItem $output -Filter "$name.exe" -File -Recurse |
+                    Where-Object FullName -match '[\\/]bin[\\/]')
+                if ($builtApp.Count -ne 1) { throw "Expected one built WinUI apphost for $name" }
+                $appPri = Join-Path $builtApp[0].DirectoryName "$name.pri"
+                if (-not (Test-Path $appPri -PathType Leaf)) { throw "Missing build PRI: $appPri" }
+                $publishedPri = Join-Path $published "$name.pri"
+                if (-not (Test-Path $publishedPri -PathType Leaf)) { throw "Missing published PRI: $publishedPri" }
+                if ((Get-FileHash $appPri).Hash -ne (Get-FileHash $publishedPri).Hash) { throw "Published PRI differs from build: $publishedPri" }
                 Test-ShaderAssets $published $name $precompiled -Published
             }
         }
