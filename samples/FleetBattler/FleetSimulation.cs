@@ -16,6 +16,9 @@ internal readonly record struct FleetSelection( int Squad, int Ship = -1 ) {
 
 internal enum FlightOrder { Idle, Move, Orbit, Survey, Attack }
 internal readonly record struct FlightPlan( FlightOrder Order, WorldPoint Destination, int Body, int Target );
+internal readonly record struct FleetClockSample( double AchievedWarp, int PendingTicks, double DiscardedTicks ) {
+    internal bool Behind => PendingTicks > 0 || DiscardedTicks >= 1;
+}
 
 internal sealed class FleetClock {
     internal const float DefaultSpeed = 1, MinSpeed = .125f, MaxSpeed = 256;
@@ -27,23 +30,53 @@ internal sealed class FleetClock {
     }
 
     private double _remaining;
+    // Ticks a frame the work budget has let through lately, while the simulation runs behind the clock; infinite while
+    // it keeps up. Capping each frame at this steady pace advances the world the same distance every frame, where
+    // stopping wherever the budget ran out moved it in uneven jumps that made routes and contacts shudder at high speed.
+    private double _pace = double.PositiveInfinity;
     internal float Interpolation => (float)Math.Clamp( _remaining / FleetSimulation.StepSeconds, 0, 1 );
-    internal void Reset( ) => _remaining = 0;
+    internal FleetClockSample Sample { get; private set; }
+    internal void Reset( ) {
+        _remaining = 0;
+        _pace = double.PositiveInfinity;
+        Sample = default;
+    }
 
     internal float Advance( FleetSimulation fleet, double elapsed, float speed, bool paused, Action? afterStep = null, TimeSpan workBudget = default ) {
-        if ( paused ) return 0;
+        if ( paused ) {
+            Sample = new( 0, (int)(_remaining / FleetSimulation.StepSeconds), 0 );
+            return 0;
+        }
         double scaled = Math.Clamp( elapsed, 0, 0.125 ) * speed;
+        double requested = _remaining + Math.Max( elapsed, 0 ) * speed;
         _remaining = Math.Min( _remaining + scaled, 1536 * FleetSimulation.StepSeconds );
-        long started = workBudget > TimeSpan.Zero ? Stopwatch.GetTimestamp( ) : 0;
-        int steps = 0;
-        while ( steps < 768 && _remaining >= FleetSimulation.StepSeconds ) {
+        bool budgeted = workBudget > TimeSpan.Zero;
+        // Running behind, the clock gives up the time it cannot make up rather than banking it: a bank of a thousand
+        // ticks kept the world racing on for a second after the speed came down.
+        if ( budgeted && double.IsFinite( _pace ) ) _remaining = Math.Min( _remaining, Math.Max( 2 * scaled, 2 * FleetSimulation.StepSeconds ) );
+        double discardedTicks = Math.Max( 0, requested - _remaining ) / FleetSimulation.StepSeconds;
+        long started = budgeted ? Stopwatch.GetTimestamp( ) : 0;
+        int steps = 0, cap = budgeted && double.IsFinite( _pace ) ? (int)Math.Clamp( Math.Ceiling( _pace ), 1, 768 ) : 768;
+        bool outOfTime = false;
+        while ( steps < cap && _remaining >= FleetSimulation.StepSeconds ) {
             fleet.Step( );
             afterStep?.Invoke( );
             ++steps;
             _remaining -= FleetSimulation.StepSeconds;
-            if ( started != 0 && Stopwatch.GetElapsedTime( started ) >= workBudget ) break;
+            if ( started != 0 && Stopwatch.GetElapsedTime( started ) >= workBudget ) {
+                outOfTime = true;
+                break;
+            }
         }
-        return (float)(steps * FleetSimulation.StepSeconds);
+        if ( budgeted ) {
+            if ( outOfTime ) _pace = double.IsFinite( _pace ) ? .8 * _pace + .2 * steps : steps;
+            // A frame that ran its whole pace in time lets the pace grow, until the clock catches up and the cap lifts.
+            else if ( double.IsFinite( _pace ) )
+                _pace = _remaining < FleetSimulation.StepSeconds ? double.PositiveInfinity : _pace * 1.05 + 1;
+        }
+        double simulated = steps * FleetSimulation.StepSeconds;
+        Sample = new( elapsed > 0 ? simulated / elapsed : 0, (int)(_remaining / FleetSimulation.StepSeconds), discardedTicks );
+        return (float)simulated;
     }
 }
 
@@ -76,6 +109,8 @@ internal sealed partial class FleetSimulation {
         // How fast a campaign formation is swinging round, in radians a second.
         internal float Spin;
         internal Order Order;
+        // AUTO work for prospectors, freighters and tankers (see Automation.cs).
+        internal bool Automated;
     }
 
     internal struct Order {
@@ -87,6 +122,7 @@ internal sealed partial class FleetSimulation {
         internal int Enemy, ServiceTicks;
         // Friendly fuel rendezvous target plus one; generation guards reused ship slots.
         internal int FuelTarget, FuelGeneration;
+        internal FleetBattler.Orbits.TransitObjective Objective;
         // A contact too far off to chase straight (see FleetCombat.LongChase), plus one. The order flies a planned
         // transfer to the contact's planet and becomes an attack once the contact is within reach (see FollowPursuit).
         internal int Pursuit;
@@ -97,14 +133,20 @@ internal sealed partial class FleetSimulation {
         internal float HoldPhase, HoldRadius;
     }
 
-    internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false ) {
+    internal FleetSimulation( int ships, uint seed, bool rivalPatrol = false, int system = 0, bool battle = false, bool frontier = false,
+        bool? classicBoard = null ) {
         if ( ships is < 2 or > MaxShips ) throw new ArgumentOutOfRangeException( nameof(ships) );
         if ( (uint)system >= CelestialSystem.Systems.Length ) throw new ArgumentOutOfRangeException( nameof(system) );
         PlayerFaction.Join( this );
         SystemIndex = system;
         Frontier = frontier;
-        _bodyStore = new BodyStore( frontier ? (system == 0 ? CelestialSystem.BodyCount : CelestialSystem.FrontierBodyCount) : CelestialSystem.OuterBelt );
+        // classicBoard keeps a generated system on the compact board (Sol and Proxima are always true scale); null
+        // takes scale.json's star-systems default. The campaign hands the choice on to every system it opens.
+        ClassicBoard = classicBoard ?? !SolarCatalog.Scale.StarSystemsTrueScale;
+        _physical = frontier ? SystemCatalog.For( system, ClassicBoard ) : null;
+        _bodyStore = new BodyStore( _physical?.Count ?? (frontier ? CelestialSystem.FrontierBodyCount : CelestialSystem.OuterBelt) );
         _seed = seed;
+        _campaignSeed = seed;
         _rivalPatrol = rivalPatrol;
         int capacity = frontier ? FrontierCapacity : ships + WingGoal * WingSize;
         _squads = new SquadStore( frontier ? FrontierCapacity : 2 * SquadsPerFaction + WingGoal );
@@ -113,16 +155,16 @@ internal sealed partial class FleetSimulation {
         int cyan = frontier ? 3 : (ships + 1) / 2;
         int largestSquad = (cyan + SquadsPerFaction - 1) / SquadsPerFaction;
         float formationRadius = MathF.Ceiling( MathF.Sqrt( largestSquad * 1.6f ) ) * Pitch;
-        BoardRadius = Solar ? AuKm : MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
-        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius, bounded: !Solar );
+        BoardRadius = TrueScale ? AuKm : MathF.Max( 92 + Math.Min( system, CelestialSystem.AuthoredCount - 1 ) * 12, formationRadius * 2.85f + 22 );
+        _grid = new SpatialGrid( capacity, NavigationRadius, ShipMotionSystem.AvoidRadius, bounded: !TrueScale );
         _weapons = new WeaponSystem( _ships, _squads, _grid, _effects, this, frontier );
         _clearance = new BodyClearance( _bodyStore.Count, BodyClassOf, BodyParent );
-        _traffic = frontier && !Solar ? new TrafficSense( capacity, NavigationRadius ) : null;
+        _traffic = frontier && !TrueScale ? new TrafficSense( capacity, NavigationRadius ) : null;
         _motion = new ShipMotionSystem( _ships, _grid, this, _clearance, capacity, _squads.Capacity, _traffic );
         _tactics = new TacticalPicture( capacity, _squads.Capacity + _bodyStore.Count + 1 );
         _siteProbe = new int[_bodyStore.Count];
         _siteProbeFacility = new PlanetFacility[_bodyStore.Count];
-        if ( Solar ) {
+        if ( TrueScale ) {
             OpenSolFlight( capacity );
             SolPoses( SolSeconds( 0 ), _bodyStore.Poses );
         }
@@ -132,10 +174,12 @@ internal sealed partial class FleetSimulation {
         Site = new( BoardRadius * 0.14f, -BoardRadius * 0.07f );
         SiteRadius = MathF.Max( 8, BoardRadius * 0.093f );
         if ( frontier ) {
-            if ( Solar ) OpenFrontier( );
+            if ( IsSol ) OpenFrontier( );
             else {
                 var contact = system switch { 3 => FactionId.Compact, 4 or 5 => FactionId.Consortium, _ => FactionId.Merchants };
-                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + new Vector2( 30, 5 ), HullRole.Freighter );
+                // At true scale a berth is the body's parking orbit, kilometres out; a board keeps its fixed offset.
+                var berth = TrueScale ? new Vector2( OrbitRadius( 2, 1 ), 0 ) : new Vector2( 30, 5 );
+                int merchant = AddSquad( 1, (int)contact, _bodyStore.Poses[2].Center + berth, HullRole.Freighter );
                 Park( merchant, 2 );
                 if ( system >= 3 ) {
                     var visitor = contact == FactionId.Compact ? FactionId.Consortium : FactionId.Compact;
@@ -154,7 +198,7 @@ internal sealed partial class FleetSimulation {
     internal int WorldTick => _ephemerisEpoch + Tick;
 
     internal void AlignEphemeris( int campaignTick ) {
-        if ( ExpeditionArrived || Solar ) return;
+        if ( ExpeditionArrived || IsSol ) return;
         _ephemerisEpoch = campaignTick - Tick;
         RematchOrbits( );
     }
@@ -166,7 +210,7 @@ internal sealed partial class FleetSimulation {
         EvaluateBodies( WorldTick, _bodyStore.Poses );
         _bodyStore.Poses.CopyTo( _bodyStore.PreviousPoses, 0 );
         if ( !Frontier ) return;
-        if ( Solar ) {
+        if ( TrueScale ) {
             ReplanSol( );
             return;
         }
@@ -186,7 +230,7 @@ internal sealed partial class FleetSimulation {
 
     // Body poses at a world tick. Campaign scenarios read the ephemeris on the campaign calendar.
     private void EvaluateBodies( int worldTick, Span<BodyPose> bodies ) {
-        if ( Solar ) SolPoses( SolSeconds( worldTick ), bodies );
+        if ( TrueScale ) SolPoses( SolSeconds( worldTick ), bodies );
         else CelestialSystem.Evaluate( SystemIndex, CalendarTick( worldTick ), BoardRadius, bodies, Frontier, MoonPacing );
     }
 
@@ -195,8 +239,8 @@ internal sealed partial class FleetSimulation {
     // Everything else turns once per rotationHours of world time (fallbackHours outside Sol), which keeps fast spinners
     // such as Jupiter from strobing at high game speed.
     internal float BodySpin( int body, float interpolation, float fallbackHours ) {
-        if ( !Solar ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
-        ref readonly var catalog = ref SolarCatalog.Get( body );
+        if ( !TrueScale ) return SolarCatalog.SpinRadians( WorldTick, interpolation, fallbackHours );
+        ref readonly var catalog = ref CatalogBody( body );
         if ( !catalog.Synchronous ) return SolarCatalog.SpinRadians( WorldTick, interpolation, catalog.RotationHours );
         // A locked moon turns its longitude zero toward its planet, wherever their true orbits put the two.
         var toPlanet = WorldPoint.Delta( VisualBody( catalog.Parent, interpolation ).Center, VisualBody( body, interpolation ).Center );
@@ -228,10 +272,18 @@ internal sealed partial class FleetSimulation {
     internal int SystemIndex { get; }
     internal bool CanChartSystem( int system ) => (uint)system < CelestialSystem.Systems.Length &&
         (!Frontier || system == 0 || AstrometryUpgrade);
-    internal bool Solar => Frontier && SystemIndex == 0;
-    internal string BodyName( int body ) => _bodyNames[body] ?? (Solar ? SolarCatalog.Get( body ).Name : CelestialSystem.Name( SystemIndex, body ));
+    // The system's true-scale catalogue and ephemeris in the campaign (see SystemCatalog), or null on a classic board.
+    private readonly SystemCatalog? _physical;
+    // Physics: this system is flown at true scale, in kilometres, on its ephemeris.
+    internal bool TrueScale => _physical is not null;
+    // Story: this is Sol in the campaign, with the homeworld's industry, the first crossing's departure and Sol's named
+    // moons. Kept apart from TrueScale, so a second true-scale system needs no Sol checks.
+    internal bool IsSol => Frontier && SystemIndex == 0;
+    internal SystemCatalog Physical => _physical ?? throw new InvalidOperationException( "This system is not flown at true scale." );
+    internal ref readonly SolarBody CatalogBody( int body ) => ref Physical.Get( body );
+    internal string BodyName( int body ) => _bodyNames[body] ?? (TrueScale ? CatalogBody( body ).Name : CelestialSystem.Name( SystemIndex, body ));
     internal BodyClass BodyClassOf( int body ) {
-        if ( Solar ) return SolarCatalog.Get( body ).Class;
+        if ( TrueScale ) return CatalogBody( body ).Class;
         var profile = Exoplanets.Get( SystemIndex );
         return body switch {
             0 => BodyClass.Star, 3 => BodyClass.Moon,
@@ -243,7 +295,7 @@ internal sealed partial class FleetSimulation {
 
     // The body a body orbits: the star (0) for a planet, the planet for a moon. Off the solar chart the one moon circles
     // the rocky world.
-    internal int BodyParent( int body ) => body == 0 ? 0 : Solar ? SolarCatalog.Get( body ).Parent : body == 3 ? 1 : 0;
+    internal int BodyParent( int body ) => body == 0 ? 0 : TrueScale ? CatalogBody( body ).Parent : body == 3 ? 1 : 0;
 
     internal string BodyClassName( int body ) {
         var profile = Exoplanets.Get( SystemIndex );
@@ -254,7 +306,7 @@ internal sealed partial class FleetSimulation {
             BodyClass.Moon => "MOON", _ => "SMALL BODY"
         };
     }
-    internal string SystemName => Solar ? "SOLAR SYSTEM" : CelestialSystem.Systems[SystemIndex];
+    internal string SystemName => IsSol ? "SOLAR SYSTEM" : CelestialSystem.Systems[SystemIndex];
     internal ReadOnlySpan<BodyPose> Bodies => _bodyStore.Poses;
     internal BodyPose VisualBody( int body, float interpolation ) =>
         new( WorldPoint.Mix( _bodyStore.PreviousPoses[body].Center, _bodyStore.Poses[body].Center, interpolation ), _bodyStore.Poses[body].Radius );
@@ -293,6 +345,9 @@ internal sealed partial class FleetSimulation {
         return squad.Alive == 0 ? squad.Center : sum.Mean( squad.Alive );
     }
 
+    // A ship flying an order of its own rather than its squad's.
+    internal bool FliesAlone( int ship ) => (uint)ship < (uint)Count && _ships.Orders[ship].Detached;
+
     private Order EffectiveOrder( FleetSelection selected ) => selected.IsShip && _ships.Orders[selected.Ship].Detached
         ? _ships.Orders[selected.Ship] : _squads[selected.Squad].Order;
 
@@ -319,7 +374,7 @@ internal sealed partial class FleetSimulation {
             target += RotateSlot( _ships.Offsets[selected.Ship], _squads[selected.Squad].Direction );
         return new( WorldPoint.DistanceSquared( Center( selected ), target ) > 1 ? FlightOrder.Move : FlightOrder.Idle, target, -1, -1 );
     }
-    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector;
+    internal static bool UsesHaulerModel( HullRole role ) => role is HullRole.Miner or HullRole.Freighter or HullRole.Colony or HullRole.Prospector or HullRole.Tanker;
 
     internal int ActiveFrigates {
         get {
@@ -401,8 +456,38 @@ internal sealed partial class FleetSimulation {
         order.Construction = 0;
         order.Service = ServiceOrder.None;
         order.Settlement = false;
+        if ( TrueScale && IsPlayerSquad( selected.Squad ) && !_stepping && !_dutyOrder ) {
+            order.Objective = NavigationObjective;
+            if ( !CanReplaceOrbit( selected, order ) ) return false;
+        }
         SetOrder( selected, order );
         return true;
+    }
+
+    // Why Orbit would refuse this unit and body right now, in words a notice can show, or null when it would take it.
+    internal string? OrbitBlock( FleetSelection selected, int body ) {
+        if ( (uint)body >= (uint)_bodyStore.Poses.Length ) return "NO SUCH BODY";
+        string name = BodyName( body );
+        if ( Frontier && !CanReach( selected, body ) ) {
+            if ( IsSol && body == CelestialSystem.OuterBelt ) return $"{name} NEEDS THE LONG BURN DRIVE / RESEARCH IT FIRST";
+            float au = SolarCatalog.AuOf( Physical.HeliocentricAxis( body ) );
+            float reach = SolarCatalog.Scale.UnpoweredReachAu * Flight( selected.Squad ).Range;
+            return $"{name} IS {au:0.0} AU OUT, PAST THIS HULL'S {reach:0.0} AU REACH / RESEARCH LONG BURN DRIVE";
+        }
+        if ( !TrueScale || !IsPlayerSquad( selected.Squad ) || _stepping || _dutyOrder ) return null;
+        var order = OrbitalOrder( selected, body, survey: false );
+        order.Construction = 0;
+        order.Service = ServiceOrder.None;
+        order.Settlement = false;
+        order.Objective = NavigationObjective;
+        var block = ReplaceOrbitBlock( selected, order, out int ship );
+        string who = ship >= 0 ? ShipName( ship ) ?? "A SHIP" : "A SHIP";
+        return block switch {
+            Orbits.OrbitPreviewBlock.Burning => $"{who} IS MID-BURN / ORDER {name} AGAIN WHEN THE BURN ENDS",
+            Orbits.OrbitPreviewBlock.NoRoute => $"NO TRANSFER TO {name} FROM HERE NOW / TRY AGAIN LATER OR FROM ORBIT",
+            Orbits.OrbitPreviewBlock.Propellant => $"{who} LACKS PROPELLANT FOR {name} / REFUEL AT A DEPOT OR TANKER",
+            _ => null
+        };
     }
 
     private Order OrbitalOrder( FleetSelection selected, int body, bool survey ) {
@@ -421,9 +506,12 @@ internal sealed partial class FleetSimulation {
         if ( (uint)selected.Squad >= (uint)SquadCount ||
              selected.IsShip && ((uint)selected.Ship >= (uint)Count || _ships.SquadOf[selected.Ship] != selected.Squad) )
             throw new ArgumentOutOfRangeException( nameof(selected) );
+        // A player's order takes the squad off AUTO; automation's own orders and the step's don't.
+        if ( !_stepping && !_dutyOrder ) _squads[selected.Squad].Automated = false;
+        if ( TrueScale && IsPlayerSquad( selected.Squad ) ) order.Objective = NavigationObjective;
         if ( selected.IsShip ) {
             _ships.Orders[selected.Ship] = order;
-            if ( Solar ) PlanSol( selected );
+            if ( TrueScale ) PlanSol( selected );
             RefreshSurveys( );
             return;
         }
@@ -436,19 +524,26 @@ internal sealed partial class FleetSimulation {
         // from where that ship already is.
         for ( int i = squad.First; i < squad.First + squad.Count; ++i )
             _ships.Orders[i] = new Order { Rejoining = Frontier && squad.Alive > 1 && (_ships.Orders[i].Detached || _ships.Orders[i].Rejoining) };
-        if ( Solar ) PlanSol( selected );
+        if ( TrueScale ) PlanSol( selected );
         RefreshSurveys( );
     }
 
     // The orbit a group of count ships, or a facility, holds about body. In Sol that is the body's parking orbit, high
     // above a giant planet, so every orbit a site or a squad holds there is one a ship can actually reach.
     internal float OrbitRadius( int body, int count ) =>
-        (Solar ? SolParking( body, 0 ) : _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6) +
+        (TrueScale ? SolParking( body, 0 ) : _bodyStore.Poses[body].Radius * (body == 2 ? 2.4f : 1.35f) + 6) +
         (count == 1 ? 0 : MathF.Sqrt( count ) * Pitch * 0.55f);
 
     // One fixed tick. The phases always run in this order, and the replay hash depends on it: later phases see what
     // earlier ones wrote this tick. New work joins a named phase rather than reordering them.
     internal void Step( ) {
+        bool stepping = _stepping;
+        _stepping = true;
+        try { AdvanceTick( ); }
+        finally { _stepping = stepping; }
+    }
+
+    void AdvanceTick( ) {
         // Faction AI: the skirmish rival picks targets before anything moves.
         if ( !Frontier ) UpdateRival( );
         // Ephemeris: body poses for the new tick.
@@ -469,6 +564,7 @@ internal sealed partial class FleetSimulation {
         AdvanceIndustry( );
         AdvanceShipService( );
         AdvanceFuelRendezvous( );
+        AdvanceAutomation( );
         ++Tick;
         // Campaign events, dispatches and the Proxima receiver, which read the finished tick.
         AdvanceFrontier( );
@@ -554,7 +650,7 @@ internal sealed partial class FleetSimulation {
             ref readonly var squad = ref _squads[i];
             var tint = Factions.ShipTint( (FactionId)squad.Faction );
             var hull = Frontier ? GameCatalog.Hull( squad.Role ) : null;
-            float displayScale = (hull?.Scale ?? (scout ? 0.75f : 1f)) * (Solar ? SolarCatalog.Scale.ShipSize : 1);
+            float displayScale = (hull?.Scale ?? (scout ? 0.75f : 1f)) * (TrueScale ? SolarCatalog.Scale.ShipSize : 1);
             int exhaust = Frontier ? (int)squad.Design.Exhaust( squad.Role ) : 0;
             int hullPoints = hull?.HitPoints ?? HullCapacity;
             int end = squad.First + squad.Count;
@@ -565,8 +661,8 @@ internal sealed partial class FleetSimulation {
                 if ( highlighted ) color.W = 1.66f;
                 var place = VisualPosition( ship, interpolation );
                 destination[!roleCounts.IsEmpty ? roleOffsets[(int)squad.Role]++ : frigate ? frigateIndex++ : scout ? scoutIndex++ : miner ? minerIndex++ : index++] = new( place - origin,
-                    interpolation == 1 ? _ships.Headings[ship] : Vector2.Normalize( Vector2.Lerp( _ships.PreviousHeadings[ship], _ships.Headings[ship], interpolation ) ), color,
-                    new Vector4( _ships.Thrust[ship], exhaust + (ship % 173) / 173f,
+                    DrawnHeading( ship, interpolation ), color,
+                    new Vector4( DrawnThrust( ship, interpolation ), exhaust + (ship % 173) / 173f,
                         displayScale, (float)_ships.Hull[ship] / hullPoints + (highlighted ? 2 : 0) ), new Vector4( (float)(place.Z - origin.Z), 0, 0, 0 ) );
             }
         }
@@ -582,20 +678,36 @@ internal sealed partial class FleetSimulation {
             Append( (uint)_ephemerisEpoch );
             Append( (uint)OreRoyalty );
             foreach ( var project in PlayerFaction.Projects ) Append( (uint)project );
+            foreach ( var (shelved, kept) in PlayerFaction.ShelvedResearch ) { Append( (uint)shelved ); Append( (uint)kept.Work ); Append( (uint)kept.Science ); }
             Append( (uint)_pirateControl ); Append( (uint)(_pirateControl >> 32) );
             foreach ( byte damage in _sites.Damage ) Append( damage );
             Append( (uint)_reservedTravelBerths ); Append( (uint)_nextShipName );
             foreach ( int upgrade in _sites.Upgrades ) Append( (uint)upgrade );
+            foreach ( byte level in _sites.Levels ) Append( (uint)level );
+            foreach ( bool idle in _sites.Idle ) Append( idle ? 1u : 0u );
+            foreach ( int pressure in _deskPressure ) Append( (uint)pressure );
+            foreach ( int supply in _deskSupply ) Append( (uint)supply );
             foreach ( var hull in WarshipBlueprints ) AppendDesign( Blueprint( hull ) );
+            AppendCivilFits( Append );
             Append( _expeditionArrived ? 1u : 0u ); Append( _expeditionDeparted ? 1u : 0u );
             Append( (uint)_nextPatrol ); Append( PaidPatrol ? 1u : 0u );
             Append( (uint)_nextFleetId ); Append( (uint)_raidTick ); Append( (uint)_raidsLaunched );
             Append( (uint)_deposits ); Append( (uint)(_deposits >> 32) ); Append( _secured ? 1u : 0u );
+            AppendFood( Append );
+            AppendOrganizations( Append );
+            AppendFreight( Append );
+            AppendVoyages( Append );
             Append( DriveUpgrade ? 1u : 0u ); Append( HabitationUpgrade ? 1u : 0u ); Append( AstrometryUpgrade ? 1u : 0u );
             Append( EscortsUpgrade ? 1u : 0u ); Append( FusionUpgrade ? 1u : 0u );
             Append( (uint)PiracyCycles ); Append( (uint)PirateOreLost ); Append( (uint)PirateEnergyLost );
             Append( (uint)MerchantAgreement ); Append( (uint)MerchantShipments );
+            foreach ( var progress in RivalStandings ) {
+                Append( (uint)progress.Deadline );
+                Append( progress.Winner is { } winner ? (uint)winner + 1 : 0 );
+                Append( progress.PlayerCompleted ? 1u : 0u );
+            }
             Append( account ? (uint)Energy : 0 ); Append( (uint)ShipsLaunched ); Append( (uint)CorvettesLaunched ); Append( (uint)_researchWork ); Append( ActiveResearch is { } topic ? (uint)topic + 1 : 0 );
+            Append( (uint)_researchScience ); Append( unchecked((uint)_oreCarry) ); Append( unchecked((uint)_energyCarry) ); Append( (uint)_scienceCarry );
             for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
                 Append( (uint)_yardQueues.ReadyTick[body] ); Append( (uint)_yardQueues.Size( body ) );
                 foreach ( var order in YardQueue( body ) ) {
@@ -605,7 +717,10 @@ internal sealed partial class FleetSimulation {
                 foreach ( var facility in Facilities ) {
                     var site = Construction( body, facility );
                     Append( (uint)(site.Worker?.Squad ?? -1) ); Append( (uint)(site.Worker?.Ship ?? -1) );
-                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u );
+                    AppendVector( site.Orbit ); Append( site.Working ? 1u : 0u ); Append( site.Paused ? 1u : 0u );
+                    if ( SiteRemaining( body, facility ) > 0 && site.Paid is { } cost ) {
+                        Append( (uint)cost.Ore ); Append( (uint)cost.Energy ); Append( (uint)cost.Science );
+                    }
                 }
             }
         }
@@ -643,8 +758,13 @@ internal sealed partial class FleetSimulation {
         return hash;
 
         void AppendDesign( ShipDesign design ) {
-            Append( (uint)design.Weapon ); Append( design.Plating ? 1u : 0u ); Append( (uint)design.Shielding );
+            Append( (uint)design.Weapon ); Append( (uint)design.Plates ); Append( (uint)design.Shielding );
             Append( (uint)design.Computer ); Append( (uint)design.Reactor ); Append( (uint)design.Drive );
+            // Fittings only join the hash once a design carries any, so older runs keep their hashes.
+            var fit = design.Fit;
+            if ( !fit.IsStandard ) { Append( 0x46495400u ); Append( fit.Tanks | (uint)fit.Engine << 8 | (uint)fit.Hold << 16 | (uint)fit.Gear << 24 ); }
+            // Hardpoints likewise only join once one is filled.
+            if ( design.Mounts != 0 ) { Append( 0x4D4E5400u ); Append( (uint)design.Mounts ); Append( (uint)(design.Mounts >> 32) ); }
         }
 
         void AppendOrder( Order order ) {
@@ -738,7 +858,7 @@ internal sealed partial class FleetSimulation {
         if ( squadIndex == SquadCount ) Count += count;
         _squads.Place( squadIndex, new Squad { First = first, Count = count, Alive = count, Faction = faction, Home = center, Center = center,
             FleetId = ++_nextFleetId, Role = role, Design = design, Anchor = center, Direction = heading, Order = new Order { Target = center } } );
-        if ( Solar )
+        if ( TrueScale )
             for ( int i = first; i < first + count; ++i ) PlaceSolShip( i, role, faction );
         return squadIndex;
     }

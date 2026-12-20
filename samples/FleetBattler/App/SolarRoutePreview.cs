@@ -29,12 +29,14 @@ internal sealed class SolarRoutePreview {
         double now = fleet.SolNow - (1 - (double)interpolation) * 60 * Pacing.CalendarMinutesPerTick;
         bool sameOrder = _fleet == fleet && _unit == unit && _body == plan.Body && _target == plan.Target && _order == plan.Order;
         bool burning = fleet.SolRouteBurning( unit );
-        if ( !sameOrder || _count == 0 || (!burning && (_phase != phase || (wall >= _refreshAfter && now != _forecastAt))) ) {
+        bool attack = plan.Order == FlightOrder.Attack;
+        if ( !sameOrder || wall >= _refreshAfter && now != _forecastAt &&
+             (!burning || _count < 2) || !attack && _phase != phase && wall >= _refreshAfter ) {
             (_fleet, _unit, _body, _target, _order, _phase) = (fleet, unit, plan.Body, plan.Target, plan.Order, phase);
             _count = fleet.SampleRoute( unit, _points, out _destination, out _, interpolation, _times, _anchors );
             _forecastAt = now;
             _sampledAt = fleet.SolNow;
-            _refreshAfter = wall + 125;
+            _refreshAfter = wall + (attack ? 750 : 200);
         }
         if ( _count < 2 ) return 0;
         // Near a planet the route is drawn about the planet as it stood when it was sampled; move it on with the planet
@@ -47,7 +49,7 @@ internal sealed class SolarRoutePreview {
         int count = 0;
         WorldPoint from = ship;
         bool outsideRing = false;
-        if ( camera.HalfHeight < 25_000 && MathF.Abs( shipPixel.X - viewport.X / 2 ) < viewport.X &&
+        if ( !attack && camera.HalfHeight < 25_000 && MathF.Abs( shipPixel.X - viewport.X / 2 ) < viewport.X &&
              MathF.Abs( shipPixel.Y - viewport.Y / 2 ) < viewport.Y ) {
             Span<WorldPoint> lead = stackalloc WorldPoint[8];
             double duration = fleet.SolRouteLead( unit, ship, camera.HalfHeight, lead, _anchors[1].Planet > 0 );

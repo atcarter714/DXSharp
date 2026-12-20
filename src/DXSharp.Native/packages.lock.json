@@ -4,9 +4,9 @@
     "net10.0-windows10.0.26100": {
       "Microsoft.Direct3D.D3D12": {
         "type": "Direct",
-        "requested": "[1.620.2, 1.620.2]",
-        "resolved": "1.620.2",
-        "contentHash": "qSho5Lzlw6UjIHa/nEVwWK/gE2Mt7q7N2bixymflJ5QcvCWRqpatUuhkXWyW7AHex8K6yZyaEHyqx9xmXL5KLA=="
+        "requested": "[1.722.1-preview, )",
+        "resolved": "1.722.1-preview",
+        "contentHash": "W0vAoiukHqLR4+SZo1VqMM1YtRfbE8y/IWfM6vn4ViZdt1UUSyiiHUWGdf/GR9c5wtgEYu6uqnWW+FlQdV4Mjg=="
       },
       "Microsoft.Windows.CsWin32": {
         "type": "Direct",
@@ -42,9 +42,9 @@
     "net11.0-windows10.0.26100": {
       "Microsoft.Direct3D.D3D12": {
         "type": "Direct",
-        "requested": "[1.620.2, 1.620.2]",
-        "resolved": "1.620.2",
-        "contentHash": "qSho5Lzlw6UjIHa/nEVwWK/gE2Mt7q7N2bixymflJ5QcvCWRqpatUuhkXWyW7AHex8K6yZyaEHyqx9xmXL5KLA=="
+        "requested": "[1.722.1-preview, )",
+        "resolved": "1.722.1-preview",
+        "contentHash": "W0vAoiukHqLR4+SZo1VqMM1YtRfbE8y/IWfM6vn4ViZdt1UUSyiiHUWGdf/GR9c5wtgEYu6uqnWW+FlQdV4Mjg=="
       },
       "Microsoft.Windows.CsWin32": {
         "type": "Direct",

@@ -17,6 +17,11 @@ on:
       - 'tests/InteropQualification/DirectStorage*.cs'
       - 'build/VerifyDirectStorage.ps1'
       - '.github/workflows/directstorage.yml'
+  workflow_call:
+    inputs:
+      runtime:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       runtime:
@@ -29,6 +34,10 @@ jobs:
   directstorage:
     runs-on: windows-2025
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['10','11']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -49,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           $project = 'tests/InteropQualification/InteropQualification.csproj'
-          $framework = 'net10.0-windows10.0.26100.0'
+          $framework = 'net${{ matrix.runtime }}.0-windows10.0.26100.0'
           dotnet build $project -c Release -f $framework -p:UseAppHost=true
           if ($LASTEXITCODE -ne 0) { throw 'Managed storage build failed.' }
           $output = (dotnet msbuild $project -p:Configuration=Release "-p:TargetFramework=$framework" -getProperty:TargetPath -nologo | Out-String).Trim()
@@ -71,6 +80,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: directstorage-native-abi
+          name: directstorage-native-abi-net${{ matrix.runtime }}
           path: artifacts/directstorage/1.4.0/native-abi.txt
           if-no-files-found: warn

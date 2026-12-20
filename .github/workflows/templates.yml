@@ -1,0 +1,36 @@
+name: DXSharp templates
+on:
+  push:
+    paths: ['templates/**', 'build/VerifyTemplates.ps1', '.github/workflows/templates.yml']
+  pull_request:
+    paths: ['templates/**', 'build/VerifyTemplates.ps1', '.github/workflows/templates.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['10', '11']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Pack, install, generate, build and execute WARP smoke tests
+        shell: pwsh
+        run: ./build/VerifyTemplates.ps1 -RuntimeMajor ${{ matrix.runtime }} -Smoke
+      - name: Pack installable artifact
+        if: matrix.runtime == '10'
+        run: dotnet pack templates/DXSharp.Templates.csproj -c Release -o artifacts/template-package
+      - uses: actions/upload-artifact@v4
+        if: matrix.runtime == '10'
+        with:
+          name: DXSharp.Templates
+          path: artifacts/template-package/*.nupkg
+          if-no-files-found: error

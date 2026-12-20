@@ -21,6 +21,9 @@ internal static class CelestialSystem {
             new( .34f, .74f ), new( .24f, .67f ), new( .72f, .64f ),
             new( .24f, .31f ), new( .57f, .19f ), new( .81f, .37f )
         ];
+        // Proxima Centauri is the nearest star to Sol, about 4.24 light-years off, so no generated star sits nearer to Sol
+        // than it does, with room to spare for the stars' heights off the plane.
+        float clear = Vector2.Distance( positions[0], positions[1] ) * 1.15f;
         var random = new Random( 2184 );
         while ( positions.Count < SystemCount ) {
             float radius = .13f + .34f * MathF.Sqrt( random.NextSingle() );
@@ -28,7 +31,8 @@ internal static class CelestialSystem {
             float angle = arm + radius * 8.7f + (random.NextSingle() - .5f) * .98f;
             var (sine, cosine) = MathF.SinCos( angle );
             var point = new Vector2( .5f + cosine * radius, .5f + sine * radius );
-            if ( positions.All( other => Vector2.DistanceSquared( point, other ) >= .020f * .020f ) )
+            if ( Vector2.DistanceSquared( point, positions[0] ) >= clear * clear &&
+                 positions.All( other => Vector2.DistanceSquared( point, other ) >= .020f * .020f ) )
                 positions.Add( point );
         }
         return positions.ToArray();
@@ -122,11 +126,11 @@ internal static class CelestialSystem {
             body.Radius > 0 ? MathF.Max( pixels, minPixels ) : pixels, clip.Z / clip.W );
     }
 
-    internal static float MinBodyPixels( bool solar, int body ) {
-        if ( !solar ) return 0;
+    internal static float MinBodyPixels( FleetSimulation fleet, int body ) {
+        if ( !fleet.TrueScale ) return 0;
         // Give the discs a readable hierarchy on the system map. Their physical radii take over as the camera closes in.
         float pixels = SolarCatalog.Scale.MinBodyPixels;
-        return SolarCatalog.Get( body ).Class switch {
+        return fleet.CatalogBody( body ).Class switch {
             BodyClass.Star => pixels * 5,
             BodyClass.GasGiant or BodyClass.IceGiant => pixels * 2.5f,
             BodyClass.Terrestrial or BodyClass.SuperEarth => pixels * 1.6f,
@@ -139,7 +143,9 @@ internal enum BodyClass { Star, Terrestrial, SuperEarth, IceGiant, GasGiant, Moo
 
 internal readonly record struct ExoplanetSystem( int Temperature, float StarRadius, float InnerAxis, float OuterAxis,
     float InnerPeriod, float OuterPeriod, float InnerRadius, float OuterRadius, float Eccentricity, float Phase,
-    BodyClass InnerClass, BodyClass OuterClass, int Habitability );
+    BodyClass InnerClass, BodyClass OuterClass, int Habitability,
+    // The physical star and orbits the board values are drawn from, which the true-scale system generator builds on.
+    float MassSolar = 1, float LuminositySolar = 1, float InnerAu = 1, float OuterAu = 3 );
 
 internal static class Exoplanets {
     private static readonly ExoplanetSystem[] Profiles = Enumerable.Range( 0, CelestialSystem.SystemCount )
@@ -167,7 +173,8 @@ internal static class Exoplanets {
             .033f + random.NextSingle() * .024f, .071f + random.NextSingle() * .041f,
             random.NextSingle() * .19f, random.NextSingle(),
             random.NextSingle() < .60f ? BodyClass.Terrestrial : BodyClass.SuperEarth,
-            random.NextSingle() < .60f ? BodyClass.IceGiant : BodyClass.GasGiant, score );
+            random.NextSingle() < .60f ? BodyClass.IceGiant : BodyClass.GasGiant, score,
+            MassSolar: mass, LuminositySolar: luminosity, InnerAu: innerAu, OuterAu: outerAu );
 
         float Period( float axis ) => 365.25636f * MathF.Sqrt( axis * axis * axis / mass );
     }

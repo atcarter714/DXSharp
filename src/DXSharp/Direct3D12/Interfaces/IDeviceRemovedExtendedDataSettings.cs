@@ -13,8 +13,8 @@ namespace DXSharp.Direct3D12 ;
 public interface IDeviceRemovedExtendedDataSettings: IInstantiable, IComIID,
 													 IDisposable, IAsyncDisposable {
 	// ---------------------------------------------------------------------------------
-	public new static Type ComType => typeof(ID3D12DeviceRemovedExtendedDataSettings) ;
-	public new static Guid IID => (ComType.GUID) ;
+	public static Type ComType => typeof(ID3D12DeviceRemovedExtendedDataSettings) ;
+	public static Guid IID => (ComType.GUID) ;
 	static ref readonly Guid IComIID.Guid {
 		[MethodImpl( MethodImplOptions.AggressiveInlining )] get {
 			ReadOnlySpan< byte > data = typeof(ID3D12DeviceRemovedExtendedDataSettings).GUID
@@ -49,7 +49,7 @@ internal class DeviceRemovedExtendedDataSettings: DisposableObject,
 	// ------------------------------------------------------------------------------------------
 	ComPtr< ID3D12DeviceRemovedExtendedDataSettings >? _comPtr ;
 	public virtual ID3D12DeviceRemovedExtendedDataSettings? ComObject => ComPointer?.Interface ;
-	public new ComPtr< ID3D12DeviceRemovedExtendedDataSettings >? ComPointer => 
+	public ComPtr< ID3D12DeviceRemovedExtendedDataSettings >? ComPointer => 
 		_comPtr ??= ComResources?.GetPointer<ID3D12DeviceRemovedExtendedDataSettings>( ) ;
 	// ------------------------------------------------------------------------------------------
 	

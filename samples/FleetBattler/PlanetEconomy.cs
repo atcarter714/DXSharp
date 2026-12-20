@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum PlanetFacility { Mine, Lab, Depot, Yard, Solar, Habitat, Observatory, Skimmer, SurfaceStore, OrbitalStore, Soletta, Platform, MassDriver }
+internal enum PlanetFacility { Mine, Lab, Depot, Yard, Solar, Habitat, Observatory, Skimmer, SurfaceStore, OrbitalStore, Soletta, Platform, MassDriver, Hydroponics, Greenhouse, Bioreactor, Datacenter, ComputeStation, SurfaceReactor }
 internal readonly record struct WingOrder( int Body, ShipDesign Design, int Duration, int Cost );
 internal readonly record struct SiteOrder( int Body, PlanetFacility Facility );
 
@@ -82,6 +82,9 @@ internal sealed partial class FleetSimulation {
         new( _sites.Survey[body], ExtractionRemaining( body ), Remaining( _sites[PlanetFacility.Lab][body] ), _sites.SurveyUnits[body], SurveyRequired,
             SurveyOrbits( body ), Found( body ) );
 
+    // Marks body as fully surveyed, as if a scout had finished mapping it, for tests that need the result and not the flight.
+    internal void CompleteSurveyForTest( int body ) => _sites.Survey[body] = SurveyRequired;
+
     // The find a completed survey of body turned up.
     private SurveyFind? Found( int body ) => _sites.Finds[body] == 0 ? null : SurveyProfile( body ).Finds[_sites.Finds[body] - 1];
 
@@ -96,7 +99,7 @@ internal sealed partial class FleetSimulation {
         return SurveyProfile( body ).OrbitsAt( rate );
     }
 
-    private int ScanRate( FleetSelection unit ) => IsScoutSquad( unit.Squad ) ? ScoutScanRate : 1;
+    private int ScanRate( FleetSelection unit ) => IsScoutSquad( unit.Squad ) ? Math.Max( 1, ScoutScanRate * WorkPercent( unit.Squad ) / 100 ) : 1;
 
     // How many more ticks an orbital survey of body needs once its unit is in its survey orbit, or the timed survey's
     // remaining ticks at a scan rate of 1.
@@ -111,12 +114,12 @@ internal sealed partial class FleetSimulation {
     // takes half a turn of the body (a Moon month, a Venus year) shared across the scanners, so the survey moves at
     // whichever of the two is slower.
     private float SurveyStep( int body, FleetSelection? unit ) {
-        if ( Solar && SolSystem.SphereOfInfluence[body] <= 0 )
+        if ( TrueScale && SolSystem.SphereOfInfluence[body] <= 0 )
             return (float)(Math.Tau * (SolSeconds( WorldTick + 1 ) - SolNow) / SolSystem.Period( body ));
-        float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+        float radius = unit is { } surveyor ? SurveyRadius( body, surveyor ) : TrueScale ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
         float sweep = OrbitRate( body, radius );
-        if ( !Solar || SolarCatalog.Get( body ).RotationHours is 0 ) return sweep;
-        double coverage = Math.Abs( SolarCatalog.Get( body ).RotationHours ) * 1800 / (unit is { } scanner ? ScanRate( scanner ) : ScoutScanRate);
+        if ( !TrueScale || CatalogBody( body ).RotationHours is 0 ) return sweep;
+        double coverage = Math.Abs( CatalogBody( body ).RotationHours ) * 1800 / (unit is { } scanner ? ScanRate( scanner ) : ScoutScanRate);
         double tick = SolSeconds( WorldTick + 1 ) - SolSeconds( WorldTick );
         return MathF.Min( sweep, (float)(SurveyOrbits( body ) * Math.Tau * tick / coverage) );
     }
@@ -231,8 +234,8 @@ internal sealed partial class FleetSimulation {
         projects[body] = 0;
         ref var site = ref Construction( body, facility );
         if ( site.Worker is { } worker ) ReleaseConstructor( body, facility, worker );
+        Refund( site.Paid ?? SitePlan( facility ).Cost );
         site = default;
-        Refund( Facility( facility ).Cost );
         return true;
     }
 
@@ -246,8 +249,8 @@ internal sealed partial class FleetSimulation {
 
     private void AdvancePlanets( ) {
         RefreshSurveys( );
-        int extraction = 0;
-        bool production = (Tick + 1) % EconomyInterval == 0;
+        int extraction = 0, science = 0;
+        bool production = (Tick + 1) % ProductionInterval == 0;
         for ( int body = 1; body < _bodyStore.Poses.Length; ++body ) {
             if ( _sites.SurveyUnits[body] is { } unit && InSurveyRange( unit, body ) ) {
                 if ( _sites.Survey[body] == 0 ) ++StartedScans;
@@ -273,14 +276,18 @@ internal sealed partial class FleetSimulation {
                     MarkSite( body, facility, _sites[facility][body] );
                 }
             }
-            if ( production ) extraction += ExtractionIncome( body, Tick + 1 );
-            if ( (Tick + 1) % ScienceInterval != 0 ) continue;
-            if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
-                Science + SiteOutput( body, PlanetFacility.Lab ) );
-            if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) Science = Math.Min( ResourceCapacity.Science,
-                Science + SiteOutput( body, PlanetFacility.Observatory ) );
+            if ( !production ) continue;
+            extraction += ExtractionIncome( body, Tick + 1 );
+            if ( _sites.Online( PlanetFacility.Lab, body, Tick + 1 ) ) science += SiteOutput( body, PlanetFacility.Lab );
+            if ( _sites.Online( PlanetFacility.Observatory, body, Tick + 1 ) ) science += SiteOutput( body, PlanetFacility.Observatory );
         }
-        if ( extraction > 0 ) Ore = Math.Min( ResourceCapacity.Ore, Ore + AfterRoyalty( extraction ) );
+        if ( !production ) return;
+        // Belt harvests are exempt from extraction royalties.
+        _lastBeltOre = Frontier ? BeltOreIncome() : 0;
+        int ore = AfterRoyalty( extraction ) + _lastBeltOre;
+        // Spare parts for the fleet and the off-world sites come out of the same settlement, so a lean week can draw stores down.
+        Ore = Math.Clamp( Ore + SettleProduction( ore - OreUpkeep, ref _oreCarry ), 0, ResourceCapacity.Ore );
+        SettleScience( science );
     }
 
     // One tick of an orbital survey: the unit sweeps the angle its berth turns through this tick, and progress is the
@@ -302,7 +309,7 @@ internal sealed partial class FleetSimulation {
         bits ^= bits >> 31;
         int find = profile.Draw( (bits >> 11) * (1.0 / (1ul << 53)) );
         _sites.Finds[body] = (byte)(find + 1);
-        Refund( profile.Finds[find].Reward );
+        Refund( Granted( profile.Finds[find].Reward ) );
         LastSurveyFind = profile.Finds[find];
     }
 
@@ -319,10 +326,10 @@ internal sealed partial class FleetSimulation {
     // the lead ship's parking orbit.
     private float SurveyRadius( int body, FleetSelection unit ) =>
         EffectiveOrder( unit ) is { Body: var host } order && host == body + 1 && order.Radius > 0 ? order.Radius
-            : Solar ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
+            : TrueScale ? SolParking( body, 0 ) : OrbitRadius( body, 1 );
 
     private bool InSurveyRange( FleetSelection unit, int body ) {
-        if ( Solar ) return SolSettledAt( unit, body );
+        if ( TrueScale ) return SolSettledAt( unit, body );
         ref readonly var group = ref _squads[unit.Squad];
         int first = unit.IsShip ? unit.Ship : group.First;
         int end = unit.IsShip ? first + 1 : first + group.Count;

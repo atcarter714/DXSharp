@@ -87,7 +87,7 @@ internal sealed partial class FleetSimulation {
     private const double SolCruiseScale = 1e-6;
 
     private (int X, int Y) TacticalPoint( WorldPoint at ) {
-        if ( !Solar ) return (TacticalFrame.Fix( at.X ), TacticalFrame.Fix( at.Y ));
+        if ( !TrueScale ) return (TacticalFrame.Fix( at.X ), TacticalFrame.Fix( at.Y ));
         int planet = SolPlanetSpace( at );
         return planet == 0
             ? (TacticalFrame.Fix( at.X * SolCruiseScale ), TacticalFrame.Fix( at.Y * SolCruiseScale ))
@@ -97,7 +97,7 @@ internal sealed partial class FleetSimulation {
     // Whether two points are close enough for a fight or a blockade: within reach on a board, in the same planet's space
     // in Sol, or within reach at the picture's scale between the planets.
     private bool WithinReach( WorldPoint a, WorldPoint b, float reach ) {
-        if ( !Solar ) return WorldPoint.DistanceSquared( a, b ) <= reach * reach;
+        if ( !TrueScale ) return WorldPoint.DistanceSquared( a, b ) <= reach * reach;
         var (ax, ay) = TacticalPoint( a );
         var (bx, by) = TacticalPoint( b );
         return TacticalFrame.Covers( new TacticalProbe { X = ax, Y = ay, Reach = TacticalFrame.Reach( reach ) }, new TacticalContact { X = bx, Y = by } );

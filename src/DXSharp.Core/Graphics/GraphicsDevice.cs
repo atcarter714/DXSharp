@@ -20,11 +20,13 @@ public sealed unsafe partial class GraphicsDevice : GraphicsObject {
     internal override ComReference Retain( ) => Native.Retain( );
     internal GraphicsDevice Clone( ) => new( Native.Clone( ), _options, AdapterName ) { DeviceIdentity = DeviceIdentity };
 
-    // The generated constant comes from the same pinned Agility metadata used to build Native.
+    // Target the preview SDK shipped with Core. Its metadata also contains the retail version.
+    private const uint AgilitySdkVersion = PInvoke.D3D12_PREVIEW_SDK_VERSION;
+
     // Query failure is returned unchanged; only E_NOINTERFACE permits the older API path.
     internal int QueryFeatureSupport( D3D12_FEATURE feature, void* data, uint size ) {
         if ( Native.TryQuery<ID3D12Device16>( typeof(ID3D12Device16).GUID, out var versioned ) ) {
-            using ( versioned ) return versioned!.Interface.CheckFeatureSupport1( feature, data, size, PInvoke.D3D12_SDK_VERSION );
+            using ( versioned ) return versioned!.Interface.CheckFeatureSupport1( feature, data, size, AgilitySdkVersion );
         }
         return Native.Interface.CheckFeatureSupport( feature, data, size );
     }
@@ -59,7 +61,7 @@ public sealed unsafe partial class GraphicsDevice : GraphicsObject {
             Guid deviceFactoryId = typeof(ID3D12DeviceFactory).GUID;
             string sdkPath = Path.Combine( AppContext.BaseDirectory, "D3D12" ) + Path.DirectorySeparatorChar;
             using var path = new Utf8String( sdkPath );
-            Results.Check( configuration.Interface.CreateDeviceFactory( PInvoke.D3D12_SDK_VERSION, new PCSTR( path.Pointer ), &deviceFactoryId, out nint deviceFactoryPointer ), "CreateDeviceFactory(Agility SDK)" );
+            Results.Check( configuration.Interface.CreateDeviceFactory( AgilitySdkVersion, new PCSTR( path.Pointer ), &deviceFactoryId, out nint deviceFactoryPointer ), "CreateDeviceFactory(Agility SDK)" );
             using var deviceFactory = ComOwner<ID3D12DeviceFactory>.Adopt( deviceFactoryPointer );
             if ( options.EnableDebugLayer ) {
                 Guid debugClass = new( "f2352aeb-dd84-49fe-b97b-a9dcfdcc1b4f" ), debugId = typeof(ID3D12Debug).GUID;

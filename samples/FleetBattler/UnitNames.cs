@@ -13,6 +13,9 @@ internal sealed partial class FleetSimulation {
     }
 
     internal string? FleetName( int squad ) => Frontier && ShipCount( squad ) > 0 ? _fleetNames.GetValueOrDefault( FleetId( squad ) ) : null;
+    internal string DefaultFleetName( int squad ) => $"FLEET {FleetId( squad ):D2}";
+    internal string FleetDisplayName( int squad ) => FleetName( squad ) ?? (FleetStrength( squad ) > 1
+        ? DefaultFleetName( squad ) : FirstShipName( squad ) ?? RoleName( Role( squad ) ));
 
     private int _nextShipName;
     internal static string RoleName( HullRole role ) => GameCatalog.Hull( role ).Name;

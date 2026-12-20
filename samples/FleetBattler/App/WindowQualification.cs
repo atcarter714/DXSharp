@@ -157,11 +157,11 @@ internal sealed class WindowQualification {
                         throw new InvalidOperationException( "Proxima stockpile qualification could not establish the expedition." );
                     var homeStores = (_player.Home.Ore, _player.Home.Energy, _player.Home.Science);
                     _player.QueueCampaignBriefings();
-                    var dispatchOffer = _player.Briefings.Single( offer => offer.Text == cache.Briefing );
+                    var dispatchOffer = _player.Decisions.Single( offer => offer.Text.Title == cache.Briefing.Title );
                     dispatchOffer.Accept!();
                     var cap = _player.Home.ResourceCapacity;
-                    var expected = (Math.Min( cap.Ore, homeStores.Ore + cache.Accept.Stores.Ore ), Math.Min( cap.Energy, homeStores.Energy + cache.Accept.Stores.Energy ),
-                        Math.Min( cap.Science, homeStores.Science + cache.Accept.Stores.Science ));
+                    var expected = (Math.Min( cap.Ore, homeStores.Ore + _player.Home.Granted( cache.Accept.Stores ).Ore ), Math.Min( cap.Energy, homeStores.Energy + _player.Home.Granted( cache.Accept.Stores ).Energy ),
+                        Math.Min( cap.Science, homeStores.Science + _player.Home.Granted( cache.Accept.Stores ).Science ));
                     if ( (remote.Ore, remote.Energy, remote.Science) != expected || (_player.Home.Ore, _player.Home.Energy, _player.Home.Science) != expected )
                         throw new InvalidOperationException( "The expedition cache must credit the faction's shared stores once." );
                 }
@@ -198,7 +198,7 @@ internal sealed class WindowQualification {
                 if ( _view.Navigator is not { Next: >= 0 } navigator )
                     throw new InvalidOperationException( "The system navigator needs an outward destination." );
                 float hudScale = HudCanvas.ScaleFor( _view.Viewport.Width, _view.Viewport.Height );
-                int arrowX = (int)(_view.Viewport.Width / 2f + 105 * hudScale);
+                int arrowX = (int)(_view.Viewport.Width / 2f + 121 * hudScale);
                 int arrowY = (int)(_view.Viewport.Height - 38 * hudScale);
                 nint arrow = (arrowY << 16) | (arrowX & 0xffff);
                 SendWindowMessage( window.Handle, LeftDownMessage, 1, arrow );
@@ -230,9 +230,9 @@ internal sealed class WindowQualification {
     }
 
     // Checks that the run as a whole covered what the script set out to cover.
-    internal void Finish( int frameSlotsUsed, FlightScreen flight ) {
-        if ( _resizeTest && frameSlotsUsed != 3 )
-            throw new InvalidOperationException( "Resize qualification did not exercise both frame slots." );
+    internal void Finish( int frameSlotsUsed, int frameSlotCount, FlightScreen flight ) {
+        if ( _resizeTest && frameSlotsUsed != (1 << frameSlotCount) - 1 )
+            throw new InvalidOperationException( "Resize qualification did not exercise every frame slot." );
         if ( _viewTest && (!flight.SawGalaxy || !flight.SystemsVisited.SetEquals( [0, 2] ) || _display.Active) )
             throw new InvalidOperationException( "View qualification did not exercise the galaxy, both systems, and fullscreen restoration." );
     }

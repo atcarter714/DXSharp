@@ -6,6 +6,9 @@ namespace FleetBattler;
 // body rotation and galaxy-map picking, run before the window opens.
 internal static class CampaignQualification {
 internal static void Run( ) {
+    VerifyWeeklyProductionAndRivals();
+    VerifyFundedResearch();
+    VerifyCommandFeedback();
     var assembly = new FleetSimulation( FleetSimulation.DefaultShips, 37, frontier: true, battle: false );
     assembly.StartScenario( ScenarioCatalog.Load( "assembly" ) );
     var damaged = new ExpeditionHull( HullRole.Corvette, default, 20, 0, 0, FleetStance.Passive, "SERVICE TEST" );
@@ -47,9 +50,12 @@ internal static void Run( ) {
     var staging = ScenarioCatalog.Load( "frontier" ) with { StartingSites = [PlanetFacility.Yard], Stores = new( 200, 200 ) };
     stagingFleet.StartScenario( staging );
     stagingFleet.PlayerFaction.Unlock( ResearchTopic.Fusion );
+    if ( stagingFleet.MissingCrossing is not { } gap || stagingFleet.LaunchBlock( [] ) != $"RESEARCH {ResearchCatalog.Current[gap].Name}" )
+        throw new InvalidOperationException( "Fusion alone must not launch the first crossing: its crossing research comes first." );
+    foreach ( var topic in ResearchCatalog.Current.Crossing ) stagingFleet.PlayerFaction.Unlock( topic );
     var crew = new CommandSelection( stagingFleet.Capacity );
     if ( stagingFleet.SelectExpedition( crew ) != 2 || stagingFleet.Depart( crew.Ships, stagingFleet.Tick ) is not { Hulls.Length: 2 } )
-        throw new InvalidOperationException( "A commissioned yard, fusion, and ready expedition pair must unlock the first crossing." );
+        throw new InvalidOperationException( "A commissioned yard, fusion, the crossing research and a ready expedition pair must unlock the first crossing." );
     int favorable = 0;
     for ( int system = CelestialSystem.AuthoredCount; system < CelestialSystem.SystemCount; ++system )
         if ( Exoplanets.Get( system ).Habitability >= 70 ) ++favorable;
@@ -85,9 +91,187 @@ internal static void Run( ) {
     view.ScreenBodies[mars] = new Vector4( 480, 300, 2, .5f );
     if ( view.WaitingDestination( frontier, voyager ) != view.ScreenBodies[mars] )
         throw new InvalidOperationException( "A pending departure must still mark the current position of its destination." );
+    VerifyMapAndOutliner( frontier, selected );
     VerifyCloseCamera( frontier );
     Console.WriteLine( "PASS: Awaiting departure marks the destination without emitting a route." );
     Console.WriteLine( $"PASS: Two corvettes repaired, 128 systems charted, {favorable} favorable generated worlds, first contact spawned." );
+}
+
+private static void VerifyCommandFeedback() {
+    var fleet = new FleetSimulation( 3, 37, frontier: true, battle: false );
+    var scenario = ScenarioCatalog.Load( "frontier" );
+    fleet.StartScenario( scenario with { StartingSites = [PlanetFacility.Lab, PlanetFacility.Yard, PlanetFacility.Skimmer], Stores = new( 200, 100, 80 ) } );
+    const int earth = FleetSimulation.Homeworld;
+    int jupiter = SolarCatalog.Find( "jupiter" );
+    var constructor = new FleetSelection( 1, fleet.FirstShip( 1 ) );
+    if ( !fleet.Orbit( constructor, jupiter ) ) throw new InvalidOperationException( "Jupiter's constructor order never reached flight planning." );
+    for ( int i = 0; i < 12 && !fleet.RouteExceedsRange( constructor ); ++i ) fleet.Step();
+    if ( fleet.Propellant( constructor ) is not { Fraction: > .99f } fuel || !fleet.RouteExceedsRange( constructor ) ||
+         fleet.RouteFuelRequired( constructor ) <= fuel.DeltaV || fleet.ArrivalForShip( constructor.Ship ).Status != ArrivalStatus.OutOfRange )
+        throw new InvalidOperationException( $"A full constructor's infeasible Jupiter route must report the computed fuel shortfall ({fleet.RoutePhase( constructor )}, {fleet.RouteFuelRequired( constructor ):F2})." );
+    double required = fleet.RouteFuelRequired( constructor );
+    fleet.PlayerFaction.Unlock( ResearchTopic.Drive );
+    fleet.Step(); // The orbital port applies the new drive to the same hull.
+    if ( !fleet.Orbit( constructor, jupiter ) ) throw new InvalidOperationException( "Long Burn Drive Jupiter order was refused." );
+    for ( int i = 0; i < 12 && fleet.DepartureTicks( constructor ) == 0; ++i ) fleet.Step();
+    if ( fleet.RouteExceedsRange( constructor ) || fleet.DepartureTicks( constructor ) <= 0 || fleet.ScheduledArrivalTicks( constructor ) <= 0 )
+        throw new InvalidOperationException( $"Long Burn Drive should let the first constructor schedule Jupiter ({fleet.RoutePhase( constructor )})." );
+
+    var corvette = new ExpeditionHull( HullRole.Corvette, default, 72, 0, 0, FleetStance.Normal, "ARROW" );
+    int first = fleet.Count;
+    fleet.ReceiveTravelHulls( [corvette, corvette with { Name = "LANCE" }], default, survey: false );
+    int squad = fleet.SquadronOf( first );
+    var selection = new CommandSelection( fleet.Capacity );
+    selection.Click( fleet, first, false, SelectionMode.Replace );
+    selection.Click( fleet, first + 1, false, SelectionMode.Add );
+    if ( !fleet.MergeFleets( selection.Ships ) || fleet.FleetDisplayName( squad ) != fleet.DefaultFleetName( squad ) ||
+         !fleet.RenameFleet( squad, "MARS PATROL" ) || fleet.ShipName( first ) != "ARROW" || fleet.ShipName( first + 1 ) != "LANCE" ||
+         fleet.ArrivalForSelection( selection.Ships ) is not { Status: ArrivalStatus.Parked, Body: earth } )
+        throw new InvalidOperationException( "A merged fleet needs its own name and the ships' real parking location." );
+
+    if ( !fleet.QueueShip( earth, HullBlueprint.Corvette ) ) throw new InvalidOperationException( "Brownout qualification could not queue a corvette." );
+    fleet.PlayerFaction.Energy = 0;
+    int remaining = fleet.ShipRemaining( earth );
+    fleet.Step();
+    var standard = fleet.SitePlan( PlanetFacility.Solar ).Cost;
+    var emergency = fleet.ConstructionCost( PlanetFacility.Solar );
+    if ( !fleet.PowerShortage || fleet.WeeklyPowerBalance >= 0 || fleet.YardPauseReason( earth ) is null ||
+         fleet.ShipRemaining( earth ) != remaining || emergency.Energy != 0 || emergency.Ore <= standard.Ore )
+        throw new InvalidOperationException( "A brownout must pause naval assembly and offer an ore-only solar recovery price." );
+    int ore = fleet.Ore;
+    if ( !fleet.BuildFacility( earth, PlanetFacility.Solar, new( 2, fleet.FirstShip( 2 ) ) ) || fleet.Ore != ore - emergency.Ore )
+        throw new InvalidOperationException( "A constructor must be able to buy emergency solar with ore." );
+    fleet.PlayerFaction.Energy = 30;
+    if ( !fleet.CancelSite( earth, PlanetFacility.Solar ) || fleet.Ore != ore || fleet.Energy != 30 )
+        throw new InvalidOperationException( "Cancelling emergency solar after power recovers must refund its actual price." );
+    fleet.Step();
+    if ( fleet.YardPauseReason( earth ) is not null || fleet.ShipRemaining( earth ) >= remaining )
+        throw new InvalidOperationException( "Naval assembly must resume when the grid has power." );
+    Console.WriteLine( $"PASS: Jupiter constructor ({required:F2} needed vs {fuel.DeltaV:F2} km/s, scheduled with Long Burn Drive), separate fleet names and brownout recovery." );
+}
+
+private static void VerifyWeeklyProductionAndRivals() {
+    using var coarse = Pacing.Coarse( 60 );
+    var fleet = new FleetSimulation( 3, 37, frontier: true );
+    var scenario = ScenarioCatalog.Load( "frontier" ) with {
+        StartingSites = [PlanetFacility.Lab, PlanetFacility.Solar, PlanetFacility.Skimmer], Stores = new( 50, 50, 50 )
+    };
+    fleet.StartScenario( scenario );
+    if ( Pacing.Table.ProductionCycleTicks != Pacing.Ticks( 7 ) || fleet.RivalStandings[0].Winner != FactionId.Sol ||
+         fleet.Science != 62 || Pacing.Table.FirstRaidTicks < Pacing.Ticks( 730 ) )
+        throw new InvalidOperationException( "Sol should win the first lab milestone and receive one grant before the first production week." );
+    var start = new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science );
+    while ( fleet.Tick < Pacing.Ticks( 7 ) - 1 ) fleet.Step();
+    if ( start != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Campaign production changed before the week ended." );
+    fleet.Step();
+    var net = new BodyOutput( fleet.OreIncome, fleet.EnergyIncome - fleet.EnergyUpkeep, fleet.ScienceIncome );
+    var expected = start + Earned( 1 );
+    if ( expected != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Ore, energy and science did not settle at the reduced rate on the weekly boundary." );
+    while ( fleet.Tick < Pacing.Ticks( 35 ) ) fleet.Step();
+    if ( start + Earned( 5 ) != new BodyOutput( fleet.Ore, fleet.Energy, fleet.Science ) )
+        throw new InvalidOperationException( "Fractional weekly yields must carry across settlement weeks." );
+    var rival = fleet.RivalStandings[2];
+    while ( fleet.Tick < rival.Deadline ) fleet.Step();
+    if ( fleet.RivalStandings[2] is not { Winner: FactionId.Compact, PlayerCompleted: false } )
+        throw new InvalidOperationException( "The Combine must win its shipyard milestone if Sol does not commission a yard first." );
+    var open = ResearchCatalog.Current.Resolve( "OpenModelExchange" );
+    var closed = ResearchCatalog.Current.Resolve( "FoundryNetwork" );
+    int rate = fleet.ResearchRate;
+    fleet.PlayerFaction.Unlock( open );
+    if ( fleet.ResearchRate != rate + 2 || fleet.ResearchBlock( closed ) != $"SPECIALIZED IN {FleetSimulation.Tech( open ).Name}" ||
+         fleet.Relationship( FactionId.Sol, FactionId.Consortium ) != Disposition.Allied ||
+         fleet.Relationship( FactionId.Sol, FactionId.Compact ) != Disposition.Neutral )
+        throw new InvalidOperationException( "The computing charter must improve throughput, open one alliance, and lock out the competing charter." );
+    Console.WriteLine( "PASS: weekly production, first-completion grants, rival deadlines, and competing computing charters." );
+
+    BodyOutput Earned( int weeks ) => new( (int)(fleet.ProductionRate( net.Ore ) * weeks),
+        (int)(fleet.ProductionRate( net.Energy ) * weeks), (int)(fleet.ProductionRate( net.Science ) * weeks) );
+}
+
+private static void VerifyFundedResearch() {
+    using var coarse = Pacing.Coarse( 60 );
+    var fleet = new FleetSimulation( 3, 37, frontier: true );
+    fleet.StartScenario( ScenarioCatalog.Load( "frontier" ) with {
+        StartingSites = [PlanetFacility.Lab], Stores = new( 50, 50, 300 )
+    } );
+    int reserves = fleet.Science;
+    var topic = ResearchTopic.Industry;
+    if ( !fleet.StartResearch( topic ) || fleet.Science != reserves || fleet.ResearchScienceFunded != 0 )
+        throw new InvalidOperationException( "Starting research should pay setup costs and wait for fresh science." );
+    while ( fleet.Tick < Pacing.Ticks( 7 ) - 1 ) fleet.Step();
+    if ( fleet.ResearchScienceFunded != 0 || fleet.Researched( topic ) )
+        throw new InvalidOperationException( "Stockpiled science must not fund a project before the first lab payout." );
+    fleet.Step();
+    int firstOutput = (int)fleet.ProductionRate( fleet.ScienceIncome );
+    // Spare stored science beyond what the project still needs is also burned into its work each week.
+    int burned = fleet.ScienceBurned;
+    if ( fleet.ResearchScienceFunded != firstOutput * 2 || fleet.Science != reserves - firstOutput - burned )
+        throw new InvalidOperationException( "New lab output must go to active research and draw a matching amount from reserves." );
+    if ( !fleet.CancelResearch() || fleet.Science != reserves - firstOutput - burned || !fleet.StartResearch( topic ) )
+        throw new InvalidOperationException( "Cancelling research must not refund analysis already performed." );
+    while ( !fleet.Researched( topic ) && fleet.Tick < Pacing.Ticks( 300 ) ) fleet.Step();
+    if ( !fleet.Researched( topic ) || fleet.ResearchScienceFunded != 0 )
+        throw new InvalidOperationException( "Research should complete once work and lab funding are both finished." );
+    fleet.PlayerFaction.Unlock( ResearchTopic.Astrometry );
+    fleet.PlayerFaction.Unlock( ResearchTopic.HeavyIndustry );
+    var catalog = ResearchCatalog.Current;
+    fleet.PlayerFaction.Unlock( catalog.Resolve( "ParallelComputing" ) );
+    if ( fleet.ResearchBlock( catalog.Resolve( "MachinePerception" ) ) != "SURVEY BEYOND EARTH AND LUNA" ||
+         fleet.ResearchBlock( catalog.Resolve( "AutonomousFabrication" ) ) != "OPERATE EXTRACTION AWAY FROM EARTH" )
+        throw new InvalidOperationException( "Advanced computing must require field evidence in addition to its predecessor technologies." );
+    Console.WriteLine( "PASS: lab-funded projects, reserve matching, cancellation and fieldwork gates." );
+}
+
+private static void VerifyMapAndOutliner( FleetSimulation fleet, CommandSelection selected ) {
+    int earth = FleetSimulation.Homeworld, moon = SolarCatalog.Find( "moon" ), mars = SolarCatalog.Find( "mars" );
+    var bodies = new Vector4[fleet.Bodies.Length];
+    bodies[earth] = new( 400, 320, 3, .5f );
+    bodies[moon] = new( 580, 320, 1, .5f );
+    var frame = new FlightHudFrame { Fleet = fleet, Width = 660, Height = 500, Bodies = bodies, WorldPerPixel = 50_000 };
+    var owners = new int[bodies.Length];
+    var pinned = new bool[bodies.Length];
+    var totals = new BodyOutput[bodies.Length];
+    var combined = new bool[bodies.Length];
+    var earthOutput = new BodyOutput( 0, 3, 6 );
+    var moonOutput = new BodyOutput( 3, 8, 0 );
+    totals[earth] = earthOutput;
+    totals[moon] = moonOutput;
+    FleetHud.ResolveMapBodies( frame, 1, owners, pinned );
+    FleetHud.CombineMapProduction( owners, totals, combined );
+    if ( owners[moon] != earth || totals[earth] != new BodyOutput( 3, 11, 6 ) || totals[moon].Any || !combined[earth] )
+        throw new InvalidOperationException( "Zoomed-out Earth production must include Luna exactly once." );
+    frame.WorldPerPixel = 1_000;
+    totals[earth] = earthOutput;
+    totals[moon] = moonOutput;
+    FleetHud.ResolveMapBodies( frame, 1, owners, pinned );
+    FleetHud.CombineMapProduction( owners, totals, combined );
+    if ( owners[moon] != moon || totals[earth] != earthOutput || totals[moon] != moonOutput || combined[earth] )
+        throw new InvalidOperationException( "Separate moon labels must keep their own output." );
+    int member = fleet.FirstShip( 1 );
+    selected.Click( fleet, member, squad: false, SelectionMode.Add );
+    if ( !selected.Issue( fleet, default, orbit: mars ) ) throw new InvalidOperationException( "Mars fleet order failed." );
+    fleet.Step();
+    var arrival = fleet.ArrivalForSelection( selected.Ships );
+    if ( arrival.Body != mars || arrival.Ticks <= 0 || arrival.Status is not (ArrivalStatus.Estimated or ArrivalStatus.Scheduled) )
+        throw new InvalidOperationException( "A multi-ship selection must show a common Mars arrival." );
+    if ( !fleet.Orbit( new( 1 ), moon ) || fleet.ArrivalForSelection( selected.Ships ).Status != ArrivalStatus.Mixed )
+        throw new InvalidOperationException( "Different destinations must not share a fleet ETA." );
+    var panels = new HudPanels();
+    if ( FleetHud.Hit( new( 149, 75 ), 660, 500, fleet, -1, panels ).Action != HudAction.ToggleOutliner ||
+         FleetHud.Hit( new( 137, 94 ), 660, 500, fleet, -1, panels ).Action != HudAction.FilterOutliner ||
+         FleetHud.Hit( new( 40, 116 ), 660, 500, fleet, -1, panels ).Action != HudAction.Squad )
+        throw new InvalidOperationException( "The outliner's controls and first fleet row must be selectable." );
+    panels.OutlinerFilter = FleetFilter.Naval;
+    if ( FleetHud.Hit( new( 40, 116 ), 660, 500, fleet, -1, panels ).Action == HudAction.Squad )
+        throw new InvalidOperationException( "The naval filter must hide civilian rows." );
+    panels.OutlinerCollapsed = true;
+    int scroll = 0;
+    if ( FleetHud.ScrollOutliner( new( 40, 116 ), 660, 500, fleet, 1, ref scroll, panels ) ||
+         FleetHud.Hit( new( 149, 75 ), 660, 500, fleet, -1, panels ).Action != HudAction.ToggleOutliner )
+        throw new InvalidOperationException( "The collapsed outliner must release the map and retain its reopen control." );
+    Console.WriteLine( "PASS: combined production, separate moon labels, fleet ETAs, and collapsible filtered outliner." );
 }
 
 private static void VerifyCloseCamera( FleetSimulation fleet ) {

@@ -6,6 +6,7 @@ using DXSharp.Assets;
 
 internal static class AssetQualification {
     internal static void Run( ) {
+        DdsQualification.Run( );
         string path = Path.Combine( AppContext.BaseDirectory, "Models", "Patrol.gltf" );
         var model = GltfModel.Load( path );
         Require( Marshal.SizeOf<ModelVertex>( ) == 36, "model vertex ABI" );

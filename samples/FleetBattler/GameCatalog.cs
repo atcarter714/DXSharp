@@ -53,12 +53,22 @@ internal static class CatalogJson {
 }
 
 internal sealed record HullDefinition( string Name, ResourceCost Cost, int Ticks, int Naval, int HitPoints,
-    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks );
+    FlightStats Flight, float Scale, ResearchTopic? Requirement, int ImprovedOre, int ImprovedTicks, Hardpoint[] Hardpoints, int Power,
+    string Purpose );
+
+// A warship's extra mount beyond its core weapon, armor and shield: a weapon hardpoint or a defense slot, open from the
+// start or once a project is researched (hulls.json "hardpoints").
+internal enum MountKind : byte { Weapon, Utility }
+internal readonly record struct Hardpoint( MountKind Kind, ResearchTopic? Requirement );
 
 internal enum EffectStyle { Pulse, Rail, Ion, Thermal }
+// How a weapon's damage lands: energy drains shields before armor, kinetic rounds go straight to armor, and a missile's
+// warhead splits its damage between the two.
+internal enum WeaponFamily { Energy, Kinetic, Missile }
 internal enum ExhaustStyle { Thermal, HighThrust, Ion, Fusion }
 internal sealed record ModuleDefinition( string Name, int Draw, int Supply, int Health, int Damage, int Range, int Reload,
-    int Ore, int Energy, int Ticks, float Handling, float Reach, ResearchTopic? Requirement, EffectStyle? Effect, ExhaustStyle? Exhaust );
+    int Ore, int Energy, int Ticks, float Handling, float Reach, ResearchTopic? Requirement, EffectStyle? Effect, ExhaustStyle? Exhaust,
+    WeaponFamily Family = WeaponFamily.Energy );
 
 internal static class GameCatalog {
     private static readonly Lazy<HullDefinition[]> Hulls = new( ReadHulls );
@@ -78,6 +88,7 @@ internal static class GameCatalog {
         _ = Modules.Value;
         _ = Facilities.Value;
         _ = Names.Value;
+        Fittings.Validate( );
     }
 
     private static HullDefinition[] ReadHulls( ) {
@@ -92,10 +103,21 @@ internal static class GameCatalog {
                 new( CatalogJson.Number( row, "cruise", 2, 80, 25 ), CatalogJson.Number( row, "acceleration", 5, 120, 55 ),
                     CatalogJson.Number( row, "turn", 0.2f, 2, 1 ), 1 ),
                 CatalogJson.Number( row, "scale", 0.45f, 5, 1 ), CatalogJson.Requirement( row ),
-                CatalogJson.Int( row, "improvedOre", 0, 100, 0 ), CatalogJson.Int( row, "improvedTicks", 0, 300, 0 ) );
+                CatalogJson.Int( row, "improvedOre", 0, 100, 0 ), CatalogJson.Int( row, "improvedTicks", 0, 300, 0 ),
+                ReadHardpoints( row ), CatalogJson.Int( row, "power", 0, 100, 0 ), CatalogJson.Text( row, "purpose", 40 ) );
         }
         if ( table.Any( entry => entry is null ) ) throw new InvalidDataException( "Every hull role requires an entry." );
         return table;
+    }
+
+    private static Hardpoint[] ReadHardpoints( JsonElement row ) {
+        if ( !row.TryGetProperty( "hardpoints", out var list ) ) return [];
+        var mounts = new List<Hardpoint>( );
+        foreach ( var mount in list.EnumerateArray( ) ) {
+            if ( mounts.Count == ShipDesign.MaxMounts ) throw new InvalidDataException( $"A hull has at most {ShipDesign.MaxMounts} hardpoints." );
+            mounts.Add( new( CatalogJson.EnumId<MountKind>( mount.GetProperty( "kind" ) ), CatalogJson.Requirement( mount ) ) );
+        }
+        return mounts.ToArray( );
     }
 
     private static ModuleDefinition[][] ReadModules( ) {
@@ -105,7 +127,7 @@ internal static class GameCatalog {
         foreach ( var row in rows.EnumerateArray() ) {
             var slot = CatalogJson.EnumId<ModuleSlot>( row.GetProperty( "slot" ) );
             if ( slot == ModuleSlot.Count ) throw new InvalidDataException( "Unknown module slot." );
-            int max = slot is ModuleSlot.Weapon or ModuleSlot.Armor ? 1 : 255;
+            int max = slot switch { ModuleSlot.Weapon => (int)WeaponKind.Torpedo - 1, ModuleSlot.Armor => (int)ArmorModule.Nanolattice, _ => 255 };
             int id = CatalogJson.Int( row, "id", 0, max );
             counts[(int)slot] = Math.Max( counts[(int)slot], id + 1 );
         }
@@ -122,7 +144,8 @@ internal static class GameCatalog {
                 CatalogJson.Int( row, "energy", 0, 100, 0 ), CatalogJson.Int( row, "ticks", 0, 480, 0 ),
                 CatalogJson.Number( row, "handling", 0.55f, 1.6f, 1 ), CatalogJson.Number( row, "reach", 1, 1.5f, 1 ),
                 CatalogJson.Requirement( row ), row.TryGetProperty( "effect", out var effect ) ? CatalogJson.EnumId<EffectStyle>( effect ) : null,
-                row.TryGetProperty( "exhaust", out var exhaust ) ? CatalogJson.EnumId<ExhaustStyle>( exhaust ) : null );
+                row.TryGetProperty( "exhaust", out var exhaust ) ? CatalogJson.EnumId<ExhaustStyle>( exhaust ) : null,
+                row.TryGetProperty( "family", out var family ) ? CatalogJson.EnumId<WeaponFamily>( family ) : WeaponFamily.Energy );
         }
         if ( table.Any( row => row.Any( entry => entry is null ) ) ) throw new InvalidDataException( "Every module variant requires an entry." );
         return table;
@@ -141,6 +164,17 @@ internal static class GameCatalog {
                 CatalogJson.Int( row, "upgradeBonus", 0, 30, 0 ), CatalogJson.Int( row, "upgradeTicks", 60, 36_000, 360 ),
                 new( CatalogJson.Int( row, "upgradeOre", 0, 1000, 40 ), CatalogJson.Int( row, "upgradeEnergy", 0, 1000, 16 ) ),
                 CatalogJson.Requirement( row ), CatalogJson.Requirement( row, "buildRequires" ) );
+            // "refits" adds upgrade levels past the first, each with its own name and research; "upgradeName" names the first.
+            if ( row.TryGetProperty( "refits", out var refits ) ) {
+                if ( table[i].UpgradeBonus == 0 ) throw new InvalidDataException( $"Structure {(PlanetFacility)i} has refits but no upgradeBonus." );
+                var levels = refits.EnumerateArray( ).ToArray( );
+                if ( levels.Length is 0 or > 6 ) throw new InvalidDataException( $"Structure {(PlanetFacility)i} takes 1 to 6 refits." );
+                string first = row.TryGetProperty( "upgradeName", out _ ) ? CatalogJson.Text( row, "upgradeName", 24 ) : "UPGRADE";
+                table[i] = table[i] with {
+                    LevelNames = [first, .. levels.Select( level => CatalogJson.Text( level, "name", 24 ) )],
+                    LevelRequirements = [table[i].Requirement, .. levels.Select( level => CatalogJson.Requirement( level ) )]
+                };
+            }
         }
         if ( seen.Contains( false ) ) throw new InvalidDataException( "Every structure type requires an entry." );
         return table;

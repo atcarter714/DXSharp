@@ -2,7 +2,7 @@
   "version": 1,
   "about": "The campaign clock. Planets, moons and ships share one clock in real seconds; time warp makes more of it pass per real second. Each simulation tick covers the warp's share of game time, and bodies and coasting ships follow exact orbits, so they stay right at any warp. A content pack can override any row by id.",
   "clock": [
-    { "id": "start", "date": "2075-01-01", "note": "The campaign's first day. Planets stand where they really will on that date." },
+    { "id": "start", "date": "2050-04-01", "note": "The campaign's first day. Planets stand where they really will on that date." },
     { "id": "warp.1x", "label": "1x", "gameSecondsPerSecond": 1, "note": "Real time: watch a docking or a close pass." },
     { "id": "warp.10x", "label": "10x", "gameSecondsPerSecond": 10 },
     { "id": "warp.100x", "label": "100x", "gameSecondsPerSecond": 100, "note": "A low Earth orbit takes about a minute." },

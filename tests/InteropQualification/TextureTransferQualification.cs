@@ -1,4 +1,5 @@
 using DXSharp;
+using DXSharp.Assets;
 using DXSharp.Graphics;
 using DXSharp.Interop;
 using Windows.Win32.Graphics.Direct3D12;
@@ -17,12 +18,34 @@ internal static unsafe class TextureTransferQualification {
         RoundTrip( device, new( 8, 8, DXGI_FORMAT.DXGI_FORMAT_BC1_UNORM, 4, 2 ), compressed: true );
         RoundTrip( device, new( 4, 4, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, 3, 12, Cube: true ), compressed: false );
         ReadbackLifetime( device );
+        DdsRoundTrip( device );
         using var views = device.CreateDescriptorPool( 1 );
         Invalid<ArgumentOutOfRangeException>( ( ) => device.CreateTexture2D( new( 0, 1, DXGI_FORMAT.DXGI_FORMAT_R8_UNORM ), views ) );
         Invalid<ArgumentOutOfRangeException>( ( ) => device.CreateTexture2D( new( 4, 4, DXGI_FORMAT.DXGI_FORMAT_R8_UNORM, 9 ), views ) );
         Invalid<ArgumentException>( ( ) => device.CreateTexture2D( new( 4, 2, DXGI_FORMAT.DXGI_FORMAT_R8_UNORM, ArraySize: 6, Cube: true ), views ) );
         Invalid<NotSupportedException>( ( ) => device.CreateTexture2D( new( 4, 4, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_TYPELESS ), views ) );
         Console.WriteLine( "PASS: padded mip/array/cube and BC1 block roundtrips, partial subresource updates, and readback lifetime guards." );
+    }
+    static void DdsRoundTrip( GraphicsDevice device ) {
+        // BC1 8x8, 4 mips, 2 slices: 32 + 8 + 8 + 8 bytes per slice.
+        var dds = DdsTexture.Read(DdsQualification.Fixture(8,8,4,2,71,false,112));
+        using var views = device.CreateDescriptorPool(1);
+        using var uploads = device.CreateUploadRing(1024*1024);
+        using var readbacks = device.CreateReadbackRing(1024*1024);
+        using var texture = device.CreateTexture2D(new(dds.Width,dds.Height,(DXGI_FORMAT)dds.Format,dds.MipLevels,dds.ArraySize,dds.Cube),views);
+        TextureSubresourceData[] data = dds.Subresources.Select(x=>new TextureSubresourceData(x.Data,x.RowPitch)).ToArray();
+        using var queue = device.CreateCommandQueue();
+        using var allocator = device.CreateCommandAllocator();
+        using var commands = device.CreateCommandList(allocator);
+        commands.UploadTexture(texture,uploads,data);
+        commands.Transition(texture,ResourceState.CopyDestination,ResourceState.CopySource);
+        using var result = commands.ReadbackTexture(texture,readbacks);
+        commands.Close(); queue.Wait(queue.Submit(commands));
+        for(uint i=0;i<texture.Description.SubresourceCount;++i) {
+            var actual = new byte[result.GetDataSize(i)]; result.Read(i,actual);
+            Check(actual.AsSpan().SequenceEqual(dds.Subresources[(int)i].Data.Span),"DDS GPU payload "+i);
+        }
+        Console.WriteLine("PASS: DDS block-compressed asset-to-GPU upload and readback.");
     }
     private static void RoundTrip( GraphicsDevice device, Texture2DDescription description, bool compressed ) {
         using var views = device.CreateDescriptorPool( 1 );

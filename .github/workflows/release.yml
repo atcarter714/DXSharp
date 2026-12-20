@@ -117,10 +117,20 @@ jobs:
             ./build/VerifyInterop.ps1 -Configuration Release -RuntimeMajor $major -PublishAot
           }
 
+  directstorage:
+    name: DirectStorage native and managed qualification
+    uses: ./.github/workflows/directstorage.yml
+    with:
+      runtime: true
+
+  x3daudio:
+    name: X3DAudio native qualification
+    uses: ./.github/workflows/x3daudio.yml
+
   release:
     name: Publish GitHub prerelease assets
     if: (github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/main'
-    needs: [qualify, linux-interop]
+    needs: [qualify, linux-interop, directstorage, x3daudio]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -269,6 +279,6 @@ jobs:
       - name: Attach the public restore results to the prerelease
         run: |
           gh release view "v$RELEASE_VERSION" --json body --jq .body > published-notes.md
-          printf '\nPublic NuGet.org-only verification passed on .NET 10 and 11: fresh package caches, all ten package IDs, the DXC MSBuild task, and all 17 sample consumers including bounded WinUI/media runtime checks. Evidence: [publishing run](%s/%s/actions/runs/%s).\n' \
+          printf '\nPublic NuGet.org-only verification passed on .NET 10 and 11: fresh package caches, all eleven package IDs, the DXC MSBuild task, and all 17 sample consumers including bounded WinUI/media runtime checks. Evidence: [publishing run](%s/%s/actions/runs/%s).\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> published-notes.md
           gh release edit "v$RELEASE_VERSION" --notes-file published-notes.md

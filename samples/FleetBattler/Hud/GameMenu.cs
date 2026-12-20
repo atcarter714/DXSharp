@@ -4,16 +4,16 @@ using DXSharp.Graphics;
 namespace FleetBattler;
 
 internal sealed partial class FleetHud {
-    internal static SampledTexture2D LoadMenuArtwork( GraphicsDevice device, GraphicsCommandList commands ) {
+    internal static SampledTexture2D LoadMenuArtwork( HudTextures textures, GraphicsCommandList commands ) {
         using var input = File.OpenRead( Path.Combine( AppContext.BaseDirectory, "Art", "FlightDeck.jpg" ) );
         var image = StbImageSharp.ImageResult.FromStream( input, StbImageSharp.ColorComponents.RedGreenBlueAlpha );
-        return device.CreateSampledTexture2D( commands, (uint)image.Width, (uint)image.Height, image.Data, srgb: true );
+        return textures.Upload( commands, image.Width, image.Height, image.Data, srgb: true );
     }
 
     private static (float X, float Y, float Width) MenuLayout( int width, int height ) {
         float scale = HudCanvas.ScaleFor( width, height );
         float w = width / scale, h = height / scale;
-        return (w * 0.075f, Math.Max( 12, (h - 350) / 2 ), Math.Min( 310, w * 0.54f ));
+        return (w * 0.075f, Math.Max( 12, (h - 385) / 2 ), Math.Min( 310, w * 0.54f ));
     }
 
     internal static int MenuVolumeStep( int width, int height, int pixelX ) {
@@ -53,7 +53,7 @@ internal sealed partial class FleetHud {
                 _canvas.FitText( actions[i], x + 42, top + 10, w - 84, 1.3f, i == focus ? White : Label );
             } else _canvas.FitText( actions[i], x + 12, top + 10, w - 23, 1.3f, i == focus ? White : Label );
         }
-        if ( screen == GameScreen.MainMenu ) _canvas.WrapText( quote, x, y + 351, width / _canvas.Scale - 2*x, 45, 1, Label );
+        if ( screen == GameScreen.MainMenu ) _canvas.WrapText( quote, x, y + 76 + 35 * actions.Length, width / _canvas.Scale - 2*x, 45, 1, Label );
         Submit( commands, pipeline, upload, width, height, artwork );
     }
 }

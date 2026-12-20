@@ -376,6 +376,43 @@ public sealed class CommandQueue : GraphicsObject {
             return value;
         }
     }
+    /// <summary>Enqueues a GPU-side wait for a previously submitted value on another queue and signals a new local completion value.</summary>
+    /// <remarks>Does not wait on the CPU for the producer. Establish resource states before and after the handoff.
+    /// The producer fence is retained through the local completion marker. Both queues must belong to the same device.</remarks>
+    public ulong WaitGpu( CommandQueue producer, ulong value ) {
+        RequireSameDevice( producer );
+        if ( ReferenceEquals( this, producer ) ) throw new ArgumentException( "Use queue order for work on the same queue.", nameof(producer) );
+        // Take a fence lease without holding the consumer lock: opposite-direction handoffs
+        // on independent threads must never acquire both queue locks in reverse order.
+        var dependency = producer.RetainSubmittedFence( value );
+        bool tracked = false;
+        try {
+            lock ( _gate ) {
+                _ = Native.Interface;
+                ulong localValue = checked(_nextValue + 1);
+                var pending = new Pending( localValue, null, [dependency] );
+                _pending.Add( pending ); tracked = true; _nextValue = localValue; SubmissionRoots.Add( this );
+                int result = Native.Interface.Wait( dependency.Interface, value );
+                pending.SignalFailure = result;
+                Results.Check( result, "CommandQueue.Wait(GPU dependency)" );
+                result = Native.Interface.Signal( _fence.Interface, localValue );
+                pending.SignalFailure = result;
+                Results.Check( result, "CommandQueue.Signal(GPU dependency)" );
+                return localValue;
+            }
+        } finally { if ( !tracked ) dependency.Dispose( ); }
+    }
+
+    ComOwner<ID3D12Fence> RetainSubmittedFence( ulong value ) {
+        lock ( _gate ) {
+            ObjectDisposedException.ThrowIf( IsDisposed, this );
+            if ( value == 0 || value > _nextValue ) throw new ArgumentOutOfRangeException( nameof(value) );
+            Pending? failed = _pending.Find( x => x.Value <= value && x.SignalFailure < 0 );
+            if ( failed is not null ) throw new GraphicsException( "CommandQueue dependency submission", failed.SignalFailure );
+            return _fence.Clone( );
+        }
+    }
+
     /// <summary>Polls a submitted fence without waiting for the GPU or a busy queue. Completed submissions release their retained resources.</summary>
     public bool TryWait( ulong value ) {
         if ( !Monitor.TryEnter( _gate ) ) return false;
@@ -431,7 +468,7 @@ public sealed class CommandQueue : GraphicsObject {
     private void RetireThrough( ulong completed ) {
         while ( _pending.Count > 0 && _pending[0].Value <= completed ) {
             var item = _pending[0]; _pending.RemoveAt( 0 );
-            item.Commands.Retired( ); foreach ( var lease in item.References ) lease.Dispose( );
+            item.Commands?.Retired( ); foreach ( var lease in item.References ) lease.Dispose( );
         }
         if ( _pending.Count == 0 ) SubmissionRoots.Remove( this );
     }
@@ -457,9 +494,9 @@ public sealed class CommandQueue : GraphicsObject {
         internal static void Add( CommandQueue queue ) { Queues.TryAdd( queue, 0 ); GC.KeepAlive( Poller ); }
         internal static void Remove( CommandQueue queue ) => Queues.TryRemove( queue, out _ );
     }
-    private sealed class Pending( ulong value, GraphicsCommandList commands, List<IDisposable> references ) {
+    private sealed class Pending( ulong value, GraphicsCommandList? commands, List<IDisposable> references ) {
         internal readonly ulong Value = value;
-        internal readonly GraphicsCommandList Commands = commands;
+        internal readonly GraphicsCommandList? Commands = commands;
         internal readonly List<IDisposable> References = references;
         internal int SignalFailure;
     }

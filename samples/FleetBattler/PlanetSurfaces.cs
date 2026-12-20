@@ -116,14 +116,24 @@ internal sealed class SurfaceCatalog {
     // Sol paints its own bodies: Earth, Jupiter, the Moon and the outer belt's marker body.
     internal static SystemSlots Solar => new( 1, 2, 3, CelestialSystem.OuterBelt );
 
-    // Skirmish boards and the authored frontier systems keep the look they always had: a blue world, a ringed giant.
+    // Proxima at true scale paints its measured worlds: the Receiver World keeps its ocean world look, the candidate
+    // planet c is an ice giant, Ember (Proxima d) a desert world and the belt an asteroid.
+    internal static SystemSlots Proxima => new( ArchetypeSlot( SurfaceArchetype.OceanWorld ), ArchetypeSlot( SurfaceArchetype.IceGiant ),
+        ArchetypeSlot( SurfaceArchetype.DesertWorld ), ArchetypeSlot( SurfaceArchetype.Asteroid ) );
+
+    // Skirmish boards and the other authored frontier systems keep the look they always had: a blue world, a ringed giant.
     internal static SystemSlots Classic => new( ArchetypeSlot( SurfaceArchetype.OceanWorld ), ArchetypeSlot( SurfaceArchetype.RingedGasGiant ),
         ArchetypeSlot( SurfaceArchetype.CrateredMoon ), ArchetypeSlot( SurfaceArchetype.Asteroid ) );
 
     // A generated system's look follows its profile: a habitable inner world has oceans; otherwise its star and a
     // per-system roll pick desert, crater, volcano or hothouse. Ice giants get icy moons.
+    // The style a body beyond the backdrop's four is painted with: a Sol body has its own slot, any other true-scale body
+    // its class's archetype.
+    internal static int BodySlot( FleetSimulation fleet, int body ) =>
+        !fleet.TrueScale || fleet.IsSol ? body : ArchetypeSlot( ClassArchetype( fleet.CatalogBody( body ).Class ) );
+
     internal static SystemSlots ForSystem( int system ) {
-        if ( system < CelestialSystem.AuthoredCount ) return system == 0 ? Solar : Classic;
+        if ( system < CelestialSystem.AuthoredCount ) return system switch { 0 => Solar, FleetSimulation.Proxima => Proxima, _ => Classic };
         ref readonly var profile = ref Exoplanets.Get( system );
         uint roll = Mix( (uint)system );
         SurfaceArchetype rocky = profile.Habitability >= 70 ? SurfaceArchetype.OceanWorld

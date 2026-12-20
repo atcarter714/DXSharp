@@ -11,7 +11,7 @@ internal sealed partial class FleetSimulation {
     private static readonly ResourceCost ArrivalSupplies = new( 45, 20 );
     private bool _expeditionArrived, _expeditionDeparted;
     internal bool ExpeditionArrived => _expeditionArrived;
-    internal bool CanSeeContacts => !Frontier || Solar || _expeditionArrived;
+    internal bool CanSeeContacts => !Frontier || IsSol || _expeditionArrived;
     internal bool ChartOnly => Frontier && !CanSeeContacts;
 
     internal bool ExpeditionReadyInOrbit( int ship ) {
@@ -48,7 +48,7 @@ internal sealed partial class FleetSimulation {
             int squad = SquadronOf( ship );
             if ( Role( squad ) is not (HullRole.Scout or HullRole.Miner) ) continue;
             var order = EffectiveOrder( new( squad, ship ) );
-            if ( order.Service != ServiceOrder.None || order.Survey || order.Construction != 0 || order.Settlement ||
+            if ( order.Service != ServiceOrder.None || order.FuelTarget != 0 || order.Survey || order.Construction != 0 || order.Settlement ||
                  order.Body == Homeworld + 1 ) continue;
             changed |= Orbit( new( squad, ship ), Homeworld );
         }
@@ -57,7 +57,8 @@ internal sealed partial class FleetSimulation {
 
     internal string? LaunchBlock( ReadOnlySpan<bool> selected ) {
         if ( _expeditionDeparted ) return "EXPEDITION ALREADY DISPATCHED";
-        if ( !Solar || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
+        if ( !IsSol || !FusionUpgrade ) return "RESEARCH PULSED FUSION IN SOL";
+        if ( FrontierProgression && MissingCrossing is { } gap ) return $"RESEARCH {Tech( gap ).Name}";
         if ( !FrontierProgression && ColoniesFounded == 0 ) return "FOUND A COLONY BEFORE LAUNCH";
         if ( YardAt( Homeworld ) != 0 ) return "FINISH EARTH'S ORBITAL SHIPYARD";
         if ( SiteIntegrity( Homeworld, PlanetFacility.Yard ) < 50 ) return "RESTORE EARTH'S ORBITAL SHIPYARD";
@@ -77,6 +78,23 @@ internal sealed partial class FleetSimulation {
         return CanAfford( ExpeditionCost ) ? null : $"NEEDS {ExpeditionCost.Ore} ORE AND {ExpeditionCost.Energy} ENERGY";
     }
 
+    // A campaign's first crossing also needs every project research.json marks "crossing": crews that survive the
+    // cruise, a shield against radiation and dust, and a way to navigate between the stars. Sandbox scenarios skip it.
+    internal int CrossingResearched {
+        get {
+            int done = 0;
+            foreach ( var topic in ResearchCatalog.Current.Crossing ) if ( Researched( topic ) ) ++done;
+            return done;
+        }
+    }
+
+    internal ResearchTopic? MissingCrossing {
+        get {
+            foreach ( var topic in ResearchCatalog.Current.Crossing ) if ( !Researched( topic ) ) return topic;
+            return null;
+        }
+    }
+
     // The first crossing to Proxima: a fixed sandbox flight, or the campaign's paced trip shortened by propulsion research.
     internal int CrossingTicks => FrontierProgression
         ? Pacing.InterstellarTicks( Pacing.ProximaDistance, FusionUpgrade, Researched )
@@ -92,11 +110,25 @@ internal sealed partial class FleetSimulation {
         return new( Proxima, arrival, RemoveTravelHulls( selected ), ArrivalSupplies );
     }
 
+    // The campaign's first crossing: Depart's checks and cost, with the crew flown out to Sol's edge (Embark) instead of
+    // lifted off the chart. The supplies they carry join Proxima's stores when they arrive.
+    internal int[]? Launch( ReadOnlySpan<bool> selected, int exitTicks ) {
+        if ( LaunchBlock( selected ) is not null ) return null;
+        Spend( ExpeditionCost );
+        _expeditionDeparted = true;
+        return Embark( selected, Proxima, exitTicks );
+    }
+
+    internal static ResourceCost FirstArrivalSupplies => ArrivalSupplies;
+
+    // Every ship of the first crossing was lost before it left Sol, so another may launch.
+    internal void LaunchLost( ) => _expeditionDeparted = false;
+
     internal bool TravelReady( int ship ) {
         if ( !Alive( ship ) || FactionOf( ship ) != FactionId.Sol ) return false;
         var order = EffectiveOrder( new( SquadronOf( ship ), ship ) );
         return order.Enemy == 0 && order.Transfer.End <= Tick && order.Service == ServiceOrder.None &&
-            order.Construction == 0 && !order.Settlement && !order.Survey;
+            order.Construction == 0 && order.FuelTarget == 0 && !order.Settlement && !order.Survey && !HeldOnVoyage( ship );
     }
 
     internal int TravelBerths {
@@ -134,43 +166,65 @@ internal sealed partial class FleetSimulation {
     }
 
     internal void ReceiveTravelHulls( ReadOnlySpan<ExpeditionHull> hulls, ResourceCost supplies, bool survey ) {
+        bool firstArrival = OpenArrival( supplies );
+        var copies = hulls.ToArray( );
+        var squads = SpawnTravelHulls( copies, i => {
+            float angle = MathF.Tau * i / copies.Length;
+            var offset = new System.Numerics.Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * OrbitRadius( Homeworld, 1 );
+            return _bodyStore.Poses[Homeworld].Center + offset;
+        } );
+        for ( int i = 0; i < squads.Length; ++i ) {
+            int squad = squads[i];
+            Park( squad, Homeworld, Tick );
+            if ( !survey || copies[i].Role != HullRole.Scout ) continue;
+            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
+                if ( BeginSurvey( new( squad, _squads[squad].First ), body ) ) break;
+        }
+        if ( firstArrival ) SpawnFirstContact( );
+    }
+
+    // The first ships into a system open it: its contacts show, and what they carried joins the stores.
+    private bool OpenArrival( ResourceCost supplies ) {
         bool firstArrival = !_expeditionArrived;
         _expeditionArrived = true;
         Refund( supplies );
+        return firstArrival;
+    }
+
+    // Some generated systems are held by another power, whose patrol meets the first arrival.
+    private void SpawnFirstContact( ) {
+        if ( SystemIndex < CelestialSystem.AuthoredCount || SystemIndex % 3 != 0 || TravelBerths < 2 ) return;
+        var faction = SystemIndex % 2 == 0 ? FactionId.Asteri : FactionId.Veyran;
+        int patrol = AddSquad( 2, (int)faction, _bodyStore.Poses[2].Center, HullRole.Frigate );
+        Park( patrol, 2, Tick );
+    }
+
+    // Each hull becomes a ship of its own squad at position(i), with its name, damage, stance and fleet as it left.
+    private int[] SpawnTravelHulls( ExpeditionHull[] hulls, Func<int, WorldPoint> position ) {
+        var squads = new int[hulls.Length];
         Span<int> groups = stackalloc int[hulls.Length];
         for ( int i = 0; i < hulls.Length; ++i ) {
             var hull = hulls[i];
-            float angle = MathF.Tau * i / hulls.Length;
-            var offset = new System.Numerics.Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * OrbitRadius( Homeworld, 1 );
-            int squad = AddSquad( 1, (int)FactionId.Sol, _bodyStore.Poses[Homeworld].Center + offset, hull.Role, hull.Design );
-            Park( squad, Homeworld, Tick );
+            int squad = squads[i] = AddSquad( 1, (int)FactionId.Sol, position( i ), hull.Role, hull.Design );
             int ship = _squads[squad].First;
             _ships.Hull[ship] = hull.Hull;
             _ships.Shield[ship] = hull.Shield;
             _ships.Armor[ship] = hull.Armor;
             _squads[squad].Stance = hull.Stance;
             _shipNames[ship] = hull.Name;
-            if ( hull.Group != 0 ) {
-                for ( int prior = 0; prior < i; ++prior )
-                    if ( hulls[prior].Group == hull.Group ) {
-                        _squads[squad].FleetId = groups[prior];
-                        break;
-                    }
-                groups[i] = FleetId( squad );
-                if ( hull.FleetName is { } name ) _fleetNames[groups[i]] = name;
-            }
-            if ( !survey || hull.Role != HullRole.Scout ) continue;
-            for ( int body = 1; body < _bodyStore.Poses.Length; ++body )
-                if ( BeginSurvey( new( squad, ship ), body ) ) break;
+            if ( hull.Group == 0 ) continue;
+            for ( int prior = 0; prior < i; ++prior )
+                if ( hulls[prior].Group == hull.Group ) {
+                    _squads[squad].FleetId = groups[prior];
+                    break;
+                }
+            groups[i] = FleetId( squad );
+            if ( hull.FleetName is { } name ) _fleetNames[groups[i]] = name;
         }
-        if ( firstArrival && SystemIndex >= CelestialSystem.AuthoredCount && SystemIndex % 3 == 0 && TravelBerths >= 2 ) {
-            var faction = SystemIndex % 2 == 0 ? FactionId.Asteri : FactionId.Veyran;
-            int patrol = AddSquad( 2, (int)faction, _bodyStore.Poses[2].Center, HullRole.Frigate );
-            Park( patrol, 2, Tick );
-        }
+        return squads;
     }
 
-    internal bool ReceiverOnline => SystemIndex == Proxima && _expeditionArrived && SiteRemaining( Homeworld, PlanetFacility.Lab ) == 0;
+    internal bool ReceiverOnline => SystemIndex == Proxima && _expeditionArrived && SiteActive( Homeworld, PlanetFacility.Lab );
     internal ReceiverCharter Charter { get; private set; }
     internal bool ReceiverSecured => ReceiverOnline && (Charter == ReceiverCharter.Shared ||
         Charter == ReceiverCharter.Independent && AmberCount == 0);
@@ -184,7 +238,10 @@ internal sealed partial class FleetSimulation {
         if ( charter == ReceiverCharter.Shared ) {
             Refund( new( 0, 0, 30 ) );
         } else {
-            var point = _bodyStore.Poses[Homeworld].Center + new System.Numerics.Vector2( 45, 15 );
+            // The rival arrives beside the parked expedition: on the board just off the planet, at true scale on the same
+            // parking orbit, a few kilometres along it.
+            var point = _bodyStore.Poses[Homeworld].Center + (TrueScale
+                ? new System.Numerics.Vector2( OrbitRadius( Homeworld, 1 ), 15 ) : new System.Numerics.Vector2( 45, 15 ));
             int rival = AddSquad( 2, (int)FactionId.Rival, point, design: new( WeaponKind.Rail, false ) );
             Orbit( new( rival ), Homeworld );
         }

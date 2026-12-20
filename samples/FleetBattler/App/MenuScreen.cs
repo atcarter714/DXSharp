@@ -14,7 +14,7 @@ internal sealed class MenuScreen : IAppScreen {
     private readonly SceneAssets _assets;
     private readonly FrameView _view;
     private readonly string[] _sayings;
-    private readonly string[] _labels = new string[8];
+    private readonly string[] _labels = new string[9];
     private int _quoteIndex;
 
     internal string Quote { get; private set; }
@@ -40,7 +40,7 @@ internal sealed class MenuScreen : IAppScreen {
     public void Draw( DesktopFrame frame ) {
         var viewport = _view.Viewport;
         bool pause = _flow.Screen == GameScreen.PauseMenu;
-        _hud.DrawMenu( frame.Commands, _assets.Hud, _assets.HudUploads[frame.FrameSlotIndex], _assets.MenuArt, viewport.Width, viewport.Height, _flow.Screen,
+        _hud.DrawMenu( frame.Commands, _assets.Hud, _assets.Uploads[frame.FrameSlotIndex].Hud, _assets.MenuArt, viewport.Width, viewport.Height, _flow.Screen,
             pause ? _player.Scenario?.Name ?? "SKIRMISH" : _flow.Scenario.Name,
             pause ? "RETURN TO FLIGHT OR ADJUST DISPLAY AND SOUND." : _flow.Scenario.Description,
             Labels( ), _flow.Focus, Quote );
@@ -59,6 +59,7 @@ internal sealed class MenuScreen : IAppScreen {
         MenuAction.NextScenario => "CHANGE SCENARIO  >",
         MenuAction.Faction => $"FACTION / {_player.FactionName}",
         MenuAction.ResearchArchive => "TECHNOLOGY ARCHIVE",
+        MenuAction.StarScale => _flow.TrueScaleSystems ? "STAR SYSTEMS  TRUE SCALE" : "STAR SYSTEMS  COMPACT",
         MenuAction.Resume => "RESUME FLIGHT",
         MenuAction.ReturnToTitle => "RETURN TO TITLE",
         MenuAction.Sound => _audio.Muted ? "SOUND  OFF" : "SOUND  ON",
@@ -73,6 +74,7 @@ internal sealed class MenuScreen : IAppScreen {
             case MenuAction.Music: _audio.AdjustMusic( volumeStep ); return;
             case MenuAction.Faction: _names.RenameFaction( window ); return;
             case MenuAction.Sound: _audio.Toggle(); return;
+            case MenuAction.StarScale: _flow.ToggleSystemScale( ); return;
             case MenuAction.Display: _display.Toggle( window ); return;
             case MenuAction.Exit: window.Close(); return;
             default: _flow.Navigate( action ); break;

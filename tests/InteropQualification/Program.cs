@@ -60,8 +60,33 @@ internal static class Program {
                 DirectStorageRuntimeQualification.Run();
                 return 0;
             }
-            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet")) )
-                throw new ArgumentException( "Expected --sdk, --fleet, or no arguments (all qualifications)." );
+            if ( args.Length > 1 || (args.Length == 1 && args[0] is not ("--sdk" or "--fleet" or "--render-graph" or "--mars-route" or "--food" or "--clock" or "--tactics-profile" or "--freight")) )
+                throw new ArgumentException( "Expected --sdk, --fleet, --render-graph, --mars-route, --food, --clock, --tactics-profile, --freight, or no arguments (all qualifications)." );
+            if ( args.Length == 1 && args[0] == "--freight" ) {
+                FleetQualification.VerifyCommercialTraffic( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--tactics-profile" ) {
+                MeshQualification.RunTacticsProfile( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--clock" ) {
+                FleetQualification.VerifyClock( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--food" ) {
+                FleetQualification.VerifyFoodEconomy( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--mars-route" ) {
+                PilotQualification.VerifyOrbitPreview( );
+                FleetQualification.VerifyScoutToMars( );
+                return 0;
+            }
+            if ( args.Length == 1 && args[0] == "--render-graph" ) {
+                RenderGraphQualification.Run( );
+                return 0;
+            }
             if ( args.Length == 1 && args[0] == "--fleet" ) {
                 FleetQualification.Run( );
                 return 0;
@@ -177,7 +202,7 @@ internal static class Program {
             AssetQualification.Run( );
             CharacterQualification.RunPortable();
             if ( args.Length == 0 ) FleetQualification.Run( );
-            if ( OperatingSystem.IsWindows( ) ) { FeatureQueryQualification.Run(); HostShaderQualification.Run(); MeshQualification.Run( ); }
+            if ( OperatingSystem.IsWindows( ) ) { FeatureQueryQualification.Run(); HostShaderQualification.Run(); X3DAudioQualification.Run(); MeshQualification.Run( ); }
             Console.WriteLine( $"PASS: {_checks} checks; {Native.Destroyed( )} native objects destroyed; no live objects." );
             return 0;
         } catch ( Exception exception ) { Console.Error.WriteLine( exception ); return 1; }

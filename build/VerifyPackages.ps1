@@ -125,10 +125,10 @@ internal static class PackageSurfaces {
         $output = (& dotnet msbuild Consumer.csproj "-p:Configuration=$Configuration" -getProperty:TargetDir -nologo | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $output)) { throw 'Unable to locate the package consumer output.' }
         $native = @{
-            'D3D12/D3D12Core.dll' = 'microsoft.direct3d.d3d12/1.620.2/build/native/bin/x64/D3D12Core.dll'
-            'D3D12/D3D12StateObjectCompiler.dll' = 'microsoft.direct3d.d3d12/1.620.2/build/native/bin/x64/D3D12StateObjectCompiler.dll'
-            'dxcompiler.dll' = 'microsoft.direct3d.dxc/1.9.2609.5/build/native/bin/x64/dxcompiler.dll'
-            'dxil.dll' = 'microsoft.direct3d.dxc/1.9.2609.5/build/native/bin/x64/dxil.dll'
+            'D3D12/D3D12Core.dll' = 'microsoft.direct3d.d3d12/1.722.1-preview/build/native/bin/x64/D3D12Core.dll'
+            'D3D12/D3D12StateObjectCompiler.dll' = 'microsoft.direct3d.d3d12/1.722.1-preview/build/native/bin/x64/D3D12StateObjectCompiler.dll'
+            'dxcompiler.dll' = 'microsoft.direct3d.dxc/1.10.2611.19/build/native/bin/x64/dxcompiler.dll'
+            'dxil.dll' = 'microsoft.direct3d.dxc/1.10.2611.19/build/native/bin/x64/dxil.dll'
             'DirectML.dll' = 'microsoft.ai.directml/1.15.4/bin/x64-win/DirectML.dll'
         }
         function Test-NativeOutput([string] $Directory) {

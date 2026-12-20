@@ -14,7 +14,10 @@ internal static class SpaceDraw {
 
     // The backdrop shader: sky, orbit tracks, plane markings, the star and the four bodies a system view paints, whose
     // surfaces come from the surface catalog's table.
-    private static string Shader( SurfaceCatalog surfaces ) => Header + SpaceMaterials.Hlsl( surfaces ) + GalacticSky.Hlsl + Scene;
+    // The Sun's brightness from glow.json is compiled in, since the constants are full.
+    private static string Shader( SurfaceCatalog surfaces, GlowTuning glow ) =>
+        Header + FormattableString.Invariant( $"static const float SunGain = {glow.SunGain:0.0###};\n" ) +
+        SpaceMaterials.Hlsl( surfaces ) + GalacticSky.Hlsl + Scene;
 
     private const string Header = """
         Texture2D<float4> MoonMap : register(t0);
@@ -333,11 +336,12 @@ internal static class SpaceDraw {
                          + Orbit(world,MoonOrbit.xy,MoonOrbit.z,solar ? 0.0549 : 0.08);
             sky += float3(0.066,0.108,0.172) * saturate(tracks);
 
-            sky = StarBody(sky,pixel,Star);
-            if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy);
+            float3 starless = sky;
+            sky = starless + (StarBody(starless,pixel,Star) - starless) * SunGain;
+            if (Star.z > 0) sky += StellarFlare(pixel, Star.xy, Star.z, Viewport.xy) * SunGain;
             // Which styles paint the four bodies: Sol's own, a frontier system's (packed in SiteTint.z), or a
             // skirmish board's classic look.
-            uint slots = solar ? SolarSlots : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
+            uint slots = solar ? (SiteTint.z > .5 ? (uint)(SiteTint.z + .5) : SolarSlots) : SiteTint.w == 0 ? (uint)(SiteTint.z + .5) : ClassicSlots;
             // The camera's axes, from the rows of the orthographic inverse: across, up the screen, and into it.
             float3 right = normalize(InverseViewProjection[0].xyz), up = normalize(InverseViewProjection[1].xyz);
             float3 toward = -normalize(InverseViewProjection[2].xyz);
@@ -400,7 +404,7 @@ internal static class SpaceDraw {
     }
 
     internal static PipelineState CreatePipeline( GraphicsDevice device, RootSignature root, ShaderCompiler compiler ) {
-        string source = Shader( SurfaceCatalog.Current );
+        string source = Shader( SurfaceCatalog.Current, GlowTuning.Current );
         return device.CreateGraphicsPipeline( root, compiler.Compile( source, "VS", "vs_6_0" ),
             compiler.Compile( source, "PS", "ps_6_0" ), PixelFormat.Rgba8Unorm, depthEnabled: true );
     }
@@ -412,9 +416,12 @@ internal static class SpaceDraw {
 
     internal const float SelectionRingPixels = 11;
 
+    static BodyPose VisualPose( FleetSimulation fleet, ReadOnlySpan<BodyPose> prepared, int body, float interpolation ) =>
+        prepared.IsEmpty ? fleet.VisualBody( body, interpolation ) : prepared[body];
+
     internal static void Record( GraphicsCommandList commands, PipelineState pipeline, SampledTexture2D moon, bool useMoonMap, FleetSimulation fleet, FleetSelection selected,
         Matrix4x4 viewProjection, Matrix4x4 inverse, int width, int height, float halfHeight, bool showSelection = true, float interpolation = 1,
-        WorldPoint origin = default ) {
+        WorldPoint origin = default, ReadOnlySpan<BodyPose> visualBodies = default ) {
         // Every position the shader sees is relative to origin, the point the matrices were built around.
         float r = fleet.BoardRadius;
         float seconds = ComputeTraffic.RenderTime( fleet.WorldTick, interpolation );
@@ -434,13 +441,13 @@ internal static class SpaceDraw {
         values[1].W = (float)origin.Y;
         values[4] = new( width, height, seconds, worldPerPixel );
         var towardEye = -Vector3.Normalize( Vector3.TransformNormal( Vector3.UnitZ, inverse ) );
-        var star = fleet.VisualBody( 0, interpolation ).Center;
+        var star = VisualPose( fleet, visualBodies, 0, interpolation ).Center;
         for ( int i = 0; i < CelestialSystem.OuterBelt; ++i ) {
-            var pose = fleet.VisualBody( i, interpolation );
+            var pose = VisualPose( fleet, visualBodies, i, interpolation );
             var projected = CelestialSystem.Project( pose, origin, r, viewProjection, width, height, halfHeight,
-                minPixels: CelestialSystem.MinBodyPixels( fleet.Solar, i ) );
+                minPixels: CelestialSystem.MinBodyPixels( fleet, i ) );
             // The plane's x and y are the matrices' x and z, and height is their y (see CameraFrame).
-            if ( fleet.Solar ) {
+            if ( fleet.TrueScale ) {
                 if ( i == 0 ) {
                     values[2].W = projected.W;
                     values[3].W = pose.Radius / worldPerPixel;
@@ -452,15 +459,15 @@ internal static class SpaceDraw {
             }
             // The star's w is its temperature; a generated system adds its surface seed as the fraction, which the
             // star shader cannot see and the planet shader reads back with frac().
-            if ( i == 0 ) projected.W = fleet.SystemIndex >= CelestialSystem.AuthoredCount
+            if ( i == 0 ) projected.W = fleet.TrueScale ? fleet.Physical.TemperatureK : fleet.SystemIndex >= CelestialSystem.AuthoredCount
                 ? Exoplanets.Get( fleet.SystemIndex ).Temperature + SurfaceCatalog.SystemSeed( fleet.SystemIndex ) : 5772;
             values[5 + i] = projected;
         }
         var sun = bodies[0].Center - origin;
-        values[9] = new( sun.X, sun.Y, (fleet.Solar ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.Solar ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
-        var earth = fleet.VisualBody( 1, interpolation ).Center - origin;
-        values[10] = new( earth.X, earth.Y, (fleet.Solar ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
-        if ( fleet.Solar ) {
+        values[9] = new( sun.X, sun.Y, (fleet.IsSol ? SolarCatalog.Get( 1 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).InnerAxis : CelestialSystem.RockyAxis) * r, (fleet.IsSol ? SolarCatalog.Get( 2 ).Axis : fleet.SystemIndex >= CelestialSystem.AuthoredCount ? Exoplanets.Get( fleet.SystemIndex ).OuterAxis : CelestialSystem.GiantAxis) * r );
+        var earth = VisualPose( fleet, visualBodies, 1, interpolation ).Center - origin;
+        values[10] = new( earth.X, earth.Y, (fleet.IsSol ? SolarCatalog.Get( 3 ).Axis : CelestialSystem.MoonAxis) * r, useMoonMap ? 1 : 0 );
+        if ( fleet.TrueScale ) {
             // Sol draws tilted orbit tracks in ComputeOrbitTracks, so the backdrop's flat
             // rings stand down: a ring of negative size is never within a line's width of any point.
             float none = -100 * worldPerPixel;
@@ -468,16 +475,16 @@ internal static class SpaceDraw {
         }
         var site = fleet.Site - origin;
         values[11] = new( site.X, site.Y, fleet.SiteRadius, progress );
-        if ( fleet.Solar ) values[11] = Vector4.Zero;
+        if ( fleet.TrueScale ) values[11] = Vector4.Zero;
         else if ( fleet.Frontier ) {
-            var belt = CelestialSystem.Project( fleet.VisualBody( CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight );
+            var belt = CelestialSystem.Project( VisualPose( fleet, visualBodies, CelestialSystem.OuterBelt, interpolation ), origin, r, viewProjection, width, height, halfHeight );
             if ( fleet.ChartOnly ) belt.Z = 0;
             values[11] = belt with { W = CelestialSystem.BeltAxis * r };
         }
-        values[12] = fleet.Solar ? new Vector4( 1, 0, 0, 0 ) : fleet.ChartOnly ? new Vector4( 0, 1, 0, 0 ) : fleet.Frontier ? Vector4.Zero : tint;
+        values[12] = fleet.TrueScale ? new Vector4( 1, 0, 0, 0 ) : fleet.ChartOnly ? new Vector4( 0, 1, 0, 0 ) : fleet.Frontier ? Vector4.Zero : tint;
         // A frontier system outside Sol names the surface styles of its four bodies, six bits each; the packed word is
-        // under 2^24, so the float carries it exactly.
-        if ( fleet.Frontier && !fleet.Solar ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
+        // under 2^24, so the float carries it exactly. Sol leaves it zero and paints its own bodies.
+        if ( fleet.Frontier && !fleet.IsSol ) values[12].Z = SurfaceCatalog.ForSystem( fleet.SystemIndex ).Packed;
         values[13] = new( center.X, center.Y, SelectionRadius( fleet, selected ) / worldPerPixel, showSelection ? 1 : 0 );
         float orderMode = !showSelection || plan.Order == FlightOrder.Idle ? 0
             : !fleet.Frontier ? 1 : 0;

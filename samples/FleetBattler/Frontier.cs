@@ -2,9 +2,10 @@ using System.Numerics;
 
 namespace FleetBattler;
 
-internal enum HullRole : byte { Corvette, Scout, Miner, Freighter, Colony, Frigate, Prospector, Destroyer, Cruiser, Battleship, Carrier, Titan }
+internal enum HullRole : byte { Corvette, Scout, Miner, Freighter, Colony, Frigate, Prospector, Destroyer, Cruiser, Battleship, Carrier, Titan, Tanker }
 internal enum EconomicCharter { Pending, Extraction, Power }
-internal enum WeaponKind : byte { None, Pulse, Rail }
+// A ship's main battery. Past None, each value is weapon module id + 1 in modules.json, in the order research opens them.
+internal enum WeaponKind : byte { None, Pulse, Rail, Coilgun, Missile, Laser, MassDriver, Lance, Torpedo }
 internal enum FrontierEvent : byte { Arrival, Prospect, Distress, Raid, Counterattack, Secured, MerchantOffer, Interdiction }
 internal sealed partial class FleetSimulation {
     internal const int Homeworld = 1;
@@ -19,24 +20,41 @@ internal sealed partial class FleetSimulation {
     internal const int RaidPreparation = 2400, PatrolInterval = 4200;
     internal const int FirstRaidEarliest = 7_200;
     internal int FirstRaidTick => FrontierProgression ? Pacing.Table.FirstRaidTicks : FirstRaidEarliest;
-    internal string Objective => !Solar ? !ExpeditionArrived ? "NO SOL SENSOR COVERAGE" : ReceiverSecured ? "FIRST CROSSING COMPLETE"
+    internal string Objective => !IsSol ? !ExpeditionArrived ? "NO SOL SENSOR COVERAGE" : ReceiverSecured ? "FIRST CROSSING COMPLETE"
         : ReceiverOnline ? "DEFEND THE PROXIMA RECEIVER" : "SURVEY RECEIVER WORLD / BUILD AN ORBITAL LAB"
         : RaidWarningTicks > 0 ? "PREPARE ESCORTS FOR THE INBOUND RAID"
         : AmberCount > 0 ? "PROTECT EXTRACTION AND INTERCEPT HOSTILES"
         : ColoniesFounded == 0 && _secured ? "SUPPLY AND SETTLE A WORLD"
+        : FusionUpgrade && FrontierProgression && MissingCrossing is not null
+            ? $"CROSSING RESEARCH {CrossingResearched} OF {ResearchCatalog.Current.Crossing.Length}"
         : FusionUpgrade ? "SELECT EARTH ORBIT FLEET / OPEN GALAXY MAP"
         : _secured ? "RESEARCH INTERSTELLAR PROPULSION"
         : !HasOperatingMine( ) ? "SURVEY A BODY / BUILD AN EXTRACTION SITE" : "BUILD A YARD AND EQUIP AN ESCORT";
     internal int RaidWarningTicks => _raidsLaunched == 0 ? Math.Max( 0, _raidTick - Tick ) : 0;
     internal EconomicCharter CharterEconomy { get; private set; }
     internal bool AdoptCharter( EconomicCharter charter ) {
-        if ( !Solar || _surveyedProspects == 0 || CharterEconomy != EconomicCharter.Pending ||
+        if ( !IsSol || _surveyedProspects == 0 || CharterEconomy != EconomicCharter.Pending ||
              charter is not (EconomicCharter.Extraction or EconomicCharter.Power) ) return false;
         CharterEconomy = charter;
         return true;
     }
 
     internal bool PaidPatrol { get; private set; }
+
+    // The band raiding Sol: the campaign seed picks the first, and the next band in Content/raiders.json moves into the
+    // routes once the first raids are beaten.
+    internal RaiderBand RaidingBand {
+        get {
+            var bands = RaiderCatalog.Bands;
+            uint first = (_campaignSeed * 2654435761u >> 16) % (uint)bands.Length;
+            return bands[(first + (_secured ? 1u : 0u)) % (uint)bands.Length];
+        }
+    }
+    // The extraction route the raiders are watching, or 0 before there is one.
+    internal int RaidedRoute => FirstMineBody( beyondHome: FrontierProgression );
+    // Who offers the patrol against the first raid: the Ceres Combine once Sol has met it in the belt, and until then
+    // the Free Merchants already hauling near Earth.
+    internal bool CombinePatrol => MetOrganization( 0 );
 
     internal bool FundPatrol( ) {
         if ( RaidWarningTicks == 0 || PaidPatrol || Energy < 15 ) return false;
@@ -46,6 +64,8 @@ internal sealed partial class FleetSimulation {
         return true;
     }
     internal bool Frontier { get; }
+    // Whether this campaign keeps generated star systems on the compact board instead of at true scale.
+    internal bool ClassicBoard { get; }
     internal int DispatchCount { get; private set; }
     internal int ActiveRaids => _raidsLaunched;
     internal bool Recovering => Established && CyanCount == 0 && !Won;
@@ -90,6 +110,7 @@ internal sealed partial class FleetSimulation {
 
     private void AdvanceFrontier( ) {
         if ( !Established ) return;
+        AdvanceCompetition();
         if ( Tick % IncomeInterval == 0 && ShipsLost > 0 && Ore < MineCost && !HasOperatingMine( ) )
             Ore = Math.Min( MineCost, Ore + 2 );
         AdvancePiracy( );
@@ -97,10 +118,16 @@ internal sealed partial class FleetSimulation {
         bool raidReady = !FrontierProgression || Tick >= FirstRaidTick && _surveyedProspects >= 3;
         if ( _raidsLaunched == 0 && _raidTick == 0 && raidReady && FirstMineBody( beyondHome: FrontierProgression ) != 0 ) {
             _raidTick = Tick + (FrontierProgression ? RaidDelay() : RaidPreparation);
-            SendDispatch( FrontierEvent.Distress );
+            if ( Array.IndexOf( _dispatches, FrontierEvent.Distress, 0, DispatchCount ) < 0 ) SendDispatch( FrontierEvent.Distress );
         }
-        if ( _raidsLaunched == 0 && _raidTick != 0 && Tick >= _raidTick ) LaunchRaid( PaidPatrol ? 1 : 2, FrontierEvent.Raid );
-        if ( _raidsLaunched == 1 && AmberCount == 0 && CorvettesLaunched > 0 ) LaunchRaid( 3, FrontierEvent.Counterattack );
+        if ( _raidsLaunched == 0 && _raidTick != 0 && Tick >= _raidTick ) {
+            if ( FirstMineBody( beyondHome: FrontierProgression ) != 0 ) LaunchRaid( PaidPatrol ? 1 : 2, FrontierEvent.Raid );
+            _raidTick = 0;
+        }
+        if ( _raidsLaunched == 1 && AmberCount == 0 && CorvettesLaunched > 0 ) {
+            if ( _raidTick == 0 ) _raidTick = Tick + (FrontierProgression ? RaidDelay() : 0);
+            if ( Tick >= _raidTick ) LaunchRaid( 3, FrontierEvent.Counterattack );
+        }
         if ( !_secured && _raidsLaunched == 2 && AmberCount == 0 ) {
             _secured = true;
             _nextPatrol = Tick + (FrontierProgression ? RaidDelay() : PatrolInterval);
@@ -165,8 +192,12 @@ internal sealed partial class FleetSimulation {
     }
 
     private void LaunchRaid( int count, FrontierEvent incident ) {
-        var target = incident != FrontierEvent.Counterattack || YardBody < 0 ? FirstMinePosition( ) : Shipyard;
-        var origin = target + new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 );
+        bool counterattack = incident == FrontierEvent.Counterattack;
+        var target = counterattack && YardBody >= 0 ? Shipyard :
+            FrontierProgression ? RaidApproach() : FirstMinePosition();
+        var (sin, cos) = MathF.SinCos( RaidFraction( (uint)incident ) * MathF.Tau );
+        var origin = target + (FrontierProgression ? new Vector2( cos, sin ) * 60 :
+            new Vector2( target.X < 0 ? 48 : -48, target.Y < 0 ? 35 : -35 ));
         var design = new ShipDesign( incident == FrontierEvent.Counterattack ? WeaponKind.Rail : WeaponKind.Pulse, false );
         int faction = (int)(incident == FrontierEvent.Counterattack ? FactionId.Rival : FactionId.Raiders);
         int squad = AddSquad( count, faction, origin.Clamp( NavigationRadius - 5 ), design: design );
@@ -174,6 +205,26 @@ internal sealed partial class FleetSimulation {
         else Move( squad, target );
         ++_raidsLaunched;
         if ( incident != FrontierEvent.Interdiction || _raidsLaunched == 3 ) SendDispatch( incident );
+    }
+
+    private WorldPoint RaidApproach() {
+        int body = 0;
+        float best = 0;
+        for ( int candidate = 1; candidate < _bodyStore.Poses.Length; ++candidate ) {
+            if ( !PirateRaidBody( candidate ) || ExtractionIncome( candidate, Tick ) is not (> 0 and var output) ) continue;
+            float score = output * (.65f + RaidFraction( (uint)candidate )) / (1 + PlatformGuard( candidate ));
+            if ( score <= best ) continue;
+            (body, best) = (candidate, score);
+        }
+        if ( body == 0 ) return FirstMinePosition();
+        var site = SiteRemaining( body, PlanetFacility.Mine ) == 0 ? PlanetFacility.Mine : PlanetFacility.Skimmer;
+        return SitePositionAt( body, site, Tick, _bodyStore.Poses[body].Center );
+    }
+
+    private float RaidFraction( uint salt ) {
+        uint bits = unchecked(_seed ^ (uint)Tick * 2654435761u ^ salt * 2246822519u);
+        bits = unchecked((bits ^ (bits >> 16)) * 2246822519u);
+        return (bits >> 8) * (1f / 16777216);
     }
 
     private void SendDispatch( FrontierEvent incident ) => _dispatches[DispatchCount++] = incident;

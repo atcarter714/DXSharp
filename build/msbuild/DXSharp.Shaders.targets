@@ -4,7 +4,7 @@
     <DXSharpShaderDebug Condition="'$(DXSharpShaderDebug)' == '' and '$(Configuration)' == 'Debug'">true</DXSharpShaderDebug>
     <DXSharpShaderDebug Condition="'$(DXSharpShaderDebug)' == ''">false</DXSharpShaderDebug>
     <DXSharpShaderWarningsAsErrors Condition="'$(DXSharpShaderWarningsAsErrors)' == ''">false</DXSharpShaderWarningsAsErrors>
-    <DXSharpDxcVersion Condition="'$(DXSharpDxcVersion)' == ''">1.9.2609.5</DXSharpDxcVersion>
+    <DXSharpDxcVersion Condition="'$(DXSharpDxcVersion)' == ''">1.10.2611.19</DXSharpDxcVersion>
     <DXSharpDxcToolPath Condition="'$(DXSharpDxcToolPath)' == ''">$(NuGetPackageRoot)/microsoft.direct3d.dxc/$(DXSharpDxcVersion)/build/native/bin/x64/dxc.exe</DXSharpDxcToolPath>
     <!-- Keep reusable Visual Studio MSBuild workers from locking the repository's task build output. -->
     <_DXSharpShaderTaskFactory Condition="'$(MSBuildRuntimeType)' == 'Full' and '$(DXSharpShaderTaskAssembly)' != ''">TaskHostFactory</_DXSharpShaderTaskFactory>

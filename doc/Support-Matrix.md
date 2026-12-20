@@ -8,11 +8,11 @@ This matrix distinguishes declarations, managed workflows and runtime qualificat
 | --- | --- |
 | Build SDK | .NET SDK 11.0.100, pinned in global.json |
 | Modern package targets | net10.0-windows10.0.26100.0 and net11.0-windows10.0.26100.0 |
-| Assets package | net10.0 and net11.0 |
+| Assets and Mathematics packages | net10.0 and net11.0 |
 | Graphics architecture | Windows x64; other architectures are not qualified |
 | Windows API target | Windows SDK 10.0.26100.0; older Windows builds require separate qualification |
-| Native runtime dependencies | Agility 1.620.2, DXC 1.9.2609.5, optional DirectML 1.15.4 |
-| Native declarations | CsWin32 0.3.371, Win32Metadata 71.0.45-preview, Agility 1.620.2 WinMD |
+| Native runtime dependencies | Agility 1.722.1-preview, DXC 1.10.2611.19, optional DirectML 1.15.4 |
+| Native declarations | CsWin32 0.3.371, Win32Metadata 71.0.45-preview, Agility 1.722.1-preview WinMD |
 | Compatibility packages | Existing RCW surface remains separate; modern AOT promises do not apply to it |
 | Desktop hosts | Native Win32 and WinForms HWND presentation; optional WPF child-HWND viewport ([contract](Wpf-Hosting.md)); optional WinUI 3 composition viewport ([contract](WinUI-Hosting.md)) |
 | Linux | Portable native COM fixture only; no D3D12 renderer support |
@@ -28,8 +28,11 @@ Samples default to .NET 10. Select the newer runtime with `-p:DXSharpRuntimeMajo
 | DirectML | Pinned declarations | Add/GEMM with optional fused ReLU | Expected-value checks on supported runtime/device |
 | D3D9/10/11 and on12 interop | Pinned declarations | No equivalent modern owned framework | Individual native workloads before broader support claims |
 | D2D/DirectWrite/WIC/composition | Pinned declarations | Native escape hatch | Family-specific end-to-end qualification remains |
-| Audio/input | Pinned audio, Raw Input, DirectInput/HID, XInput and older GameInput | Selected sample-local behavior | Current GameInput, X3DAudio and reusable audio/input integrations remain |
-| DirectStorage | Missing separate metadata source | None | Explicitly unsupported/unqualified |
+| Audio/input | Pinned audio, Raw Input, DirectInput/HID, XInput and older GameInput; separately projected X3DAudio 1.7 | X3DAudio mono-source spatial coefficients, selected sample-local behavior | Header/ABI and stereo calculation tests; current GameInput, audio graph integration, voice lifecycle and hardware audio remain separate |
+| DDS | Portable parser; numeric typed DXGI formats | Tight 2D mip/array/cube color and BC payloads, upload through Core | Portable invalid-input and BC1 upload/readback fixtures; streaming integration and additional layouts remain |
+| DirectStorage | Separately pinned 1.4 native subset | Owned file-source queue, synchronous and asynchronous uncompressed reads to CPU memory/default-heap buffers; app-local runtime required | Dedicated native ABI and runtime byte verification; async lifetime/cancellation tests added to the Preview 5 candidate; compression, wider destinations and full redistribution remain outside this slice |
+| CPU/GPU workloads | D3D12 compute and queue declarations | Deterministic CPU scheduling, multidimensional GPU dispatch, resource hazards and fence-backed GPU scheduling | WARP numerical/readback, slot reuse and dependency tests; multiqueue orchestration and hardware measurements remain |
+| Mathematics | Not applicable | Portable double-precision vectors, quaternion and matrix | Numerical/layout JIT and AOT fixtures |
 | Media Foundation | Pinned namespace projected and name/IID coverage checked | Optional Media Engine frame-server playback; WIC/CPU transfer and D3D12 texture rendering | Fixture playback, colors, clock/seek/loop and shutdown; audible A/V sync remains hardware qualification |
 | D3D12 video | Pinned declarations under Media.MediaFoundation | Native escape hatch; no owned decode/encode workflow | Direct video-command-queue workloads remain unqualified |
 | Advanced D3D12 features | Availability varies by pinned interface | Selected native recording paths | Query interface/features and qualify each claimed workflow |
@@ -57,3 +60,7 @@ Framework is now a modern Core/Assets consumer, with GameClock, AnimationPlayer 
 ## Preview 4 hardware acceptance
 
 Aaron accepted the WinUI samples on Roci (RTX 3080 Ti) on 2026-11-25, reporting that crashes/freezes were resolved and functionality/stability passed. The [hardware record](qualification/WinUI-RTX3080Ti-2026-11-25.md) distinguishes this from a soak, cross-vendor coverage and measured audio latency. Coarse WinUI slider increments are tracked in [#49](https://github.com/atcarter714/DXSharp/issues/49).
+
+## Preview 5 candidate: queue handoffs and graph composition
+
+`CommandQueue.WaitGpu` explicitly enqueues a native wait on an already-submitted value from a same-device producer and retains its fence through local completion; it does not infer barriers or resource states. The Framework render graph provides borrowed resource bindings, dependency compilation and pass/barrier recording. Resource residency, automatic multiqueue graph scheduling and transient allocation reuse remain separate work. See [workload patterns](Workload-Patterns.md), [DDS textures](DDS-Textures.md), [DirectStorage](DirectStorage.md) and [X3DAudio](X3DAudio.md).

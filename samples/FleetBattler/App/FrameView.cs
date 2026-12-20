@@ -13,8 +13,36 @@ internal sealed class FrameView( int siteSlots ) {
     internal readonly Vector4[] ScreenBodies = new Vector4[CelestialSystem.BodyCount];
     internal readonly Vector4[] BodyLabels = new Vector4[CelestialSystem.BodyCount];
     internal readonly MapSite[] ScreenSites = new MapSite[siteSlots];
+    // Where the HUD last drew each site's icon tile beside its body, in pixels (x, y, width, height), so a click on the
+    // tile picks the site; zero width when the site has no tile.
+    internal readonly Vector4[] SiteBadges = new Vector4[siteSlots];
     internal int SiteCount;
     internal NavigatorView? Navigator;
+    internal readonly MapHaul[] Traffic = new MapHaul[FleetSimulation.Freight.MaxVoyages + FleetSimulation.OrganizationCount];
+    internal readonly bool[] TrafficShown = new bool[FleetSimulation.Freight.MaxVoyages + FleetSimulation.OrganizationCount];
+    internal int TrafficCount;
+    internal FleetSimulation? TrafficFleet;
+    internal readonly MapContact[] Contacts = new MapContact[64];
+    internal readonly bool[] ContactsShown = new bool[64];
+    internal int ContactCount;
+
+    internal ForeignContact? PickContact( FleetSimulation fleet, Vector2 pixel ) {
+        if ( !ReferenceEquals( TrafficFleet, fleet ) ) return null;
+        float distance = 72 * MathF.Pow( HudCanvas.ScaleFor( Viewport.Width, Viewport.Height ), 2 );
+        int best = -1;
+        for ( int i = 0; i < ContactCount; ++i ) {
+            if ( !ContactsShown[i] ) continue;
+            float gap = Vector2.DistanceSquared( Contacts[i].Pixel, pixel );
+            if ( gap >= distance ) continue;
+            distance = gap;
+            best = Contacts[i].Ship;
+        }
+        return fleet.Alive( best ) ? new( best, fleet.ShipGeneration( best ) ) : null;
+    }
+
+    internal CivilianContact? PickTraffic( FleetSimulation fleet, Vector2 pixel ) => ReferenceEquals( TrafficFleet, fleet )
+        ? MapContacts.PickTraffic( Traffic.AsSpan( 0, TrafficCount ), TrafficShown.AsSpan( 0, TrafficCount ), pixel,
+            HudCanvas.ScaleFor( Viewport.Width, Viewport.Height ) ) : null;
 
     internal Vector4? WaitingDestination( FleetSimulation fleet, FleetSelection unit ) {
         if ( fleet.RoutePhase( unit ) != NavigationPhase.Window ) return null;
@@ -51,16 +79,12 @@ internal sealed class FrameView( int siteSlots ) {
         return true;
     }
 
-    internal int PickSite( Vector2 pixel ) {
-        float best = MathF.Pow( MathF.Max( 11, Viewport.Height * 0.013f ), 2 );
-        int result = -1;
-        for ( int i = 0; i < SiteCount; ++i ) {
-            float distance = Vector2.DistanceSquared( pixel, ScreenSites[i].Pixel );
-            if ( distance >= best ) continue;
-            best = distance;
-            result = i;
-        }
-        return result;
+    internal int PickSite( Vector2 pixel ) => FleetHud.TileAt( SiteBadges.AsSpan( 0, SiteCount ), pixel );
+
+    // Where a picked site is shown: the centre of its tile beside the body, or where it flies when it has none.
+    internal Vector2 SitePoint( int site ) {
+        var tile = SiteBadges[site];
+        return tile.Z > 0 ? new( tile.X + tile.Z / 2, tile.Y + tile.W / 2 ) : ScreenSites[site].Pixel;
     }
 
     internal int PickBody( FleetSimulation fleet, Point pixel ) {
@@ -68,13 +92,13 @@ internal sealed class FrameView( int siteSlots ) {
         float closest = 1;
         for ( int i = 0; i < fleet.Bodies.Length; ++i ) {
             var screen = ScreenBodies[i];
-            if ( fleet.Solar && screen.W is < 0 or > 1 ) continue;
+            if ( fleet.TrueScale && screen.W is < 0 or > 1 ) continue;
             var label = BodyLabels[i];
             if ( label.Z > 0 && pixel.X >= label.X && pixel.X < label.X + label.Z &&
                  pixel.Y >= label.Y && pixel.Y < label.Y + label.W ) return i;
             float radius = MathF.Max( 8, screen.Z );
-            if ( fleet.Solar && SolarCatalog.Get( i ).Parent > 0 && label.Z <= 0 ) {
-                var parent = ScreenBodies[SolarCatalog.Get( i ).Parent];
+            if ( fleet.TrueScale && fleet.CatalogBody( i ).Parent > 0 && label.Z <= 0 ) {
+                var parent = ScreenBodies[fleet.CatalogBody( i ).Parent];
                 var separation = new Vector2( screen.X - parent.X, screen.Y - parent.Y );
                 if ( separation.LengthSquared( ) < MathF.Pow( MathF.Max( 8, parent.Z ) + radius, 2 ) ) continue;
             }

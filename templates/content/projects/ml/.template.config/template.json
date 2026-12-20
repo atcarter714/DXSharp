@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "AI"
+  ],
+  "identity": "DXSharp.Templates.ml",
+  "name": "DXSharp DirectML Application",
+  "shortName": "dxsharp-ml",
+  "description": "Execute same-device tensor addition with upload and verified readback.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "net10.0",
+      "replaces": "DXSHARP_TFM",
+      "description": "Target .NET version.",
+      "choices": [
+        {
+          "choice": "net10.0",
+          "description": ".NET 10 LTS"
+        },
+        {
+          "choice": "net11.0",
+          "description": ".NET 11"
+        }
+      ]
+    },
+    "sdk-version": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.4.0-preview.4",
+      "replaces": "DXSHARP_VERSION",
+      "description": "DXSharp package version."
+    },
+    "gpu-validation": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "replaces": "DXSHARP_VALIDATION",
+      "description": "Enable the D3D12 debug layer by default."
+    }
+  }
+}

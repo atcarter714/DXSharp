@@ -21,9 +21,9 @@ internal sealed partial class FleetSimulation {
     internal int LastFoundedBody { get; private set; }
 
     internal bool Colonizable( int body ) => body > 0 && body < _bodyStore.Poses.Length && body != 2 && body != CelestialSystem.OuterBelt &&
-        (!Solar || body is not (8 or 9 or 10 or SolarCatalog.Halley));
+        (!TrueScale || body is not (8 or 9 or 10 or SolarCatalog.Halley));
 
-    internal int NaturalHabitability( int body ) => Solar ? SolarCatalog.Get( body ).Habitability : body switch {
+    internal int NaturalHabitability( int body ) => TrueScale ? CatalogBody( body ).Habitability : body switch {
         1 when SystemIndex >= CelestialSystem.AuthoredCount => Exoplanets.Get( SystemIndex ).Habitability,
         1 => SystemIndex == Proxima ? 42 : 33,
         3 => 14,
@@ -84,6 +84,7 @@ internal sealed partial class FleetSimulation {
         if ( !Frontier || !Colonizable( body ) ) return "NO SETTLEMENT SITE";
         if ( !Planet( body ).Surveyed ) return "SURVEY THE BODY FIRST";
         if ( _population[body] > 0 ) return "COLONY ALREADY ESTABLISHED";
+        if ( !SharedOutpost( body ) && OutpostOwner( body ) is >= 0 and var holder ) return $"HELD BY THE {OrganizationName( holder ).ToUpperInvariant( )}";
         if ( FrontierProgression && Habitability( body ) < 70 ) {
             if ( !HabitationUpgrade ) return "RESEARCH HABITAT ENGINEERING";
             if ( Habitability( body ) < 38 && !Researched( ResearchTopic.ClosedEcology ) )
@@ -131,6 +132,13 @@ internal sealed partial class FleetSimulation {
         IsPlayerSquad( unit.Squad ) && Role( unit.Squad ) == HullRole.Colony &&
         (unit.IsShip ? Alive( unit.Ship ) && SquadronOf( unit.Ship ) == unit.Squad : ShipCount( unit.Squad ) > 0);
 
+    // Settlers come ashore with the ship's provisions. A scenario can also start with a colony already founded.
+    private void FoundColony( int body, int population ) {
+        _population[body] = population;
+        _nextGrowth[body] = Tick + ColonyGrowthInterval;
+        LandProvisions( body );
+    }
+
     private void AdvanceColony( int body ) {
         if ( _colonyShips[body] is { } unit ) {
             var order = EffectiveOrder( unit );
@@ -144,15 +152,22 @@ internal sealed partial class FleetSimulation {
                 _ships.Hull[ship] = 0;
                 _squads.LoseShip( unit.Squad );
                 ReleaseFleetName( unit.Squad );
-                _population[body] = ColonyLandingPopulation;
-                _nextGrowth[body] = Tick + ColonyGrowthInterval;
+                FoundColony( body, ColonyLandingPopulation );
                 ++ColoniesFounded;
                 LastFoundedBody = body;
             }
         }
-        if ( _population[body] > 0 && _population[body] < Colony( body ).Housing && ColonySupplied( body ) && Tick >= _nextGrowth[body] ) {
+        if ( _population[body] > 0 && Tick >= _nextGrowth[body] && GrowthLimit( body ) is null ) {
             ++_population[body];
-            _nextGrowth[body] = Tick + ColonyGrowthInterval;
+            AddDependant( body );
+            _nextGrowth[body] = Tick + GrowthInterval( body );
         }
     }
+
+    // Ticks between settlers: a well-fed colony waits food.json's abundance share of the usual interval.
+    internal int GrowthInterval( int body ) =>
+        WellFed( body ) ? Math.Max( 1, ColonyGrowthInterval * Food.AbundanceGrowthPercent / 100 ) : ColonyGrowthInterval;
+
+    // Ticks until the colony on the body adds its next settler, once nothing limits its growth.
+    internal int GrowthRemaining( int body ) => Math.Max( 0, _nextGrowth[body] - Tick );
 }

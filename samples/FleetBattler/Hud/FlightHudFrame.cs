@@ -22,6 +22,8 @@ internal ref struct FlightHudFrame {
     // label candidates, and the drag-select box as two corners.
     internal ReadOnlySpan<Vector4> Bodies;
     internal Span<Vector4> BodyLabels;
+    // Filled as the HUD draws: each site's icon tile beside its body, in pixels, so the next frame's clicks can pick it.
+    internal Span<Vector4> SiteBadges;
     internal Vector4? WaitingDestination;
     internal float WorldPerPixel;
     internal int TrackedBody = -1;
@@ -31,13 +33,22 @@ internal ref struct FlightHudFrame {
     internal Vector4? Drag;
     // Hostile squads the player can see, where the camera put them (MapContacts).
     internal ReadOnlySpan<MapContact> Contacts;
+    internal Span<bool> ContactHits;
+    internal ForeignContact? InspectedForeign;
+    internal ContactIntel? Intel;
+    internal ReadOnlySpan<Vector2> ContactPath;
+    // Commercial haulers in view (MapContacts.GatherHauls).
+    internal ReadOnlySpan<MapHaul> Hauls;
+    internal Span<bool> HaulHits;
+    internal MapHaul? InspectedHaul { get; init; }
     // The clock.
     internal float Speed = 1;
     internal bool Paused;
     internal int CampaignTick;
+    internal FleetClockSample Clock { get; init; }
 
-    // Messages: a status override for the bottom bar, a hostile contact banner, and the corner notices.
-    internal string? Notice, HostileAlert;
+    // Messages: a hostile contact banner and the corner notices.
+    internal string? HostileAlert;
     internal bool OreShort;
     internal ReadOnlySpan<MinorNotice> Notices;
     internal long NoticeNow;

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "about": "Commercial freight in the Sol campaign. Each lane is run by one operator, who sends a hauler each way every everyDays days. A hauler flies a real transfer arc about the Sun (or about a planet, for a lane to one of its moons): it leaves on the cheapest arc within its schedule and stays in port when even that arc costs more than maxDeltaV km/s (departure plus arrival excess speed), so lanes between planets run in launch seasons. Raiders lie in wait where laden haulers arrive; a hauler that arrives where raiders outnumber the guard is seized. A hauler that arrives where Sol's warships stand pays an escort fee. A content pack can override any row or lane by id.",
+  "freight": [
+    { "id": "voyages", "value": 256, "note": "The most haulers in flight at once across every lane. A launch past this waits for the next one." },
+    { "id": "escort-fee", "value": 4, "note": "Energy a laden hauler pays Sol when it arrives where Sol's warships stand guard (from its operator's accounts for a belt organization)." },
+    { "id": "escort-standing", "value": 1, "note": "Standing a belt organization gives Sol for each of its haulers Sol's warships see safely in." },
+    { "id": "watch-days", "value": 60, "note": "Raiders with no extraction site worth taking look this many days ahead for laden haulers arriving somewhere, and lie in wait at the busiest port." }
+  ],
+  "lanes": [
+    { "id": "cislunar-run", "name": "Cislunar run", "operator": "Merchants", "from": "earth", "to": "moon", "out": "food", "outUnits": 20, "back": "ore", "backUnits": 30, "everyDays": 4, "maxDeltaV": 5.0, "note": "Free Merchant tugs between low Earth orbit and Luna, a few days each way." },
+    { "id": "ares-line", "name": "Ares line", "operator": "Merchants", "from": "earth", "to": "mars", "out": "food", "outUnits": 40, "back": "ore", "backUnits": 30, "everyDays": 20, "maxDeltaV": 9.0, "note": "Earth to Mars and back. Haulers wait for the launch season about every 26 months." },
+    { "id": "red-belt-line", "name": "Red Belt line", "operator": "Compact", "from": "ceres", "to": "mars", "out": "ore", "outUnits": 60, "back": "food", "backUnits": 20, "everyDays": 30, "maxDeltaV": 9.0, "note": "The Ceres Combine ships belt ore down to Mars and brings Martian food back." },
+    { "id": "occator-shuttle", "name": "Occator shuttle", "operator": "Compact", "from": "ceres", "to": "vesta", "out": "food", "outUnits": 15, "back": "ore", "backUnits": 40, "everyDays": 30, "maxDeltaV": 6.0, "note": "Supplies the Combine's camps on Vesta and brings Rheasilvia ore home." },
+    { "id": "shangri-la-run", "name": "Shangri-La run", "operator": "Consortium", "from": "titan", "to": "ceres", "out": "food", "outUnits": 80, "back": "ore", "backUnits": 60, "everyDays": 60, "maxDeltaV": 12.0, "note": "The Helix Survey Consortium's long haul: Titan's food sunward to the belt and belt ore out to Saturn, about seven years each way." }
+  ]
+}

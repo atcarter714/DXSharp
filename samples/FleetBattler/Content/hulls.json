@@ -3,6 +3,7 @@
   "hulls": [
     {
       "id": "Corvette",
+      "purpose": "Light escort and picket",
       "name": "Corvette",
       "ore": 20,
       "energy": 8,
@@ -18,10 +19,17 @@
       "exhaustKmS": 9,
       "scale": 1,
       "improvedOre": 6,
-      "improvedTicks": 60
+      "improvedTicks": 60,
+      "hardpoints": [
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Scout",
+      "purpose": "Surveys bodies and scouts ahead",
       "name": "Survey scout",
       "ore": 24,
       "energy": 6,
@@ -39,6 +47,7 @@
     },
     {
       "id": "Miner",
+      "purpose": "Builds stations, sites and yards",
       "name": "Constructor",
       "ore": 20,
       "energy": 5,
@@ -56,6 +65,7 @@
     },
     {
       "id": "Freighter",
+      "purpose": "Hauls ore and food between colonies",
       "name": "Freighter",
       "ore": 42,
       "energy": 10,
@@ -73,6 +83,7 @@
     },
     {
       "id": "Colony",
+      "purpose": "Carries settlers to found a colony",
       "name": "Colony ship",
       "ore": 96,
       "energy": 35,
@@ -90,6 +101,7 @@
     },
     {
       "id": "Frigate",
+      "purpose": "Escorts convoys and holds lanes",
       "name": "Escort frigate",
       "ore": 48,
       "energy": 17,
@@ -104,10 +116,22 @@
       "thrustKn": 3000,
       "exhaustKmS": 9,
       "scale": 1,
-      "requires": "Escorts"
+      "requires": "Escorts",
+      "power": 2,
+      "hardpoints": [
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Prospector",
+      "purpose": "Mines asteroids for ore",
       "name": "Belt miner",
       "ore": 33,
       "energy": 8,
@@ -125,6 +149,7 @@
     },
     {
       "id": "Destroyer",
+      "purpose": "Fast strike warship",
       "name": "Destroyer",
       "ore": 78,
       "energy": 24,
@@ -139,10 +164,28 @@
       "thrustKn": 5000,
       "exhaustKmS": 9,
       "scale": 1.55,
-      "requires": "HeavyFrames"
+      "requires": "HeavyFrames",
+      "power": 5,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Cruiser",
+      "purpose": "Line warship with long-range guns",
       "name": "Cruiser",
       "ore": 132,
       "energy": 38,
@@ -157,10 +200,31 @@
       "thrustKn": 9000,
       "exhaustKmS": 9,
       "scale": 1.95,
-      "requires": "HeavyFrames"
+      "requires": "HeavyFrames",
+      "power": 8,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Battleship",
+      "purpose": "Heavy line warship",
       "name": "Battleship",
       "ore": 205,
       "energy": 62,
@@ -175,10 +239,37 @@
       "thrustKn": 16000,
       "exhaustKmS": 9,
       "scale": 2.45,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 13,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Carrier",
+      "purpose": "Launches strike craft",
       "name": "Carrier",
       "ore": 235,
       "energy": 71,
@@ -193,10 +284,34 @@
       "thrustKn": 17000,
       "exhaustKmS": 9,
       "scale": 2.65,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 10,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        }
+      ]
     },
     {
       "id": "Titan",
+      "purpose": "Fleet flagship",
       "name": "Titan",
       "ore": 320,
       "energy": 98,
@@ -211,7 +326,57 @@
       "thrustKn": 36000,
       "exhaustKmS": 9,
       "scale": 3.15,
-      "requires": "CapitalFrames"
+      "requires": "CapitalFrames",
+      "power": 20,
+      "hardpoints": [
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "weapons.hardpoints"
+        },
+        {
+          "kind": "Weapon",
+          "requires": "frames.capital-batteries"
+        },
+        {
+          "kind": "Utility"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.bulkheads"
+        },
+        {
+          "kind": "Utility",
+          "requires": "frames.capital-batteries"
+        }
+      ]
+    },
+    {
+      "id": "Tanker",
+      "purpose": "Carries propellant to refuel ships",
+      "name": "Propellant tanker",
+      "ore": 58,
+      "energy": 18,
+      "ticks": 480,
+      "naval": 0,
+      "hitPoints": 92,
+      "cruise": 18,
+      "acceleration": 38,
+      "turn": 0.65,
+      "dryTons": 1200,
+      "propellantTons": 5000,
+      "thrustKn": 6000,
+      "exhaustKmS": 12,
+      "scale": 0.9,
+      "cargoTons": 4000
     }
   ]
 }

@@ -1,10 +1,17 @@
 namespace FleetBattler;
 
-internal enum CampaignEventKind { ResearchComplete, Distress, Arrival, ReceiverDecision, CrossingComplete, TravelArrival, EconomicCharter }
+internal enum CampaignEventKind { ResearchComplete, Distress, Arrival, ReceiverDecision, CrossingComplete, TravelArrival, EconomicCharter, LeftSystem }
 
 internal readonly record struct CampaignEvent( CampaignEventKind Kind, FleetSimulation System, ResearchTopic Technology = default );
 
-internal readonly record struct FleetTransit( int Source, int Destination, int Departure, int Arrival, ExpeditionHull[] Hulls, bool Survey );
+// A trip between the stars. Departure is when it was ordered and Arrival when it crosses the destination's edge. On the
+// campaign calendar its ships first fly out of their system: until they reach the edge (Exit) they are still on the
+// origin's chart as Embarked squads and Hulls is empty; after the cruise they brake in for Entry ticks.
+internal readonly record struct FleetTransit( int Source, int Destination, int Departure, int Arrival, ExpeditionHull[] Hulls, bool Survey,
+    int Exit = 0, int[]? Embarked = null, int Entry = 0 ) {
+    internal bool Leaving => Embarked is not null;
+    internal int Ships => Embarked?.Length ?? Hulls.Length;
+}
 
 internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
     private readonly FleetSimulation?[] _systems = new FleetSimulation?[CelestialSystem.Systems.Length];
@@ -32,13 +39,22 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
         int ships = sol.Frontier ? FleetSimulation.DefaultShips : sol.Capacity - FleetSimulation.WingSize * FleetSimulation.WingGoal;
         if ( _systems[index] is not { } system ) {
             system = new FleetSimulation( ships, unchecked(seed + (uint)index * 1177),
-                rivalPatrol: true, system: index, battle: true, frontier: sol.Frontier ) {
+                rivalPatrol: true, system: index, battle: true, frontier: sol.Frontier, classicBoard: sol.ClassicBoard ) {
                 FrontierProgression = sol.FrontierProgression, Scheduler = sol.Scheduler, TacticalSolver = sol.TacticalSolver
             };
             system.AttachFaction( PlayerFaction );
             _systems[index] = system;
         }
         if ( sol.FrontierProgression ) system.AlignEphemeris( sol.Tick );
+        return system;
+    }
+
+    // Opens the system a scenario starts in and settles it there. Sol's scenario settled when it started.
+    internal FleetSimulation Open( FleetScenario scenario ) {
+        if ( scenario.SystemIndex == 0 ) return sol;
+        bool fresh = _systems[scenario.SystemIndex] is null;
+        var system = System( scenario.SystemIndex );
+        if ( fresh ) system.Settle( scenario );
         return system;
     }
 
@@ -89,16 +105,41 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
 
     internal bool Travel( FleetSimulation origin, int destination, ReadOnlySpan<bool> selected, bool survey ) {
         if ( TravelBlock( origin, destination, selected, survey ) is not null ) return false;
-        if ( sol.FrontierProgression && !Arrived ) {
-            if ( !Depart( selected ) ) return false;
-            _firstDepartureTick = sol.Tick;
-            return true;
-        }
+        if ( sol.FrontierProgression ) return Voyage( origin, destination, selected, survey );
         var target = System( destination );
         int arrival = checked(sol.Tick + FlightTicks( origin.SystemIndex, destination ));
         var hulls = origin.RemoveTravelHulls( selected );
         target.ReserveTravelBerths( hulls.Length );
         _transfers.Add( new( origin.SystemIndex, destination, sol.Tick, arrival, hulls, survey ) );
+        return true;
+    }
+
+    // On the campaign calendar a trip is flown: the ships climb out of their system to its edge, cruise between the stars
+    // off every chart, and brake in at the far end. The whole trip still takes FlightTicks.
+    private bool Voyage( FleetSimulation origin, int destination, ReadOnlySpan<bool> selected, bool survey ) {
+        bool first = !Arrived;
+        var plan = VoyagePlan.Split( FlightTicks( origin.SystemIndex, destination ) );
+        int[]? squads = first ? sol.Launch( selected, plan.Exit ) : origin.Embark( selected, destination, plan.Exit );
+        if ( squads is not { Length: > 0 } ) return false;
+        if ( first ) _firstDepartureTick = sol.Tick;
+        System( destination ).ReserveTravelBerths( squads.Length );
+        _transfers.Add( new( origin.SystemIndex, destination, sol.Tick, checked(sol.Tick + plan.Exit + plan.Cruise), [], survey,
+            sol.Tick + plan.Exit, squads, plan.Entry ) );
+        return true;
+    }
+
+    // The ships of a trip still climbing out of their system leave it once every one has reached the edge.
+    private bool Leave( ref FleetTransit transfer ) {
+        var origin = transfer.Source == 0 ? sol : _systems[transfer.Source];
+        if ( origin is null || transfer.Embarked is not { } squads || !origin.ReachedEdge( squads ) ) return true;
+        var hulls = origin.Disembark( squads );
+        System( transfer.Destination ).ReserveTravelBerths( hulls.Length - squads.Length );
+        if ( hulls.Length == 0 ) {
+            if ( !Arrived && transfer.Destination == FleetSimulation.Proxima ) sol.LaunchLost( );
+            return false;
+        }
+        transfer = transfer with { Hulls = hulls, Embarked = null };
+        _events.Enqueue( new( CampaignEventKind.LeftSystem, origin ) );
         return true;
     }
 
@@ -135,11 +176,18 @@ internal sealed class FleetCampaign( FleetSimulation sol, uint seed ) {
 
         for ( int i = 0; i < _transfers.Count; ) {
             var transfer = _transfers[i];
+            if ( transfer.Leaving ) {
+                if ( !Leave( ref transfer ) ) { _transfers.RemoveAt( i ); continue; }
+                _transfers[i] = transfer;
+                if ( transfer.Leaving ) { ++i; continue; }
+            }
             if ( transfer.Arrival > sol.Tick ) { ++i; continue; }
             var target = System( transfer.Destination );
             bool first = !Arrived && transfer.Destination == FleetSimulation.Proxima;
             target.ReserveTravelBerths( -transfer.Hulls.Length );
-            target.ReceiveTravelHulls( transfer.Hulls, first ? new( 45, 20 ) : default, transfer.Survey );
+            var supplies = first ? FleetSimulation.FirstArrivalSupplies : default;
+            if ( transfer.Entry > 0 ) target.EnterSystem( transfer.Hulls, supplies, transfer.Survey, transfer.Source, transfer.Entry );
+            else target.ReceiveTravelHulls( transfer.Hulls, supplies, transfer.Survey );
             _transfers.RemoveAt( i );
             _events.Enqueue( new( first ? CampaignEventKind.Arrival : CampaignEventKind.TravelArrival, target ) );
         }

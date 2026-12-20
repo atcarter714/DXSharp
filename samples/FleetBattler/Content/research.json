@@ -1,9 +1,18 @@
 {
   "version": 1,
+  "eras": [
+    { "id": "Cislunar", "previousPercent": 40, "note": "Most of the Earth-orbit groundwork first." },
+    { "id": "Inner", "previousPercent": 50, "surveyed": 2, "note": "Surveys beyond Earth before the inner-system projects." },
+    { "id": "Belt", "previousPercent": 50, "surveyed": 4, "settled": 1, "compute": 2, "note": "A first settlement away from Earth, and a datacenter running, before belt industry." },
+    { "id": "Jovian", "previousPercent": 50, "surveyed": 7, "settled": 2, "compute": 6, "colonists": 12, "workPercent": 130, "note": "Two settled worlds, twelve colonists and six compute before the giant planets, whose projects take 30% more research work than they list." },
+    { "id": "Outer", "previousPercent": 50, "surveyed": 10, "settled": 3, "compute": 14, "colonists": 30, "workPercent": 165, "note": "Three settled worlds, thirty colonists and fourteen compute before the outer system; its projects take 65% more work." },
+    { "id": "Interstellar", "previousPercent": 60, "surveyed": 14, "settled": 4, "compute": 28, "colonists": 60, "workPercent": 200, "note": "Sol has to be yours before the stars: four settled worlds, sixty colonists, twenty-eight compute and most of the outer system's research. Crossing projects take twice the work they list, which compute shortens." }
+  ],
   "projects": [
     {
       "id": "Industry",
       "branch": "Industry",
+      "era": "Orbit",
       "name": "Orbital Fabrication",
       "benefit": "LOWER CORVETTE COST AND BUILD TIME",
       "description": "Ceres yard crews developed jigs that let a single tug build and align a hull in free fall. Standardizing the design makes every new corvette cheaper and faster to produce.",
@@ -16,6 +25,7 @@
     {
       "id": "Weapons",
       "branch": "Doctrine",
+      "era": "Orbit",
       "name": "Fire Control",
       "benefit": "INCREASE WARSHIP DAMAGE AND RANGE",
       "description": "Separate hulls can share a firing solution before their weapons open up. A synchronized track gives our escorts more time to shoot before reaching a convoy.",
@@ -32,6 +42,7 @@
     {
       "id": "Escorts",
       "branch": "Warfare",
+      "era": "Orbit",
       "name": "Fleet Escort Systems",
       "benefit": "UNLOCK THE MARINER ESCORT FRIGATE",
       "description": "The Mariner trades acceleration for armor, reactor capacity and a heavier battery. It can escort fragile expedition hulls through a contested arrival.",
@@ -47,8 +58,9 @@
     {
       "id": "Habitation",
       "branch": "Infrastructure",
+      "era": "Orbit",
       "name": "Habitat Engineering",
-      "benefit": "BUILD O'NEILL HABITATS AND SUPPORT FUSION FLIGHTS",
+      "benefit": "O'NEILL HABITATS / FUSION FLIGHT SUPPORT",
       "description": "Closed-loop water and air systems keep crews alive through long missions. The same design makes rotating habitats and their industrial capacity possible.",
       "artwork": "Yard",
       "energy": 26,
@@ -61,6 +73,7 @@
     {
       "id": "Drive",
       "branch": "Propulsion",
+      "era": "Inner",
       "name": "Long Burn Drive",
       "benefit": "REACH THE OUTER SOLAR SYSTEM",
       "description": "A reworked heat rejection loop lets ships sustain a burn long enough to reach the outer worlds. The new drive also increases acceleration on local transfers.",
@@ -74,6 +87,7 @@
     {
       "id": "Astrometry",
       "branch": "Sensors",
+      "era": "Inner",
       "name": "Deep Sky Astrometry",
       "benefit": "CHART NEARBY STARS AND SCAN FASTER",
       "description": "Combining long-baseline observations gives Sol a chart of nearby systems. It also improves the instruments on every survey scout.",
@@ -89,6 +103,7 @@
     {
       "id": "Fusion",
       "branch": "Propulsion",
+      "era": "Outer",
       "name": "Pulsed Fusion",
       "benefit": "IMPROVE SCOUT AND FLEET TRANSIT TIMES",
       "description": "Long-duration fusion burns cut travel time along surveyed interstellar routes and unlock the long range drive package.",
@@ -98,6 +113,7 @@
       "energy": 32,
       "science": 72,
       "work": 2400,
+      "surveys": ["saturn"],
       "requires": [
         "Astrometry",
         "Habitation"
@@ -106,6 +122,7 @@
     {
       "id": "FleetLogistics",
       "branch": "Industry",
+      "era": "Cislunar",
       "name": "Fleet Logistics",
       "benefit": "LOWER FLEET ENERGY UPKEEP",
       "description": "Standardize hot-swappable machinery and resupply manifests. Fleet upkeep falls, at the expense of heavy extraction subsidies.",
@@ -123,6 +140,7 @@
     {
       "id": "HeavyIndustry",
       "branch": "Industry",
+      "era": "Cislunar",
       "name": "Heavy Industry",
       "benefit": "MORE ORE FROM EACH EXTRACTION SITE",
       "description": "Dense processing plants improve mine and skimmer output. The alternative logistics subsidy is unavailable once this program begins.",
@@ -140,6 +158,7 @@
     {
       "id": "PrecisionSensors",
       "branch": "Sensors",
+      "era": "Inner",
       "name": "Precision Interferometry",
       "benefit": "SCAN KNOWN BODIES FASTER",
       "description": "Dedicated interferometers improve precision and shorten a scout survey. Wide search arrays use the same production capacity.",
@@ -157,6 +176,7 @@
     {
       "id": "WideSearch",
       "branch": "Sensors",
+      "era": "Inner",
       "name": "Wide Search Arrays",
       "benefit": "EARN MORE ORE PER COMPLETED SURVEY",
       "description": "Wide-band searches recover more salvage per complete survey. They trade precise sampling for wider coverage.",
@@ -174,6 +194,7 @@
     {
       "id": "HeavyFrames",
       "branch": "Warfare",
+      "era": "Inner",
       "name": "Heavy Hull Frames",
       "benefit": "BUILD DESTROYERS AND CRUISERS",
       "description": "A reinforced modular frame supports larger reactors and navigation packages. Integrate it at an orbital shipyard.",
@@ -189,6 +210,7 @@
     {
       "id": "CapitalFrames",
       "branch": "Warfare",
+      "era": "Jovian",
       "name": "Capital Hull Frames",
       "benefit": "BUILD BATTLESHIPS CARRIERS AND TITANS",
       "description": "Parallel slips make very large hulls possible. Their costs and naval capacity requirements still apply.",
@@ -205,6 +227,7 @@
     {
       "id": "GunneryDoctrine",
       "branch": "Doctrine",
+      "era": "Cislunar",
       "name": "Long Range Gunnery",
       "benefit": "TARGETING COMPUTER AND WEAPON RANGE",
       "description": "Range-finding and fire-control software work together. Your electronics program cannot also develop advanced shield fields.",
@@ -222,6 +245,7 @@
     {
       "id": "ShieldDoctrine",
       "branch": "Doctrine",
+      "era": "Cislunar",
       "name": "Shield Harmonization",
       "benefit": "UNLOCK REINFORCED SHIELD MODULES",
       "description": "Sustain a reinforced field at the cost of power and the long-range targeting program.",
@@ -238,9 +262,10 @@
     {
       "id": "SurfaceEngineering",
       "branch": "Infrastructure",
+      "era": "Cislunar",
       "name": "Surface Engineering",
-      "benefit": "UPGRADE SURFACE STRUCTURES",
-      "description": "Improve extraction and observation at existing staffed colonies. Upgrades preserve the original structure slot.",
+      "benefit": "SURFACE UPGRADES AND GREENHOUSES",
+      "description": "Improve extraction and observation at existing staffed colonies, and raise pressurized greenhouses on any world with ground to build on. Upgrades preserve the original structure slot.",
       "artwork": "Lab",
       "requires": [
         "Habitation"
@@ -253,6 +278,7 @@
     {
       "id": "OrbitalEngineering",
       "branch": "Infrastructure",
+      "era": "Cislunar",
       "name": "Orbital Engineering",
       "benefit": "UPGRADE ORBITAL STRUCTURES",
       "description": "Upgrade labs, shipyards, power, and logistics platforms in place.",
@@ -267,7 +293,9 @@
     },
     {
       "id": "ColdTraps",
+      "fieldwork": "OffworldExtraction",
       "branch": "Industry",
+      "era": "Cislunar",
       "name": "Volatile Cold Traps",
       "benefit": "+1 ore per producing body per cycle",
       "description": "Cold fingers catch volatile feedstock before it escapes a warm separator. Crews recover the condensate at the end of each shift.",
@@ -284,6 +312,7 @@
     {
       "id": "Radiators",
       "branch": "Propulsion",
+      "era": "Inner",
       "name": "Droplet Radiators",
       "benefit": "+15% transfer acceleration",
       "description": "A stream of cooling droplets carries heat away from the drive. Magnetic collectors return the droplets to the loop before the next burn.",
@@ -300,6 +329,7 @@
     {
       "id": "AttitudeJets",
       "branch": "Propulsion",
+      "era": "Belt",
       "name": "Vernier Clusters",
       "benefit": "+25% hull turn rate",
       "description": "A ring of small attitude jets applies torque at both ends of the keel. Heavy hulls can turn their engines retrograde earlier.",
@@ -316,6 +346,7 @@
     {
       "id": "Occultation",
       "branch": "Sensors",
+      "era": "Jovian",
       "name": "Stellar Occultation Survey",
       "benefit": "+4 ore per completed survey",
       "description": "Watch the brief dip as a minor body passes a background star. A better estimate of its size guides the sample tug.",
@@ -333,6 +364,7 @@
     {
       "id": "ParallelSlips",
       "branch": "Warfare",
+      "era": "Belt",
       "name": "Parallel Assembly Slips",
       "benefit": "20% shorter naval hull build time",
       "description": "Construct service trunks on a second slip while the yard lays down the keel. Queued orders retain their original estimates.",
@@ -349,6 +381,7 @@
     {
       "id": "ThermalStores",
       "branch": "Infrastructure",
+      "era": "Inner",
       "name": "Thermal Storage Banks",
       "benefit": "+150 energy storage capacity",
       "description": "Banks of phase-change salt absorb surplus energy during the sunlit portion of an orbit.",
@@ -364,8 +397,9 @@
     {
       "id": "ConvoyWindows",
       "branch": "Doctrine",
+      "era": "Inner",
       "name": "Convoy Departure Windows",
-      "benefit": "Reduce fleet upkeep by 1 energy per cycle",
+      "benefit": "Fleet upkeep -1 energy per cycle",
       "description": "Coordinate resupply at shared departure windows. One tug can now serve several hulls before returning to berth.",
       "artwork": "Flyby",
       "requires": [
@@ -381,22 +415,25 @@
     {
       "id": "solar.foils",
       "branch": "Industry",
+      "era": "Orbit",
       "name": "Solar Furnace Foils",
       "requires": [
         "Industry"
       ],
       "artwork": "Mine",
       "description": "Segmented mirrors heat ore at the mine face. The refinery can now separate metal before loading the return tug.",
-      "benefit": "+1 ore per producing body",
+      "benefit": "+1 ORE PER PRODUCING BODY / SOLAR EFFICIENCY +15 POINTS",
       "ore": 20,
       "energy": 25,
       "science": 42,
       "work": 1560,
-      "extractionBonus": 1
+      "extractionBonus": 1,
+      "solarYield": 15
     },
     {
       "id": "solar.mass-stream",
       "branch": "Industry",
+      "era": "Belt",
       "name": "Mass Stream Sorting",
       "requires": [
         "solar.foils"
@@ -413,6 +450,7 @@
     {
       "id": "solar.pulsars",
       "branch": "Sensors",
+      "era": "Jovian",
       "name": "Pulsar Clock Array",
       "requires": [
         "Astrometry"
@@ -429,6 +467,7 @@
     {
       "id": "solar.parallax",
       "branch": "Sensors",
+      "era": "Outer",
       "name": "Swarm Parallax",
       "requires": [
         "solar.pulsars"
@@ -445,6 +484,7 @@
     {
       "id": "solar.heat",
       "branch": "Infrastructure",
+      "era": "Cislunar",
       "name": "Heat Exchange Depots",
       "requires": [
         "Habitation"
@@ -461,6 +501,7 @@
     {
       "id": "solar.freight",
       "branch": "Doctrine",
+      "era": "Inner",
       "name": "Cycler Freight Tables",
       "requires": [
         "solar.heat"
@@ -477,6 +518,7 @@
     {
       "id": "ClosedEcology",
       "branch": "Infrastructure",
+      "era": "Inner",
       "name": "Closed-loop ecology",
       "benefit": "SUPPORT SETTLEMENT ON HARSH WORLDS",
       "description": "Reclaim water, nutrients and air with redundant biological loops. Harsh settlements still need a local orbital habitat.",
@@ -492,6 +534,7 @@
     {
       "id": "ClimateEngineering",
       "branch": "Infrastructure",
+      "era": "Jovian",
       "name": "Climate engineering",
       "benefit": "RUN LOCAL TERRAFORMING PROJECTS",
       "description": "Use orbital power and atmospheric processing to warm or cool marginal surfaces. Improvements take time and raise the settlement rating of the target body.",
@@ -499,6 +542,7 @@
       "energy": 38,
       "science": 85,
       "work": 2500,
+      "surveys": ["venus"],
       "requires": [
         "ClosedEcology",
         "OrbitalEngineering"
@@ -508,6 +552,7 @@
       "id": "frontier.ion",
       "name": "Ion pulse shaping",
       "branch": "Warfare",
+      "era": "Inner",
       "benefit": "PULSE SHOTS GAIN RANGE AND ION TRACERS",
       "description": "Use staged discharge to keep the pulse collimated through a long intercept.",
       "artwork": "Corvette",
@@ -525,6 +570,7 @@
       "id": "frontier.radiator-logistics",
       "name": "Radiator logistics",
       "branch": "Industry",
+      "era": "Inner",
       "benefit": "REDUCE INDUSTRIAL POWER OVERHEAD",
       "description": "Standardize coolant fittings so yards can service visiting ships without keeping a dedicated auxiliary loop online.",
       "artwork": "Yard",
@@ -541,6 +587,7 @@
       "id": "frontier.survey-baseline",
       "name": "Sparse baseline surveying",
       "branch": "Sensors",
+      "era": "Outer",
       "benefit": "MORE SCIENTIFICALLY VALUABLE SURVEYS",
       "description": "Coordinate scout transponders across independent orbits to reject instrument drift.",
       "artwork": "Scout",
@@ -558,6 +605,7 @@
       "id": "frontier.refinery-slag",
       "name": "Closed slag reclamation",
       "branch": "Industry",
+      "era": "Belt",
       "benefit": "MORE ORE FROM ONLINE EXTRACTION",
       "description": "Repeat the separation pass on tailings and save the dense fractions for orbital fabrication.",
       "artwork": "Mine",
@@ -573,6 +621,7 @@
       "id": "frontier.habitat-segments",
       "name": "Habitat segmentation",
       "branch": "Infrastructure",
+      "era": "Inner",
       "benefit": "REDUCE THE POWER LOAD OF HABITAT SUPPORT",
       "description": "Pressure-isolated cells let a construction crew commission useful volume before closing the whole cylinder.",
       "artwork": "Yard",
@@ -589,9 +638,11 @@
       "id": "frontier.soletta",
       "name": "Soletta engineering",
       "branch": "Infrastructure",
+      "era": "Outer",
       "benefit": "UNLOCK THE ORBITAL MIRROR ARRAY",
       "description": "Build a segmented orbital reflector and a microwave relay to deliver power to the sites below. The mirrors require an inhabited construction base.",
       "artwork": "Yard",
+      "surveys": ["mercury"],
       "requires": [
         "frontier.habitat-segments",
         "ClimateEngineering"
@@ -604,6 +655,7 @@
       "id": "frontier.aperture",
       "name": "Distributed aperture control",
       "branch": "Doctrine",
+      "era": "Jovian",
       "benefit": "LONGER-RANGE FIRE CONTROL",
       "description": "Compare phased returns from escort ships spread across the local orbit before committing to a firing solution.",
       "artwork": "Corvette",
@@ -620,6 +672,7 @@
       "id": "frontier.thermal-drill",
       "name": "Thermal bore telemetry",
       "branch": "Sensors",
+      "era": "Belt",
       "benefit": "HIGHER EXTRACTION RETURNS AFTER SURVEY",
       "description": "Measure heat flow and map fractures before a bore commits its cutters.",
       "artwork": "Mine",
@@ -636,6 +689,7 @@
     {
       "id": "frontier.regolith-electrolysis",
       "branch": "Industry",
+      "era": "Cislunar",
       "name": "Molten regolith electrolysis",
       "requires": [
         "ColdTraps"
@@ -652,6 +706,7 @@
     {
       "id": "frontier.asteroid-bagging",
       "branch": "Industry",
+      "era": "Belt",
       "name": "Asteroid capture bags",
       "requires": [
         "frontier.refinery-slag",
@@ -669,6 +724,7 @@
     {
       "id": "frontier.neutron-spectrometry",
       "branch": "Sensors",
+      "era": "Belt",
       "name": "Neutron spectrometry",
       "requires": [
         "PrecisionSensors"
@@ -685,6 +741,7 @@
     {
       "id": "frontier.seismic-penetrators",
       "branch": "Sensors",
+      "era": "Jovian",
       "name": "Seismic penetrators",
       "requires": [
         "frontier.thermal-drill"
@@ -701,6 +758,7 @@
     {
       "id": "frontier.gravity-gradiometry",
       "branch": "Sensors",
+      "era": "Outer",
       "name": "Gravity gradiometry",
       "requires": [
         "frontier.survey-baseline"
@@ -717,6 +775,7 @@
     {
       "id": "frontier.power-beaming",
       "branch": "Infrastructure",
+      "era": "Jovian",
       "name": "Laser power beaming",
       "requires": [
         "ThermalStores"
@@ -733,6 +792,7 @@
     {
       "id": "frontier.station-keeping",
       "branch": "Doctrine",
+      "era": "Jovian",
       "name": "Autonomous station keeping",
       "requires": [
         "AttitudeJets"
@@ -749,6 +809,7 @@
     {
       "id": "frontier.capacitor-banks",
       "branch": "Warfare",
+      "era": "Belt",
       "name": "Pulse capacitor banks",
       "requires": [
         "HeavyFrames"
@@ -765,6 +826,7 @@
     {
       "id": "frontier.phased-optics",
       "branch": "Doctrine",
+      "era": "Outer",
       "name": "Optical phased arrays",
       "requires": [
         "frontier.aperture"
@@ -781,6 +843,7 @@
     {
       "id": "frontier.magnetoplasma",
       "branch": "Propulsion",
+      "era": "Jovian",
       "name": "Magnetoplasma drive",
       "requires": [
         "Drive",
@@ -794,6 +857,762 @@
       "science": 70,
       "work": 2200,
       "exhaustPercent": 200
+    },
+    {
+      "id": "ParallelComputing",
+      "branch": "Computing",
+      "era": "Orbit",
+      "name": "Parallel Computing",
+      "benefit": "DATACENTERS / SERIAL SHARE -10 POINTS",
+      "description": "Distributed accelerators allow laboratories to evaluate many models and experiments concurrently, and open compute datacenters that trade power for research and production speed.",
+      "artwork": "Lab",
+      "work": 1700,
+      "researchThroughput": 1,
+      "serialCut": 10,
+      "science": 45,
+      "energy": 20,
+      "requires": [
+        "Industry"
+      ]
+    },
+    {
+      "id": "MachinePerception",
+      "fieldwork": "FrontierSurvey",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Machine Perception",
+      "benefit": "FASTER SURVEYS / LONGER CONTACT FORECASTS",
+      "description": "Sensor fusion reconciles noisy measurements into a track. Survey crews spend less time resolving anomalies, and fleet intelligence can extrapolate observed trajectories farther.",
+      "artwork": "Lab",
+      "work": 2100,
+      "science": 60,
+      "energy": 20,
+      "requires": [
+        "ParallelComputing",
+        "Astrometry"
+      ],
+      "surveyBonus": 2
+    },
+    {
+      "id": "AutonomousFabrication",
+      "fieldwork": "OffworldExtraction",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Autonomous Fabrication",
+      "benefit": "INCREASE EXTRACTION OUTPUT",
+      "description": "Robotic control systems adapt excavation and processing to local geology.",
+      "artwork": "Lab",
+      "work": 2600,
+      "science": 80,
+      "energy": 20,
+      "requires": [
+        "ParallelComputing",
+        "HeavyIndustry"
+      ],
+      "extractionBonus": 2
+    },
+    {
+      "id": "DistributedIntelligence",
+      "branch": "Computing",
+      "era": "Jovian",
+      "name": "Distributed Intelligence",
+      "benefit": "FLEET UPKEEP -2 / SERIAL SHARE -6 POINTS",
+      "description": "Local autonomous agents coordinate computation and resource use without continuous centralized supervision.",
+      "artwork": "Lab",
+      "work": 3200,
+      "science": 100,
+      "energy": 20,
+      "requires": [
+        "MachinePerception",
+        "FleetLogistics"
+      ],
+      "serialCut": 6,
+      "upkeepReduction": 2
+    },
+    {
+      "id": "OpenModelExchange",
+      "branch": "Computing",
+      "era": "Outer",
+      "name": "Open Model Exchange",
+      "benefit": "+2 LAB THROUGHPUT / HELIX ALLIANCE",
+      "description": "Helix's public evaluation network lets small labs pool models, test data and accelerator time. Its charter bars selling exclusive access to joint work. Adopting this charter forecloses the Combine's closed Foundry Network.",
+      "artwork": "Lab",
+      "work": 3000,
+      "science": 90,
+      "energy": 25,
+      "requires": [
+        "MachinePerception",
+        "DistributedIntelligence"
+      ],
+      "exclusive": "OrbitalModelCharter",
+      "computingPartner": "Consortium",
+      "researchThroughput": 2
+    },
+    {
+      "id": "FoundryNetwork",
+      "branch": "Computing",
+      "era": "Outer",
+      "name": "Foundry Network",
+      "benefit": "+3 EXTRACTION, -1 UPKEEP / COMBINE PACT",
+      "description": "Ceres runs proprietary models across its fabrication yards. Members share marked-up batch telemetry and reserve accelerator time for operators inside the Combine. The licensing terms rule out Helix's Open Model Exchange.",
+      "artwork": "Yard",
+      "work": 3000,
+      "science": 90,
+      "energy": 25,
+      "requires": [
+        "AutonomousFabrication",
+        "DistributedIntelligence"
+      ],
+      "exclusive": "OrbitalModelCharter",
+      "computingPartner": "Compact",
+      "extractionBonus": 3,
+      "upkeepReduction": 1
+    },
+    {
+      "id": "sol.cargo-modules",
+      "branch": "Industry",
+      "era": "Orbit",
+      "name": "Standard Cargo Modules",
+      "benefit": "UNLOCK THE EXPANDED HOLD",
+      "description": "One pressurised module size for every freighter and tanker frame. Yards stock them by the hundred, so a hull can carry half again its rated cargo for little more than the cost of the extra structure.",
+      "artwork": "Yard",
+      "energy": 14,
+      "science": 30,
+      "work": 1200,
+      "requires": [
+        "Industry"
+      ]
+    },
+    {
+      "id": "sol.isru-propellant",
+      "branch": "Propulsion",
+      "era": "Cislunar",
+      "name": "Lunar Propellant Plants",
+      "benefit": "UNLOCK EXTENDED TANKS",
+      "description": "Polar ice from the Moon is split into hydrogen and oxygen in shadowed craters. With propellant made at the bottom of a shallow gravity well, yards can afford to hang larger tanks on every hull.",
+      "artwork": "Mine",
+      "ore": 12,
+      "energy": 18,
+      "science": 40,
+      "work": 1500,
+      "requires": [
+        "SurfaceEngineering"
+      ]
+    },
+    {
+      "id": "sol.mars-habitats",
+      "branch": "Infrastructure",
+      "era": "Inner",
+      "name": "Pressurised Mars Settlements",
+      "benefit": "COLONIES RUN ON 1 LESS ENERGY",
+      "description": "Buried habitats under a few metres of regolith keep out radiation and hold heat through the Martian night. Settlements built this way need far less power to stay warm.",
+      "artwork": "Receiver",
+      "ore": 20,
+      "energy": 30,
+      "science": 62,
+      "work": 2000,
+      "upkeepReduction": 1,
+      "requires": [
+        "ClosedEcology",
+        "SurfaceEngineering"
+      ]
+    },
+    {
+      "id": "sol.nuclear-electric",
+      "branch": "Propulsion",
+      "era": "Belt",
+      "name": "Nuclear-Electric Drive",
+      "benefit": "UNLOCK THE ION CLUSTER ENGINE",
+      "description": "A fission reactor feeds a bank of gridded ion thrusters. The push is tiny, but the exhaust leaves at more than 30 km/s, so a patient hull can cross the Belt on a fraction of the propellant.",
+      "artwork": "Burn",
+      "ore": 26,
+      "energy": 38,
+      "science": 70,
+      "work": 2300,
+      "requires": [
+        "Radiators",
+        "ThermalStores"
+      ]
+    },
+    {
+      "id": "sol.belt-foundries",
+      "branch": "Industry",
+      "era": "Belt",
+      "name": "Belt Foundries",
+      "benefit": "+1 ORE PER PRODUCING BODY / BULK FRAMES",
+      "description": "Smelters parked beside the larger asteroids turn raw rock into plate and girder on site. Hulls are framed to carry bulk metal home instead of ore, and every producing body ships a little more.",
+      "artwork": "Mine",
+      "ore": 30,
+      "energy": 36,
+      "science": 72,
+      "work": 2300,
+      "extractionBonus": 1,
+      "requires": [
+        "solar.mass-stream",
+        "frontier.refinery-slag"
+      ]
+    },
+    {
+      "id": "sol.autonomous-pilots",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Autonomous Pilots",
+      "benefit": "FLEET UPKEEP -1 ENERGY PER CYCLE",
+      "description": "Trained flight models handle station keeping and routine burns without a watch officer. Civilian hulls run with smaller crews and lighter life support.",
+      "artwork": "Scout",
+      "energy": 24,
+      "science": 68,
+      "work": 2200,
+      "upkeepReduction": 1,
+      "requires": [
+        "MachinePerception",
+        "AttitudeJets"
+      ]
+    },
+    {
+      "id": "sol.helium3",
+      "branch": "Industry",
+      "era": "Jovian",
+      "name": "Helium-3 Skimming",
+      "benefit": "REDUCE UPKEEP BY 1 ENERGY PER CYCLE",
+      "description": "Scoops dip into the upper atmospheres of the giants and filter out helium-3. The clean fusion fuel feeds the reactors that keep stations running in the outer system.",
+      "artwork": "Flyby",
+      "ore": 32,
+      "energy": 44,
+      "science": 84,
+      "work": 2600,
+      "upkeepReduction": 1,
+      "surveys": ["jupiter"],
+      "requires": [
+        "solar.heat",
+        "frontier.magnetoplasma"
+      ]
+    },
+    {
+      "id": "sol.radiation-hardening",
+      "branch": "Warfare",
+      "era": "Jovian",
+      "name": "Radiation-Hardened Hulls",
+      "benefit": "INCREASE WARSHIP DAMAGE",
+      "description": "Shielded electronics and water-jacketed crew decks let ships work inside Jupiter's radiation belts. Fire control that survives the belts can also take more punishment in battle.",
+      "artwork": "Corvette",
+      "ore": 30,
+      "energy": 40,
+      "science": 80,
+      "work": 2500,
+      "damageBonus": 2,
+      "surveys": ["io"],
+      "requires": [
+        "HeavyFrames",
+        "OrbitalEngineering"
+      ]
+    },
+    {
+      "id": "sol.deep-relay",
+      "branch": "Sensors",
+      "era": "Outer",
+      "name": "Deep Space Relay Network",
+      "benefit": "DEEP RELAY DISH / +2 ORE PER SURVEY",
+      "description": "Relay stations trail the outer planets in their orbits and pass data home at high rate. Scouts carry large dishes that stream raw survey data instead of summaries.",
+      "artwork": "Receiver",
+      "ore": 24,
+      "energy": 40,
+      "science": 90,
+      "work": 2700,
+      "surveyBonus": 2,
+      "surveys": ["uranus"],
+      "requires": [
+        "solar.pulsars",
+        "MachinePerception"
+      ]
+    },
+    {
+      "id": "sol.kuiper-volatiles",
+      "branch": "Industry",
+      "era": "Outer",
+      "name": "Kuiper Volatile Mining",
+      "benefit": "+1 ORE PER PRODUCING BODY",
+      "description": "Ice bodies beyond Neptune hold nitrogen, methane and water in quantity. Electrolysis plants on the cold worlds feed the outer yards without hauling volatiles out from the inner system.",
+      "artwork": "Mine",
+      "ore": 36,
+      "energy": 48,
+      "science": 96,
+      "work": 2900,
+      "extractionBonus": 1,
+      "surveys": ["pluto"],
+      "requires": [
+        "sol.belt-foundries",
+        "frontier.regolith-electrolysis"
+      ]
+    },
+    {
+      "id": "deep.fusion-torch",
+      "branch": "Propulsion",
+      "era": "Outer",
+      "name": "Fusion Torch",
+      "benefit": "FUSION TORCH / FASTER INTERSTELLAR CRUISE",
+      "description": "A magnetic nozzle around a sustained fusion burn gives thrust and exhaust speed together. Torch ships cross the outer system in weeks and are the first drives fit to carry a crew to another star.",
+      "artwork": "Burn",
+      "ore": 50,
+      "energy": 70,
+      "science": 130,
+      "work": 3400,
+      "exhaustPercent": 400,
+      "surveys": ["titan"],
+      "requires": [
+        "Fusion",
+        "frontier.magnetoplasma"
+      ]
+    },
+    {
+      "id": "deep.hibernation",
+      "branch": "Infrastructure",
+      "era": "Interstellar",
+      "name": "Crew Hibernation",
+      "benefit": "REQUIRED FOR THE FIRST STAR CROSSING",
+      "description": "Crews sleep through the cruise at a few degrees above freezing while a skeleton watch rotates. Food, air and water for a decade-long crossing shrink to what a hull can carry.",
+      "artwork": "Receiver",
+      "ore": 30,
+      "energy": 56,
+      "science": 120,
+      "work": 3200,
+      "crossing": true,
+      "surveys": ["europa"],
+      "requires": [
+        "ClosedEcology",
+        "frontier.habitat-segments"
+      ]
+    },
+    {
+      "id": "deep.radiation-shield",
+      "branch": "Infrastructure",
+      "era": "Interstellar",
+      "name": "Magnetic Radiation Shield",
+      "benefit": "REQUIRED FOR THE FIRST STAR CROSSING",
+      "description": "A superconducting loop around the crew section deflects cosmic rays for the whole crossing. It draws its power from the beamed-energy plants built for the outer system.",
+      "artwork": "Yard",
+      "ore": 40,
+      "energy": 60,
+      "science": 124,
+      "work": 3300,
+      "crossing": true,
+      "surveys": ["ganymede"],
+      "requires": [
+        "frontier.power-beaming",
+        "OrbitalEngineering"
+      ]
+    },
+    {
+      "id": "deep.stellar-navigation",
+      "branch": "Sensors",
+      "era": "Interstellar",
+      "name": "Stellar Navigation",
+      "benefit": "REQUIRED FOR THE FIRST STAR CROSSING",
+      "description": "Pulsar timing and stellar parallax fix a ship's position between the stars to a few thousand kilometres. Without it a crossing ship cannot find its target system or brake into it.",
+      "artwork": "Scout",
+      "ore": 20,
+      "energy": 52,
+      "science": 118,
+      "work": 3100,
+      "crossing": true,
+      "surveys": ["neptune"],
+      "requires": [
+        "solar.pulsars",
+        "Astrometry"
+      ]
+    },
+    {
+      "id": "deep.dust-shield",
+      "branch": "Warfare",
+      "era": "Interstellar",
+      "name": "Whipple Dust Shield",
+      "benefit": "REQUIRED FOR THE FIRST STAR CROSSING",
+      "description": "At a few percent of light speed a grain of dust strikes like a shell. Layered bumper plates ahead of the hull vaporise grains before they reach it, powered by the pulse capacitors built for warship weapons.",
+      "artwork": "Corvette",
+      "ore": 46,
+      "energy": 58,
+      "science": 122,
+      "work": 3200,
+      "crossing": true,
+      "surveys": ["halley"],
+      "requires": [
+        "HeavyFrames",
+        "frontier.capacitor-banks"
+      ]
+    },
+    {
+      "id": "deep.laser-sail",
+      "branch": "Propulsion",
+      "era": "Interstellar",
+      "name": "Laser Sail Launch",
+      "benefit": "SHORTEN INTERSTELLAR CROSSINGS",
+      "description": "Beamed-power stations in the outer system push sail boosters for the first months of a crossing. Ships leave the system already moving fast, saving propellant for braking at the far end.",
+      "artwork": "Flyby",
+      "ore": 56,
+      "energy": 74,
+      "science": 140,
+      "work": 3600,
+      "requires": [
+        "frontier.power-beaming",
+        "deep.fusion-torch"
+      ]
+    },
+    {
+      "id": "sol.optical-interconnects",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Optical Interconnects",
+      "benefit": "+1 COMPUTE PER DATACENTER",
+      "description": "Photonic links between accelerator racks cut the time models spend waiting on each other. Every datacenter turns the same power into more research and faster production planning.",
+      "artwork": "Lab",
+      "energy": 30,
+      "science": 55,
+      "work": 2000,
+      "computeBonus": 1,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.neuromorphic-cores",
+      "branch": "Computing",
+      "era": "Jovian",
+      "name": "Neuromorphic Cores",
+      "benefit": "+1 COMPUTE PER DATACENTER",
+      "description": "Spiking processors run perception and planning models at a fraction of the power of conventional accelerators, so each datacenter's grid allocation goes further.",
+      "artwork": "Lab",
+      "energy": 40,
+      "science": 95,
+      "work": 3000,
+      "computeBonus": 1,
+      "requires": [
+        "sol.optical-interconnects",
+        "MachinePerception"
+      ]
+    },
+    {
+      "id": "sol.asynchronous-optimization",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Asynchronous Optimization",
+      "benefit": "AMDAHL SERIAL SHARE -6 POINTS",
+      "description": "Solvers that tolerate stale gradients let thousands of workers update shared models without waiting on each other, so less of every research run sits idle behind a lock and more datacenters actually pay off.",
+      "artwork": "Lab",
+      "energy": 26,
+      "science": 52,
+      "work": 1900,
+      "serialCut": 6,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.immersion-cooling",
+      "branch": "Computing",
+      "era": "Inner",
+      "name": "Two-Phase Immersion Cooling",
+      "benefit": "DATACENTER POWER -2 PER WEEK",
+      "description": "Racks sunk in a dielectric that boils off the chips and condenses on the radiators carry heat away with almost no pumping or fan power, so a datacenter's draw is mostly the computing itself.",
+      "artwork": "Lab",
+      "energy": 28,
+      "science": 50,
+      "work": 1900,
+      "computeUpkeepCut": 2,
+      "requires": [
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "sol.orbital-compute",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Orbital Compute Platforms",
+      "benefit": "BUILD ORBITAL COMPUTE STATIONS",
+      "description": "Radiation-hardened racks on a truss, with radiator wings that face away from the Sun and shed heat straight to space. A station needs no crew and no ground, so it can circle the gas giants, where the cold sites are.",
+      "artwork": "Lab",
+      "ore": 30,
+      "energy": 36,
+      "science": 76,
+      "work": 2500,
+      "requires": [
+        "ParallelComputing",
+        "Radiators"
+      ]
+    },
+    {
+      "id": "sol.cryogenic-cmos",
+      "branch": "Computing",
+      "era": "Belt",
+      "name": "Cryogenic CMOS",
+      "benefit": "+2 COMPUTE AT SITES BELOW 170 K",
+      "description": "Below about a hundred kelvin, leakage current all but vanishes and wires conduct far better, so chips run faster on less power. Holding them there costs little where the ground is already cold: the outer belt, the giant planets' moons and beyond. Needs field data from Ceres.",
+      "artwork": "Lab",
+      "energy": 34,
+      "science": 72,
+      "work": 2400,
+      "coldCompute": 2,
+      "surveys": [
+        "ceres"
+      ],
+      "requires": [
+        "sol.optical-interconnects",
+        "sol.immersion-cooling"
+      ]
+    },
+    {
+      "id": "sol.research-agents",
+      "branch": "Computing",
+      "era": "Jovian",
+      "name": "Automated Research Agents",
+      "benefit": "SERIAL SHARE -6 / +1 LAB THROUGHPUT",
+      "description": "Model-driven agents plan experiments, run the simulations and read the results around the clock, taking the hand-offs between teams off the critical path of every project.",
+      "artwork": "Lab",
+      "energy": 42,
+      "science": 100,
+      "work": 3100,
+      "serialCut": 6,
+      "researchThroughput": 1,
+      "requires": [
+        "DistributedIntelligence",
+        "sol.asynchronous-optimization"
+      ]
+    },
+    {
+      "id": "sol.superconducting-logic",
+      "branch": "Computing",
+      "era": "Outer",
+      "name": "Superconducting Logic",
+      "benefit": "+4 COLD COMPUTE / DC POWER -2 / SOLAR EFFICIENCY +10 POINTS",
+      "description": "Single-flux-quantum circuits switch with a hundred-thousandth of a transistor's energy, but only within a few kelvin of absolute zero. Around Uranus and beyond, the cryocoolers that hold them there are small. Needs field data from Miranda.",
+      "artwork": "Lab",
+      "energy": 50,
+      "science": 120,
+      "work": 3600,
+      "deepColdCompute": 4,
+      "computeUpkeepCut": 2,
+      "solarYield": 10,
+      "surveys": [
+        "miranda"
+      ],
+      "requires": [
+        "sol.cryogenic-cmos",
+        "sol.neuromorphic-cores"
+      ]
+    },
+    {
+      "id": "deep.reversible-computing",
+      "branch": "Computing",
+      "era": "Interstellar",
+      "name": "Reversible Computing",
+      "benefit": "NEAR THE LANDAUER LIMIT: DC POWER -3 / SERIAL -4",
+      "description": "Logic that never erases a bit need not pay Landauer's price of kT ln 2 per bit, so adiabatic circuits recover most of the energy they switch with. The last large gain in computing efficiency the physics allows.",
+      "artwork": "Lab",
+      "energy": 70,
+      "science": 170,
+      "work": 4200,
+      "computeUpkeepCut": 3,
+      "serialCut": 4,
+      "requires": [
+        "sol.superconducting-logic",
+        "sol.research-agents"
+      ]
+    },
+    {
+      "id": "deep.ship-minds",
+      "branch": "Computing",
+      "era": "Interstellar",
+      "name": "Ship Minds",
+      "benefit": "SHORTEN INTERSTELLAR CROSSINGS",
+      "description": "Flight models that run a crossing end to end trim every burn and correct every drift. Crews wake to a ship that has already found the cleanest path into the target system.",
+      "artwork": "Scout",
+      "energy": 60,
+      "science": 150,
+      "work": 3800,
+      "researchThroughput": 1,
+      "requires": [
+        "DistributedIntelligence",
+        "deep.stellar-navigation"
+      ]
+    },
+    {
+      "id": "deep.exoplanet-spectroscopy",
+      "branch": "Sensors",
+      "era": "Interstellar",
+      "name": "Exoplanet Spectroscopy",
+      "benefit": "+4 ORE PER SURVEY / CHART DISTANT WORLDS",
+      "description": "Optical arrays spread across the outer system read the atmospheres of planets around nearby stars. Expeditions arrive knowing which worlds are worth surveying first.",
+      "artwork": "Receiver",
+      "ore": 30,
+      "energy": 62,
+      "science": 146,
+      "work": 3700,
+      "surveyBonus": 4,
+      "surveys": ["triton"],
+      "requires": [
+        "deep.stellar-navigation",
+        "frontier.phased-optics"
+      ]
+    },
+    {
+      "id": "deep.antimatter-catalysis",
+      "branch": "Propulsion",
+      "era": "Interstellar",
+      "name": "Antimatter-Catalysed Fusion",
+      "benefit": "FASTEST DRIVES / SHORTER CROSSINGS",
+      "description": "A trace of antimatter triggers fusion in compact pellets without a heavy ignition system. The drives that result are the fastest our yards can build and make crossings to farther stars practical.",
+      "artwork": "Burn",
+      "ore": 70,
+      "energy": 90,
+      "science": 180,
+      "work": 4200,
+      "exhaustPercent": 600,
+      "requires": [
+        "deep.fusion-torch",
+        "sol.helium3"
+      ]
+    },
+    {
+      "id": "weapons.coilguns",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Coilgun Batteries",
+      "benefit": "COILGUN BATTERY / KINETIC, SKIPS SHIELDS",
+      "description": "Lunar foundries wind superconducting coils that throw a tungsten slug faster and more often than the first rail batteries. Kinetic rounds go straight through a shield to the armor behind it.",
+      "artwork": "Corvette",
+      "energy": 22,
+      "science": 46,
+      "work": 1600,
+      "requires": [
+        "Weapons"
+      ]
+    },
+    {
+      "id": "weapons.guided-missiles",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Guided Missiles",
+      "benefit": "MISSILE RACK / LONG RANGE, LOW POWER",
+      "description": "Small solid-fuel interceptors with onboard seekers reach farther than any battery and draw little power from the reactor. Their warheads split the blow between a target's shields and its armor.",
+      "artwork": "Burn",
+      "energy": 22,
+      "science": 48,
+      "work": 1700,
+      "requires": [
+        "Weapons",
+        "ParallelComputing"
+      ]
+    },
+    {
+      "id": "weapons.free-electron-lasers",
+      "branch": "Warfare",
+      "era": "Inner",
+      "name": "Free-Electron Lasers",
+      "benefit": "LASER ARRAY / FAST ENERGY FIRE",
+      "description": "A tunable electron beam wiggled through magnets makes a laser that recycles in a fraction of a pulse battery's time. The array runs hot and needs a stronger reactor and radiators to keep firing.",
+      "artwork": "Corvette",
+      "energy": 30,
+      "science": 60,
+      "work": 1900,
+      "requires": [
+        "Weapons",
+        "Radiators"
+      ]
+    },
+    {
+      "id": "weapons.mass-drivers",
+      "branch": "Warfare",
+      "era": "Belt",
+      "name": "Mass Driver Cannons",
+      "benefit": "MASS DRIVER CANNON / HEAVY KINETIC",
+      "description": "Belt refineries cast slugs by the thousand for spinal drivers that hit hard enough to break a hull in a few rounds. The cannon needs a heavy frame and a high-output reactor.",
+      "artwork": "Yard",
+      "energy": 40,
+      "science": 80,
+      "work": 2500,
+      "requires": [
+        "weapons.coilguns",
+        "HeavyFrames"
+      ]
+    },
+    {
+      "id": "weapons.particle-lances",
+      "branch": "Warfare",
+      "era": "Jovian",
+      "name": "Particle Lances",
+      "benefit": "PARTICLE LANCE / STRONGEST ENERGY WEAPON",
+      "description": "Neutral particle beams shrug off the magnetic fields that scatter lasers and keep their punch across a long engagement. Only a hardened hull with a big reactor can feed one.",
+      "artwork": "Corvette",
+      "energy": 50,
+      "science": 96,
+      "work": 2900,
+      "requires": [
+        "weapons.free-electron-lasers",
+        "sol.radiation-hardening"
+      ]
+    },
+    {
+      "id": "weapons.fusion-torpedoes",
+      "branch": "Warfare",
+      "era": "Outer",
+      "name": "Fusion Torpedoes",
+      "benefit": "TORPEDO BAY / LONGEST RANGE, HEAVIEST",
+      "description": "A miniature fusion motor carries a heavy warhead farther than any gun can reach. Torpedoes reload slowly, so a fleet fires them first and closes with its batteries after.",
+      "artwork": "Burn",
+      "energy": 58,
+      "science": 110,
+      "work": 3100,
+      "requires": [
+        "weapons.guided-missiles",
+        "Fusion"
+      ]
+    },
+    {
+      "id": "frames.bulkheads",
+      "branch": "Warfare",
+      "era": "Cislunar",
+      "name": "Armored Bulkheads",
+      "benefit": "OPENS A DEFENSE SLOT ON EVERY WARSHIP",
+      "description": "Compartment walls built thick enough to carry a second armor belt or shield emitter. Every warship hull gains a defense slot for one more plate or shield module.",
+      "artwork": "Yard",
+      "energy": 18,
+      "science": 40,
+      "work": 1400,
+      "requires": [
+        "Weapons"
+      ]
+    },
+    {
+      "id": "weapons.hardpoints",
+      "branch": "Warfare",
+      "era": "Inner",
+      "name": "Modular Hardpoints",
+      "benefit": "WEAPON HARDPOINT ON FRIGATES AND UP",
+      "description": "Standard turret rings with shared power and fire-control buses. Frigates and every larger warship gain one more weapon hardpoint, and its damage adds to each volley.",
+      "artwork": "Corvette",
+      "ore": 12,
+      "energy": 26,
+      "science": 54,
+      "work": 1800,
+      "requires": [
+        "Escorts"
+      ]
+    },
+    {
+      "id": "frames.capital-batteries",
+      "branch": "Warfare",
+      "era": "Jovian",
+      "name": "Capital Batteries",
+      "benefit": "TITANS: SPINAL WEAPON + DEFENSE SLOT",
+      "description": "A spine-length mount for a capital gun, with the bracing to carry an extra armor belt beside it. Only a titan's frame is long enough to take it.",
+      "artwork": "Yard",
+      "ore": 30,
+      "energy": 40,
+      "science": 80,
+      "work": 2600,
+      "requires": [
+        "CapitalFrames",
+        "weapons.hardpoints"
+      ]
     }
   ]
 }

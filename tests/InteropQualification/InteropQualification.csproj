@@ -19,11 +19,21 @@
     <None Include="../../samples/FleetBattler/Content/*.json" Link="Content/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetCampaign.cs" Link="Fleet/FleetCampaign.cs" />
     <Compile Include="../../samples/FleetBattler/Expedition.cs" Link="Fleet/Expedition.cs" />
+    <Compile Include="../../samples/FleetBattler/Voyages.cs" Link="Fleet/Voyages.cs" />
     <None Include="../../samples/FleetBattler/Art/*.jpg" Link="Art/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../samples/FleetBattler/Art/HudIcons.png" Link="Art/HudIcons.png"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../../samples/FleetBattler/FleetContent.cs" Link="FleetContent.cs" />
     <Compile Include="../../samples/FleetBattler/CameraLimits.cs" Link="CameraLimits.cs" />
+    <Compile Include="../../samples/FleetBattler/GlowTuning.cs" Link="GlowTuning.cs" />
+    <Compile Include="../../samples/FleetBattler/ComputingTuning.cs" Link="ComputingTuning.cs" />
+    <Compile Include="../../samples/FleetBattler/FreightCatalog.cs" Link="FreightCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/FreightLanes.cs" Link="FreightLanes.cs" />
+    <Compile Include="../../samples/FleetBattler/RivalExpansion.cs" Link="RivalExpansion.cs" />
+    <Compile Include="../../samples/FleetBattler/GalaxyChart.cs" Link="GalaxyChart.cs" />
     <Compile Include="../../samples/FleetBattler/SystemCamera.cs" Link="SystemCamera.cs" />
+    <Compile Include="../../samples/FleetBattler/ShipCamera.cs" Link="ShipCamera.cs" />
     <Compile Include="../../samples/FleetBattler/App/PlayerState.cs" Link="App/PlayerState.cs" />
     <Compile Include="../../samples/FleetBattler/App/SystemAlerts.cs" Link="App/SystemAlerts.cs" />
     <Compile Include="../../samples/FleetBattler/Pacing.cs" Link="Pacing.cs" />
@@ -40,12 +50,27 @@
     <Compile Include="../../samples/FleetBattler/UnitNames.cs" Link="Fleet/UnitNames.cs" />
     <Compile Include="../../samples/FleetBattler/Piracy.cs" Link="Fleet/Piracy.cs" />
     <Compile Include="../../samples/FleetBattler/Colonies.cs" Link="Fleet/Colonies.cs" />
+    <Compile Include="../../samples/FleetBattler/ColonyFood.cs" Link="Fleet/ColonyFood.cs" />
+    <Compile Include="../../samples/FleetBattler/Crews.cs" Link="Fleet/Crews.cs" />
+    <Compile Include="../../samples/FleetBattler/Organizations.cs" Link="Fleet/Organizations.cs" />
+    <Compile Include="../../samples/FleetBattler/OrganizationContracts.cs" Link="Fleet/OrganizationContracts.cs" />
+    <Compile Include="../../samples/FleetBattler/FoodCatalog.cs" Link="Fleet/FoodCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/OrganizationCatalog.cs" Link="Fleet/OrganizationCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/Economy.cs" Link="Fleet/Economy.cs" />
+    <Compile Include="../../samples/FleetBattler/Power.cs" Link="Fleet/Power.cs" />
+    <Compile Include="../../samples/FleetBattler/CommodityDesk.cs" Link="Fleet/CommodityDesk.cs" />
+    <Compile Include="../../samples/FleetBattler/RaiderCatalog.cs" Link="Fleet/RaiderCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/EconomyLedger.cs" Link="Fleet/EconomyLedger.cs" />
+    <Compile Include="../../samples/FleetBattler/Automation.cs" Link="Fleet/Automation.cs" />
+    <Compile Include="../../samples/FleetBattler/Fittings.cs" Link="Fleet/Fittings.cs" />
+    <Compile Include="../../samples/FleetBattler/EconomyCatalog.cs" Link="Fleet/EconomyCatalog.cs" />
     <Compile Include="../../samples/FleetBattler/ShipModules.cs" Link="Fleet/ShipModules.cs" />
     <Compile Include="../../samples/FleetBattler/ShipService.cs" Link="Fleet/ShipService.cs" />
     <Compile Include="../../samples/FleetBattler/FrontierContracts.cs" Link="Fleet/FrontierContracts.cs" />
     <Compile Include="../../samples/FleetBattler/Industry.cs" Link="Industry.cs" />
     <Compile Include="../../samples/FleetBattler/Frontier.cs" Link="Frontier.cs" />
     <Compile Include="../../samples/FleetBattler/FleetSimulation.cs" Link="FleetSimulation.cs" />
+    <Compile Include="../../samples/FleetBattler/FleetAttitude.cs" Link="FleetAttitude.cs" />
     <Compile Include="../../samples/FleetBattler/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/Simulation/Orbits/*.cs" Link="Simulation/Orbits/%(Filename)%(Extension)" />
     <Compile Include="../../samples/FleetBattler/Audio/*.cs" Exclude="../../samples/FleetBattler/Audio/FleetAudio.cs;../../samples/FleetBattler/Audio/MusicPlayer.cs;../../samples/FleetBattler/Audio/CuePlayer.cs" Link="Audio/%(Filename)%(Extension)" />
@@ -55,6 +80,8 @@
     <Compile Include="../../samples/FleetBattler/SystemNavigator.cs" Link="Fleet/SystemNavigator.cs" />
     <Compile Include="../../samples/FleetBattler/SpaceMaterials.cs" Link="SpaceMaterials.cs" />
     <Compile Include="../../samples/FleetBattler/SolarCatalog.cs" Link="SolarCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/SystemCatalog.cs" Link="SystemCatalog.cs" />
+    <Compile Include="../../samples/FleetBattler/StarSystemGenerator.cs" Link="StarSystemGenerator.cs" />
     <Compile Include="../../samples/FleetBattler/BodyAxes.cs" Link="BodyAxes.cs" />
     <Compile Include="../../samples/FleetBattler/GalacticSky.cs" Link="GalacticSky.cs" />
     <Compile Include="../../samples/FleetBattler/CelestialSystem.cs" Link="CelestialSystem.cs" />

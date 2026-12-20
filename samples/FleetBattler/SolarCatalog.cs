@@ -20,6 +20,10 @@ internal readonly record struct SolarBody( string Name, string Kind, int Parent,
 internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, float BodySize, float MoonDistance,
     float TravelSqrtBeyondAu, float UnpoweredReachAu, float SystemEdgeAu, float ClosestZoom, float MinBodyPixels, float ShipSize,
     float ParkingSpeedKms, float MinShipPixels ) {
+    // Whether the stars beyond Sol and Proxima are generated at true scale (the default) or drawn on the classic board.
+    internal bool StarSystemsTrueScale { get; init; } = true;
+    // How many times a weapon's modules.json range reaches in a true-scale system, where ships close at kilometres a second.
+    internal float TrueScaleWeaponRange { get; init; } = 250;
 
     internal static SolarScale Parse( JsonElement root ) {
         var rows = new Dictionary<string, JsonElement>( StringComparer.OrdinalIgnoreCase );
@@ -35,6 +39,13 @@ internal sealed record SolarScale( float EarthOrbit, float DistanceExponent, flo
             Value( "min-body-pixels", "pixels", 0, 16 ), Value( "ship-size", "factor", .1f, 2 ), Value( "parking-speed", "kms", 1, 20 ),
             Value( "min-ship-pixels", "pixels", 0, 32 ) );
         if ( scale.UnpoweredReachAu >= scale.SystemEdgeAu ) throw new InvalidDataException( "scale.json unpowered-reach must be inside system-edge." );
+        if ( rows.TryGetValue( "star-systems", out var stars ) ) {
+            if ( !stars.TryGetProperty( "trueScale", out var flag ) || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False) )
+                throw new InvalidDataException( "scale.json row 'star-systems' requires 'trueScale': true or false." );
+            scale = scale with { StarSystemsTrueScale = flag.GetBoolean( ) };
+        }
+        if ( rows.TryGetValue( "weapon-range", out var weapons ) )
+            scale = scale with { TrueScaleWeaponRange = CatalogJson.Number( weapons, "factor", 1, 1000, 250 ) };
         return scale;
     }
 }
@@ -55,82 +66,12 @@ internal static class SolarCatalog {
     internal const float MainBeltInnerAu = 2.1f, MainBeltOuterAu = 3.3f;
     internal const float KuiperInnerAu = 30, KuiperOuterAu = 50;
     internal const int Ceres = 11, Vesta = 12, Pluto = 13, Halley = 14, Charon = 15, Europa = 16, Titan = 17, Triton = 18;
-    // Planetary a and e are rounded from the JPL J2000 approximate elements. Distances follow scale.json, true
-    // proportions by default; sizes stay enlarged so they read, and moon orbits keep their true size in radii of their
-    // enlarged planets. Periods share the campaign calendar.
-    private static readonly SolarBody[] Catalog = Load();
-
-    private static SolarBody[] Load() {
-        using var data = FleetContent.Read( "bodies", "bodies" );
-        var bodies = new SolarBody[CelestialSystem.BodyCount];
-        var planetRadii = new float[bodies.Length];
-        foreach ( var row in data.RootElement.GetProperty( "bodies" ).EnumerateArray() ) {
-            int i = CatalogJson.Int( row, "index", 0, bodies.Length - 1 );
-            if ( bodies[i].Name is not null ) throw new InvalidDataException( $"Duplicate body index {i}." );
-            int parent = CatalogJson.Int( row, "parent", i == 0 ? -1 : 0, i - 1 );
-            float au = CatalogJson.Number( row, "axisAu", 0.001f, 1000, 0 );
-            planetRadii[i] = au > 0 ? 0 : CatalogJson.Number( row, "planetRadii", 0, 1000, 0 );
-            float axis = au > 0 ? Axis( au ) : 0;
-            float days = CatalogJson.Number( row, "periodDays", 0, 1_000_000, Period( au ) );
-            if ( i > 0 && (axis <= 0 && planetRadii[i] <= 0 || days <= 0) ) throw new InvalidDataException( $"Body {i} requires a positive axis and period." );
-            var rgb = row.GetProperty( "color" ).EnumerateArray().Select( c => c.GetSingle() ).ToArray();
-            if ( rgb.Length != 3 || rgb.Any( c => !float.IsFinite( c ) || c < 0 || c > 1 ) )
-                throw new InvalidDataException( $"Invalid color for body {i}." );
-            bodies[i] = new( CatalogJson.Text( row, "name", 32 ), CatalogJson.Text( row, "kind", 40 ), parent, axis,
-                CatalogJson.Number( row, "eccentricity", 0, 0.999f, 0 ), CatalogJson.Number( row, "radius", 0.001f, 1, 0.05f ) * Scale.BodySize,
-                CatalogJson.Number( row, "phase", 0, 1, 0 ), days, new( rgb[0], rgb[1], rgb[2] ),
-                row.TryGetProperty( "retrogradeComet", out var comet ) && comet.GetBoolean() ? au : 0,
-                CatalogJson.Int( row, "habitability", 0, 100, 0 ),
-                row.TryGetProperty( "class", out var type ) ? CatalogJson.EnumId<BodyClass>( type ) : i switch {
-                    0 => BodyClass.Star, 2 or 8 => BodyClass.GasGiant, 3 => BodyClass.Moon,
-                    1 or 5 or 6 or 7 => BodyClass.Terrestrial, 9 or 10 => BodyClass.IceGiant, _ => BodyClass.SmallBody
-                }, CatalogJson.Number( row, "rotationHours", -10000, 10000, 24 ),
-                row.TryGetProperty( "retrogradeOrbit", out var reverse ) && reverse.GetBoolean(), CatalogJson.Text( row, "id", 80 ),
-                CatalogJson.Number( row, "axialTilt", 0, 180, 0 ) * Degrees, CatalogJson.Number( row, "poleLongitude", 0, 360, 0 ) * Degrees );
-        }
-        if ( bodies.Any( body => body.Name is null ) ) throw new InvalidDataException( "Missing solar body." );
-        OnTheDate( bodies );
-        // A moon's orbit is its true size, as the ephemeris has it, on the same scale as the planets' orbits: the Moon
-        // 384,000 km from Earth, Io 422,000 km from Jupiter. Parents come before their moons.
-        var system = Orbits.Ephemeris.Sol;
-        for ( int i = 1; i < bodies.Length; ++i )
-            if ( planetRadii[i] > 0 ) {
-                float parentRadius = bodies[bodies[i].Parent].Radius * CelestialSystem.CampaignBodyScale;
-                if ( planetRadii[i] * Scale.MoonDistance <= 1 + (bodies[i].Radius + 0.001f) / parentRadius )
-                    throw new InvalidDataException( $"Body {i} would orbit inside its planet." );
-                int real = system.Find( bodies[i].Id );
-                if ( real <= 0 ) throw new InvalidDataException( $"Body {i} has no orbit in the ephemeris." );
-                bodies[i] = bodies[i] with { Axis = (float)(system.Orbits[real].SemiMajorAxis / Orbits.Ephemeris.AstronomicalUnit) * Scale.EarthOrbit };
-            }
-        return bodies;
-    }
-
-    // Puts every body that circles the Sun where it really is on the campaign's start date. Its phase is its real mean
-    // anomaly on that date, from the J2000 elements in bodies.json, and its orbit is turned so that it stands at its real
-    // ecliptic longitude, which leaves the perihelion within a degree or so of the real one's direction projected onto
-    // the ecliptic (the board's plane). Moons keep their catalogue phases, since the campaign calendar paces them.
-    private static void OnTheDate( SolarBody[] bodies ) {
-        var system = Orbits.Ephemeris.Sol;
-        double start = Orbits.CampaignCalendar.Current.StartSeconds;
-        for ( int i = 1; i < bodies.Length; ++i ) {
-            if ( bodies[i].Parent != 0 ) continue;
-            int real = system.Find( bodies[i].Id );
-            if ( real <= 0 || system.Parent[real] != 0 ) continue;
-            var orbit = system.Orbits[real];
-            double mean = orbit.MeanAnomaly + orbit.MeanMotion( system.Mu[0] ) * (start - orbit.Epoch);
-            double phase = mean / Math.Tau;
-            var placed = bodies[i] with { Phase = (float)(phase - Math.Floor( phase )), Perihelion = 0 };
-            bodies[i] = placed;
-            var (x, y) = TrackOffset( bodies, i, placed.Phase );
-            var where = system.PositionOf( real, start );
-            bodies[i] = placed with { Perihelion = (float)Math.IEEERemainder( Math.Atan2( where.Y, where.X ) - Math.Atan2( y, x ), Math.Tau ) };
-        }
-    }
+    // Sol's catalogue: bodies.json read for drawing and the board, beside the ephemeris that flies it (see SystemCatalog).
+    private static SolarBody[] Catalog => SystemCatalog.Sol.Bodies;
 
     internal static ref readonly SolarBody Get( int index ) => ref Catalog[index];
     internal static int Find( string id ) => Array.FindIndex( Catalog, body => string.Equals( body.Id, id, StringComparison.OrdinalIgnoreCase ) );
 
-    private const float Degrees = MathF.PI / 180;
 
     // How far a moon that keeps one face to its planet has turned, in radians, at a calendar tick (fractions allowed).
     // It turns with its orbit, so its prime meridian faces the planet as the IAU defines it. The orbit's mean motion
@@ -162,7 +103,7 @@ internal static class SolarCatalog {
     // Where a body sits relative to its parent at this phase, in board radii and in doubles.
     internal static (double X, double Y) TrackOffset( int index, double phase ) => TrackOffset( Catalog, index, phase );
 
-    private static (double X, double Y) TrackOffset( SolarBody[] catalog, int index, double phase ) {
+    internal static (double X, double Y) TrackOffset( SolarBody[] catalog, int index, double phase ) {
         ref readonly var body = ref catalog[index];
         if ( body.PhysicalAxis == 0 ) return Turn( body, CelestialSystem.OrbitOffset( body.Axis, body.Eccentricity, body.RetrogradeOrbit ? -phase : phase ) );
         // Map the comet's true heliocentric distance, so a compressed scale bends its orbit the same way as the planets'.
@@ -199,23 +140,9 @@ internal static class SolarCatalog {
     internal static float EdgeAxis => Axis( Scale.SystemEdgeAu );
 
     // How far a planet's moon system reaches, in board radii: past its outermost moon's apoapsis with a little room.
-    internal static float SystemReach( int planet ) => _reach[planet];
-    private static readonly float[] _reach = BuildReach( );
-    private static float[] BuildReach( ) {
-        var reach = new float[Catalog.Length];
-        for ( int i = 1; i < Catalog.Length; ++i ) {
-            ref readonly var body = ref Catalog[i];
-            if ( body.Parent == 0 ) reach[i] = MathF.Max( reach[i], body.Radius * 4 + .3f );
-            else reach[body.Parent] = MathF.Max( reach[body.Parent], body.Axis * (1 + body.Eccentricity) + .4f );
-        }
-        return reach;
-    }
+    internal static float SystemReach( int planet ) => SystemCatalog.Sol.SystemReach( planet );
 
-    internal static float HeliocentricAxis( int body ) {
-        while ( Catalog[body].Parent > 0 ) body = Catalog[body].Parent;
-        return Catalog[body].Axis;
-    }
-    private static float Period( float au ) => (float)EarthYearDays * MathF.Pow( au, 1.5f );
+    internal static float HeliocentricAxis( int body ) => SystemCatalog.Sol.HeliocentricAxis( body );
 }
 
 // How the campaign calendar slows moons down. OffsetDays is added to every moon's period. SpeedLimit, in world units per

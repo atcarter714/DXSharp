@@ -1,0 +1,11 @@
+<Project>
+  <!-- Workaround for WindowsAppSDK #6666 / Rider design-time payload clutter.
+       Never remove runtime payload items from a real build or publish. -->
+  <Target Name="DXSharpHideWinUIPayloadFromDesignTimeBuild"
+          AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents"
+          Condition="'$(DesignTimeBuild)' == 'true'">
+    <ItemGroup>
+      <None Remove="@(MicrosoftWindowsAppSDKFiles)" />
+    </ItemGroup>
+  </Target>
+</Project>

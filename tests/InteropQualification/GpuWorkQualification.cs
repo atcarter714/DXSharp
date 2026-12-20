@@ -87,7 +87,43 @@ internal static class GpuWorkQualification {
         var verification = gpu.ScheduleCpu(cpu,new Verify(data,verified),data.Length,32,third);
         cpu.Complete(verification);
         Require(verified.All(value => value == 1),"CPU-GPU-CPU dependency results");
-        Console.WriteLine("PASS: GPU workload scheduler, 3D dispatch, UAV hazards, fence completion, recording recovery and CPU/GPU dependency bridges.");
+        // A real compute-to-copy handoff: do not CPU-wait the producer.
+        using var producer = device.CreateCommandQueue(QueueKind.Compute);
+        using var consumer = device.CreateCommandQueue(QueueKind.Copy);
+        using var producerAllocator = device.CreateCommandAllocator(QueueKind.Compute);
+        using var consumerAllocator = device.CreateCommandAllocator(QueueKind.Copy);
+        using var producerCommands = device.CreateCommandList(producerAllocator);
+        using var consumerCommands = device.CreateCommandList(consumerAllocator);
+        using var handoffBuffer = device.CreateBuffer(bytes, unorderedAccess:true);
+        using var handoffReadback = device.CreateBuffer(bytes, BufferMemory.Readback);
+        producerCommands.Transition(handoffBuffer,ResourceState.Common,ResourceState.UnorderedAccess);
+        var handoff = new ComputeSequence(producerCommands);
+        handoff.Dispatch(fill,grid,[new ComputeBufferBinding(0,handoffBuffer,ComputeBufferKind.UnorderedAccess,true)],1,parameters);
+        producerCommands.Transition(handoffBuffer,ResourceState.UnorderedAccess,ResourceState.Common);
+        producerCommands.Close();
+
+        consumerCommands.Transition(handoffBuffer,ResourceState.Common,ResourceState.CopySource);
+        consumerCommands.CopyBuffer(handoffBuffer,handoffReadback,bytes);
+        consumerCommands.Transition(handoffBuffer,ResourceState.CopySource,ResourceState.Common);
+        consumerCommands.Close();
+        ulong produced = producer.Submit(producerCommands);
+        try {
+            _ = consumer.WaitGpu(producer, produced + 1);
+            throw new InvalidOperationException("Future producer fence was accepted.");
+        } catch (ArgumentOutOfRangeException) { }
+        try {
+            _ = producer.WaitGpu(producer, produced);
+            throw new InvalidOperationException("Self dependency was accepted.");
+        } catch (ArgumentException) { }
+        ulong marker = consumer.WaitGpu(producer, produced);
+        ulong copied = consumer.Submit(consumerCommands);
+        Require(copied > marker, "GPU dependency completion marker");
+        handoffBuffer.Dispose(); // Both recordings own independent resource leases.
+        consumer.Wait(copied);
+        handoffReadback.Read<uint>(data);
+        for (uint i = 0; i < count; i++) Require(data[i] == i, "GPU queue handoff result");
+        producer.Wait(produced); // Retire producer leases only after dependent GPU completion was verified.
+        Console.WriteLine("PASS: GPU workload scheduler, 3D dispatch, UAV hazards, fence completion, recording recovery, CPU/GPU dependency bridges and GPU-side compute-to-copy handoff.");
     }
     private readonly record struct Prepare(uint[] Data) : IBatchJob {
         public void Execute(WorkRange range) {

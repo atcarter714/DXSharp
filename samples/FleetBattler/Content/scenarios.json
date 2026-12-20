@@ -23,11 +23,13 @@
     {
       "id": "frontier",
       "name": "First Crossing",
-      "ore": 50,
+      "ore": 85,
       "energy": 25,
       "science": 0,
       "raids": true,
       "events": [
+        "orbital-benchmark",
+        "two-keys",
         "dead-letter",
         "cold-side",
         "receiver-cache",
@@ -52,7 +54,13 @@
         "pluto-heart",
         "halley-dust",
         "iapetus-ridge",
-        "miranda-cliff"
+        "miranda-cliff",
+        "chapter-cislunar",
+        "chapter-inner",
+        "chapter-belt",
+        "chapter-jovian",
+        "chapter-outer",
+        "chapter-stars"
       ],
       "description": "Survey new worlds from Earth orbit. Build extraction sites, defend convoys and send your first expedition to Proxima.",
       "frontierProgression": true
@@ -87,12 +95,91 @@
         "pluto-heart",
         "halley-dust",
         "iapetus-ridge",
-        "miranda-cliff"
+        "miranda-cliff",
+        "chapter-cislunar",
+        "chapter-inner",
+        "chapter-belt",
+        "chapter-jovian",
+        "chapter-outer",
+        "chapter-stars"
       ],
       "description": "A peaceful survey commission with a stocked laboratory. Chart the outer worlds and investigate the signals in their shadows.",
       "startingSites": [
         "Lab"
       ],
+      "frontierProgression": true
+    },
+    {
+      "id": "lunar-larder",
+      "name": "Lunar Larder",
+      "description": "Three settlers hold a landing depot at Luna with four weeks of food. Run Earth's surplus out on the freighter, raise greenhouses on the surface or orbital hydroponics with your constructors, and keep the colony fed while it grows.",
+      "ore": 160,
+      "energy": 90,
+      "science": 40,
+      "raids": false,
+      "startingSites": [
+        "Lab",
+        "Yard",
+        "Solar"
+      ],
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering",
+        "Habitation",
+        "ClosedEcology"
+      ],
+      "colonies": [
+        { "body": "moon", "population": 3, "food": 12, "sites": [ "Depot" ] }
+      ],
+      "hulls": [ "Freighter" ],
+      "events": [],
+      "frontierProgression": true
+    },
+    {
+      "id": "belt-exchange",
+      "name": "Belt Exchange",
+      "description": "The Ceres Combine mines ore and buys its food; the Helix Survey Consortium farms Titan and buys ore. Both claim Vesta. Trade at their exchange, feed the Luna depot from what you buy, and keep the two talking: mediate or take a side when their claim turns into a dispute, and win the standing for a trade pact.",
+      "ore": 120,
+      "energy": 300,
+      "science": 20,
+      "raids": false,
+      "startingSites": [
+        "Lab",
+        "Yard",
+        "Solar"
+      ],
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering"
+      ],
+      "colonies": [
+        { "body": "moon", "population": 3, "food": 12, "sites": [ "Depot" ] }
+      ],
+      "hulls": [ "Freighter" ],
+      "events": [],
+      "beltContact": true,
+      "frontierProgression": true
+    },
+    {
+      "id": "receiver-colony",
+      "name": "Receiver Colony",
+      "system": "Proxima",
+      "description": "Six settlers hold a depot on the Receiver World with one greenhouse, nine weeks of food at the rate they eat it and no Earth surplus to call on. Under Proxima's two thirds of Earth's light the greenhouse feeds only half of them: put the colony on rations and raise more farms before the store runs out.",
+      "ore": 160,
+      "energy": 90,
+      "science": 40,
+      "raids": false,
+      "research": [
+        "SurfaceEngineering",
+        "OrbitalEngineering",
+        "Habitation",
+        "ClosedEcology"
+      ],
+      "colonies": [
+        { "body": "proxima-b", "population": 6, "food": 27, "sites": [ "Depot", "Solar", "Greenhouse" ] }
+      ],
+      "hulls": [ "Miner" ],
+      "events": [],
       "frontierProgression": true
     }
   ]

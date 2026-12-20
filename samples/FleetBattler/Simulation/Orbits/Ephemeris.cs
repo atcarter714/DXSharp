@@ -32,6 +32,8 @@ internal sealed class Ephemeris {
 
     internal const double AstronomicalUnit = 149_597_870.7;
     internal const double Day = 86_400;
+    // The Sun's gravitational parameter, km³/s², as bodies.json gives it: a star's mass in Suns is its gm over this.
+    internal const double SunMu = 132_712_440_018.0;
     // G in km³ / (kg s²), for bodies whose mass is only known from their size.
     internal const double Gravitation = 6.674_30e-20;
 
@@ -62,8 +64,34 @@ internal sealed class Ephemeris {
     // A body's position and velocity relative to its parent at time t.
     internal (Vector3d Position, Vector3d Velocity) Local( int body, double t ) {
         if ( body == 0 ) return default;
+        // A coast checks every sphere about its body at the start and end of each step, for every ship, at the same few
+        // instants each tick; those instants are primed once (see Prime) and read back here, bit for bit the same.
+        if ( t == _primedAt[0] ) return (_primedPositions[0][body], _primedVelocities[0][body]);
+        if ( t == _primedAt[1] ) return (_primedPositions[1][body], _primedVelocities[1][body]);
+        return Solve( body, t );
+    }
+
+    private (Vector3d Position, Vector3d Velocity) Solve( int body, double t ) {
         var (position, velocity) = Kepler.State( Orbits[body], OrbitMu( body ), t );
         return (Frames[body].Apply( position ), Frames[body].Apply( velocity ));
+    }
+
+    private readonly double[] _primedAt = [double.NaN, double.NaN];
+    private readonly Vector3d[][] _primedPositions = new Vector3d[2][], _primedVelocities = new Vector3d[2][];
+    private int _primedNext;
+
+    // Solves every body's local state at t once, so later reads at t cost nothing. Only the thread that runs the
+    // simulation primes, and never while a batch job is reading (see FlightSystem.Step); two instants are kept, the
+    // step's start and end, so the next step's start is already there.
+    internal void Prime( double t ) {
+        if ( t == _primedAt[0] || t == _primedAt[1] || !double.IsFinite( t ) ) return;
+        int slot = _primedNext;
+        _primedNext ^= 1;
+        _primedAt[slot] = double.NaN;
+        var positions = _primedPositions[slot] ??= new Vector3d[Count];
+        var velocities = _primedVelocities[slot] ??= new Vector3d[Count];
+        for ( int body = 1; body < Count; ++body ) (positions[body], velocities[body]) = Solve( body, t );
+        _primedAt[slot] = t;
     }
 
     // Every body's position and velocity relative to the system's star at time t (seconds since J2000).
@@ -94,11 +122,12 @@ internal sealed class Ephemeris {
     }
 
     private static Ephemeris? _sol;
-    internal static Ephemeris Sol => _sol ??= Load( );
+    internal static Ephemeris Sol => _sol ??= Load( "bodies" );
 
-    private static Ephemeris Load( ) {
-        using var document = FleetContent.Read( "bodies", "bodies" );
-        return Parse( document.RootElement );
+    // A system's ephemeris from its content file: bodies.json for Sol, proxima.json for Proxima. See SystemCatalog.
+    internal static Ephemeris Load( string file ) {
+        using var document = FleetContent.Read( file, "bodies" );
+        return Parse( document.RootElement, file );
     }
 
     private const double Degrees = Math.PI / 180;
@@ -110,7 +139,7 @@ internal sealed class Ephemeris {
     // the equator its planet spins in, or to the ecliptic for the few whose orbits follow the Sun's pull (plane: ecliptic), and its
     // phase as the fraction of an orbit past periapsis at J2000. Masses are gm in km³/s²; a body with no measured mass
     // gets one from its size and a density by class.
-    internal static Ephemeris Parse( JsonElement root ) {
+    internal static Ephemeris Parse( JsonElement root, string file = "bodies" ) {
         var rows = root.GetProperty( "bodies" ).EnumerateArray( ).ToArray( );
         int count = rows.Length;
         var ids = new string[count];
@@ -124,14 +153,14 @@ internal sealed class Ephemeris {
         foreach ( var row in rows ) {
             int index = row.GetProperty( "index" ).GetInt32( );
             if ( index < 0 || index >= count || ordered[index].ValueKind != JsonValueKind.Undefined )
-                throw new InvalidDataException( $"bodies.json body index {index} is out of range or repeated." );
+                throw new InvalidDataException( $"{file}.json body index {index} is out of range or repeated." );
             ordered[index] = row;
         }
         for ( int i = 0; i < count; ++i ) {
             var row = ordered[i];
             ids[i] = row.GetProperty( "id" ).GetString( ) ?? "";
             parent[i] = i == 0 ? -1 : row.GetProperty( "parent" ).GetInt32( );
-            if ( i > 0 && (parent[i] < 0 || parent[i] >= i) ) throw new InvalidDataException( $"bodies.json body {ids[i]} must follow its parent." );
+            if ( i > 0 && (parent[i] < 0 || parent[i] >= i) ) throw new InvalidDataException( $"{file}.json body {ids[i]} must follow its parent." );
             radius[i] = Required( row, "radiusKm", .1, 1e7 );
             mu[i] = row.TryGetProperty( "gm", out var gm ) ? Positive( gm.GetDouble( ), ids[i], "gm" ) : MassFromSize( radius[i], Text( row, "class" ) );
             double tilt = Optional( row, "axialTilt", 0 ) * Degrees, lean = Optional( row, "poleLongitude", 0 ) * Degrees;
@@ -141,7 +170,7 @@ internal sealed class Ephemeris {
             poles[i] = new Vector3d( Math.Sin( tilt ) * Math.Cos( lean ), Math.Sin( tilt ) * Math.Sin( lean ), Math.Cos( tilt ) ) * spin;
             if ( i == 0 ) { frames[i] = Basis.Ecliptic; continue; }
             double e = Optional( row, "eccentricity", 0 );
-            if ( e is < 0 or >= 1 ) throw new InvalidDataException( $"bodies.json body {ids[i]} needs an eccentricity in [0, 1)." );
+            if ( e is < 0 or >= 1 ) throw new InvalidDataException( $"{file}.json body {ids[i]} needs an eccentricity in [0, 1)." );
             if ( row.TryGetProperty( "axisAu", out var au ) ) {
                 double node = Optional( row, "ascendingNode", 0 ) * Degrees;
                 double perihelion = Optional( row, "perihelionLongitude", node / Degrees ) * Degrees;
@@ -155,20 +184,20 @@ internal sealed class Ephemeris {
                 frames[i] = Text( row, "plane" ) == "ecliptic" ? Basis.Ecliptic : Basis.Equator( poles[parent[i]] );
                 orbits[i] = new( axis, e, inclination * Degrees, Optional( row, "ascendingNode", 0 ) * Degrees,
                     Optional( row, "periapsisArgument", 0 ) * Degrees, Optional( row, "phase", 0 ) * Math.Tau, 0 );
-                if ( axis * (1 - e) <= radius[parent[i]] + radius[i] ) throw new InvalidDataException( $"bodies.json body {ids[i]} would orbit inside its planet." );
+                if ( axis * (1 - e) <= radius[parent[i]] + radius[i] ) throw new InvalidDataException( $"{file}.json body {ids[i]} would orbit inside its planet." );
             }
         }
         return new( ids, parent, mu, radius, orbits, frames );
 
         static string Text( JsonElement row, string key ) => row.TryGetProperty( key, out var value ) ? value.GetString( ) ?? "" : "";
         static double Optional( JsonElement row, string key, double fallback ) => row.TryGetProperty( key, out var value ) ? value.GetDouble( ) : fallback;
-        static double Required( JsonElement row, string key, double min, double max ) {
+        double Required( JsonElement row, string key, double min, double max ) {
             string id = Text( row, "id" );
-            if ( !row.TryGetProperty( key, out var value ) ) throw new InvalidDataException( $"bodies.json body {id} requires '{key}'." );
+            if ( !row.TryGetProperty( key, out var value ) ) throw new InvalidDataException( $"{file}.json body {id} requires '{key}'." );
             double number = value.GetDouble( );
-            return number >= min && number <= max ? number : throw new InvalidDataException( $"bodies.json body {id} '{key}' is out of range." );
+            return number >= min && number <= max ? number : throw new InvalidDataException( $"{file}.json body {id} '{key}' is out of range." );
         }
-        static double Positive( double value, string id, string key ) => value > 0 ? value : throw new InvalidDataException( $"bodies.json body {id} '{key}' must be positive." );
+        double Positive( double value, string id, string key ) => value > 0 ? value : throw new InvalidDataException( $"{file}.json body {id} '{key}' must be positive." );
     }
 
     // A small body's mass from its mean radius: rocky asteroids about 2.5 g/cm³, icy moons and comets about 1.

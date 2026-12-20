@@ -25,12 +25,14 @@ internal sealed partial class FleetSimulation : IMotionField {
 
     // Moves every squad and its ships one tick. Returns how many cyan and amber squads hold the capture zone.
     private (int Cyan, int Amber) MoveSquads( ) {
-        if ( Solar ) {
+        if ( TrueScale ) {
             MoveSolShips( );
+            SteerVoyages( );
             return TallySquads( );
         }
         PlanMotion( );
         _motion.Run( Scheduler );
+        SteerVoyages( );
         return TallySquads( );
     }
 
@@ -127,5 +129,5 @@ internal sealed partial class FleetSimulation : IMotionField {
 
     Vector2 IMotionField.GravityAt( WorldPoint position ) => GravityAt( position );
     float IMotionField.InterceptPace( float distance ) =>
-        Solar ? Math.Clamp( distance / (2 * BoardRadius), 1, 1 / PaceRatio ) : 1;
+        TrueScale ? Math.Clamp( distance / (2 * BoardRadius), 1, 1 / PaceRatio ) : 1;
 }
