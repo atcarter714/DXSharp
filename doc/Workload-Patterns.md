@@ -64,3 +64,16 @@ The independent scheduler is qualified separately using a CPU preparation job, r
 GpuWorkQualification tests actual WARP dispatch and readback, non-divisible three-dimensional element counts, dependent UAV accesses, command slot reuse, failed recording recovery and CPU/GPU dependency bridges. Existing traffic, tactical and orbit visibility qualification remains in place.
 
 Automatic resource-state inference, cross-queue synchronization and nonblocking heterogeneous DAG scheduling are not implemented by these APIs.
+
+## Explicit cross-queue GPU handoffs
+
+Use `CommandQueue.WaitGpu(producer, value)` for distinct queues on the same device to enqueue a dependency on an already submitted producer fence, without a CPU fence wait. The returned value is a new completion marker on the consumer. Queue order suffices within one queue.
+
+```csharp
+ulong produced = computeQueue.Submit(computeCommands);
+ulong dependency = copyQueue.WaitGpu(computeQueue, produced);
+ulong copied = copyQueue.Submit(copyCommands);
+copyQueue.Wait(copied); // CPU needs the completed readback only here.
+```
+
+The producer recording must establish a state suitable for cross-engine handoff (COMMON for copy/compute handoff); the consumer records its own resource transitions. Each recording retains the resources it accesses, and the consumer also retains the producer fence until the local wait marker retires. No future producer values, self dependencies or devices other than the consumer's device are accepted. This API does not infer state transitions or schedule automatic graph dependencies. The WARP workload fixture records compute-to-copy without waiting the producer on the CPU and checks the copied numerical output.
