@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>DXSharp.Templates</PackageId>
     <!-- Template revisions can ship independently of the generated SDK dependency. -->
-    <PackageVersion>0.4.0-preview.4.1</PackageVersion>
+    <PackageVersion>0.4.0-preview.5</PackageVersion>
     <Description>DXSharp project, solution and item templates for Direct3D 12, compute, DirectML and custom game engines.</Description>
     <PackageTags>dotnet-new;templates;DXSharp;Direct3D12;HLSL;Game;Compute</PackageTags>
     <PackageType>Template</PackageType>
