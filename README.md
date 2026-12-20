@@ -100,6 +100,19 @@ The original `DXSharp` and `DXSharp.Dxc` projects preserve the RCW-based compati
 
 See [SDK architecture](doc/SDK-Architecture.md) for dependency boundaries, native access, and ownership contracts. Optional UI and media dependencies stay in their own packages; the separately maintained Noesis integration has its own repository and licensing requirements.
 
+## Project and item templates
+
+The [DXSharp.Templates](templates/README.md) collection provides .NET 10/11 project, solution and HLSL/C# item templates. Windowed projects support native Win32, WinForms, WPF and WinUI 3.
+
+For development, install the template sources from this checkout:
+
+```powershell
+dotnet new install ./templates/content
+dotnet new dxsharp-game -n MyGame --host native
+```
+
+The separate NuGet template package is built with `dotnet pack templates/DXSharp.Templates.csproj -c Release`; install the generated .nupkg by path before publication. See the [template guide](templates/README.md) for qualification and distribution.
+
 ## Samples as laboratories
 
 | Workload | What to explore |

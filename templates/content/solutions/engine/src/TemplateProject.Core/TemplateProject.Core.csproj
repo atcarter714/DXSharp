@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>DXSHARP_TFM-windows10.0.26100.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <DXSharpVersion>DXSHARP_VERSION</DXSharpVersion>
+    <DXSharpPrecompileShaders>DXSHARP_SHADER_BUILD</DXSharpPrecompileShaders>
+    <DXSharpEmbedShaders Condition="'$(DXSharpPrecompileShaders)' == 'true'">false</DXSharpEmbedShaders>
+    <DXSharpCopyDxcRuntime Condition="'$(DXSharpPrecompileShaders)' == 'true'">false</DXSharpCopyDxcRuntime>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DXSharp.Core" Version="$(DXSharpVersion)" />
+    <None Update="Shaders/Triangle.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(DXSharpPrecompileShaders)' != 'true'" />
+    <PackageReference Include="DXSharp.Tools.Builds" Version="$(DXSharpVersion)" PrivateAssets="all" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="VS" Profile="vs_6_0" TargetPath="Shaders/Triangle.VS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <DXSharpShader Include="Shaders/Triangle.hlsl" EntryPoint="PS" Profile="ps_6_0" TargetPath="Shaders/Triangle.PS.dxil" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <Compile Remove="TriangleShader.Runtime.cs" Condition="'$(DXSharpPrecompileShaders)' == 'true'" />
+    <Compile Remove="TriangleShader.Precompiled.cs" Condition="'$(DXSharpPrecompileShaders)' != 'true'" />
+  </ItemGroup>
+</Project>

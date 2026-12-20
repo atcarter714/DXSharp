@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Shader"
+  ],
+  "identity": "DXSharp.Templates.vs",
+  "name": "DXSharp Vertex Shader",
+  "shortName": "dxsharp-vs",
+  "description": "Transform position and forward vertex color.",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}

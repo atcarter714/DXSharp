@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Arkaen Solutions",
+  "classifications": [
+    "DXSharp",
+    "Windows",
+    "Shader"
+  ],
+  "identity": "DXSharp.Templates.dxr",
+  "name": "DXSharp Raytracing Shader Library",
+  "shortName": "dxsharp-dxr",
+  "description": "Minimal ray-generation and miss shader library (lib_6_3).",
+  "sourceName": "TemplateProject",
+  "preferNameDirectory": false,
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "symbols": {}
+}
