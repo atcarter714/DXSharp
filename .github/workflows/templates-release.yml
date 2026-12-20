@@ -1,0 +1,94 @@
+name: DXSharp template release
+
+on:
+  push:
+    branches: [main]
+    paths: ['templates/DXSharp.Templates.csproj']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dxsharp-template-release
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    uses: ./.github/workflows/templates.yml
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: qualify
+    runs-on: ubuntu-24.04
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: DXSharp.Templates
+          path: candidate
+      - name: Validate exact qualified package
+        id: package
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, xml.etree.ElementTree as ET, zipfile
+          version = ET.parse('templates/DXSharp.Templates.csproj').findtext('./PropertyGroup/PackageVersion')
+          assert re.fullmatch(r'0\.4\.0-preview\.[1-9][0-9]*(?:\.[1-9][0-9]*)?', version)
+          package = pathlib.Path('candidate') / f'DXSharp.Templates.{version}.nupkg'
+          assert list(pathlib.Path('candidate').glob('*.nupkg')) == [package]
+          with zipfile.ZipFile(package) as archive:
+              meta = ET.fromstring(archive.read('DXSharp.Templates.nuspec'))
+              for node in meta.iter():
+                  node.tag = node.tag.rsplit('}', 1)[-1]
+              assert meta.findtext('metadata/id') == 'DXSharp.Templates'
+              assert meta.findtext('metadata/version') == version
+              assert sum(n.endswith('/.template.config/template.json') for n in archive.namelist()) == 19
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'path={package}', file=output)
+              print(f'version={version}', file=output)
+          PY
+      - name: Validate version availability
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          status=$(curl --silent --show-error --head --max-time 30 --output /dev/null --write-out '%{http_code}' "https://api.nuget.org/v3-flatcontainer/dxsharp.templates/$VERSION/dxsharp.templates.$VERSION.nupkg")
+          if [[ "$status" != 404 ]]; then
+            echo "::error::Expected unpublished DXSharp.Templates $VERSION (HTTP $status)"
+            exit 1
+          fi
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841
+        id: nuget
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish tested artifact
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+          PACKAGE: ${{ steps.package.outputs.path }}
+        run: dotnet nuget push "$PACKAGE" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+
+  verify-public:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['10', '11']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - shell: pwsh
+        run: ./build/VerifyTemplates.ps1 -RuntimeMajor ${{ matrix.runtime }} -Smoke -PublicPackage

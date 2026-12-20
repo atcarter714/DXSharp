@@ -37,7 +37,7 @@
     "sdk-version": {
       "type": "parameter",
       "datatype": "string",
-      "defaultValue": "0.4.0-preview.4",
+      "defaultValue": "0.4.0-preview.5",
       "replaces": "DXSHARP_VERSION",
       "description": "DXSharp package version."
     },
