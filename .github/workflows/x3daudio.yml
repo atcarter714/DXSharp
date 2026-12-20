@@ -1,0 +1,38 @@
+name: X3DAudio header and runtime qualification
+on:
+  pull_request:
+    paths:
+      - 'src/DXSharp.Native/X3DAudio/**'
+      - 'src/DXSharp.Core/Audio/**'
+      - 'tests/X3DAudioQualification/**'
+      - 'tests/InteropQualification/X3DAudioQualification.cs'
+      - '.github/workflows/x3daudio.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/DXSharp.Native/X3DAudio/**'
+      - 'src/DXSharp.Core/Audio/**'
+      - 'tests/X3DAudioQualification/**'
+      - 'tests/InteropQualification/X3DAudioQualification.cs'
+      - '.github/workflows/x3daudio.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          sdk: '10.0.26100.0'
+      - name: Verify Windows SDK x3daudio.h layouts and native runtime outputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/x3daudio | Out-Null
+          cl /nologo /EHsc /std:c++17 /Fo:artifacts/x3daudio/NativeQualification.obj /Fe:artifacts/x3daudio/NativeQualification.exe tests/X3DAudioQualification/NativeQualification.cpp xaudio2.lib
+          if ($LASTEXITCODE -ne 0) { throw 'X3DAudio native ABI build failed.' }
+          & ./artifacts/x3daudio/NativeQualification.exe
+          if ($LASTEXITCODE -ne 0) { throw 'X3DAudio native runtime qualification failed.' }

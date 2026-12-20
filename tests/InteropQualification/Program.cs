@@ -202,7 +202,7 @@ internal static class Program {
             AssetQualification.Run( );
             CharacterQualification.RunPortable();
             if ( args.Length == 0 ) FleetQualification.Run( );
-            if ( OperatingSystem.IsWindows( ) ) { FeatureQueryQualification.Run(); HostShaderQualification.Run(); MeshQualification.Run( ); }
+            if ( OperatingSystem.IsWindows( ) ) { FeatureQueryQualification.Run(); HostShaderQualification.Run(); X3DAudioQualification.Run(); MeshQualification.Run( ); }
             Console.WriteLine( $"PASS: {_checks} checks; {Native.Destroyed( )} native objects destroyed; no live objects." );
             return 0;
         } catch ( Exception exception ) { Console.Error.WriteLine( exception ); return 1; }
