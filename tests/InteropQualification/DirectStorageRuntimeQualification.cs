@@ -22,10 +22,38 @@ internal static class DirectStorageRuntimeQualification {
                 if (!cpu.Read(file, offset, count).AsSpan().SequenceEqual(expected.AsSpan(offset)))
                     throw new InvalidOperationException("DirectStorage CPU data mismatch.");
             }
+            // Both requests acquire their file leases before returning, including the one
+            // waiting for the single native submission slot.
+            using (var cpu = factory.CreateQueue()) {
+                using var asyncFile = factory.OpenFile(path);
+                var first = cpu.ReadAsync(asyncFile, offset, count);
+                var second = cpu.ReadAsync(asyncFile, 0, count);
+                asyncFile.Dispose();
+                Task.WhenAll(first, second).GetAwaiter().GetResult();
+                if (!first.Result.AsSpan().SequenceEqual(expected.AsSpan(offset)) ||
+                    !second.Result.AsSpan().SequenceEqual(expected.AsSpan(0, count)))
+                    throw new InvalidOperationException("DirectStorage asynchronous CPU data mismatch.");
+
+                using var cancellation = new CancellationTokenSource();
+                cancellation.Cancel();
+                try {
+                    _ = cpu.ReadAsync(file, offset, count, cancellation.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("DirectStorage accepted a pre-cancelled request.");
+                } catch (OperationCanceledException) { }
+
+                var pending = cpu.ReadAsync(file, offset, count);
+                cpu.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                if (!pending.GetAwaiter().GetResult().AsSpan().SequenceEqual(expected.AsSpan(offset)))
+                    throw new InvalidOperationException("DirectStorage disposal corrupted in-flight data.");
+                try {
+                    _ = cpu.ReadAsync(file, offset, count).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("DirectStorage accepted a request on a closed queue.");
+                } catch (ObjectDisposedException) { }
+            }
             using var device = GraphicsDevice.Create(new() { UseWarp = true });
             using var storage = factory.CreateQueue(device);
             using var buffer = device.CreateBuffer(count);
-            storage.ReadBuffer(file, offset, buffer, 0, count);
+            storage.ReadBufferAsync(file, offset, buffer, 0, count).GetAwaiter().GetResult();
             using var readback = device.CreateBuffer(count, BufferMemory.Readback);
             using var queue = device.CreateCommandQueue();
             using var allocator = device.CreateCommandAllocator();
@@ -38,7 +66,7 @@ internal static class DirectStorageRuntimeQualification {
             readback.Read<byte>(actual);
             if (!actual.AsSpan().SequenceEqual(expected.AsSpan(offset)))
                 throw new InvalidOperationException("DirectStorage GPU data mismatch.");
-            Console.WriteLine("PASS: DirectStorage owned file-to-memory and file-to-GPU buffer reads.");
+            Console.WriteLine("PASS: DirectStorage synchronous/asynchronous file-to-memory and asynchronous file-to-GPU buffer reads, cancellation and lifetime.");
         } finally { File.Delete(path); }
     }
 }

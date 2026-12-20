@@ -8,7 +8,7 @@ This matrix distinguishes declarations, managed workflows and runtime qualificat
 | --- | --- |
 | Build SDK | .NET SDK 11.0.100, pinned in global.json |
 | Modern package targets | net10.0-windows10.0.26100.0 and net11.0-windows10.0.26100.0 |
-| Assets package | net10.0 and net11.0 |
+| Assets and Mathematics packages | net10.0 and net11.0 |
 | Graphics architecture | Windows x64; other architectures are not qualified |
 | Windows API target | Windows SDK 10.0.26100.0; older Windows builds require separate qualification |
 | Native runtime dependencies | Agility 1.620.2, DXC 1.9.2609.5, optional DirectML 1.15.4 |
@@ -29,7 +29,9 @@ Samples default to .NET 10. Select the newer runtime with `-p:DXSharpRuntimeMajo
 | D3D9/10/11 and on12 interop | Pinned declarations | No equivalent modern owned framework | Individual native workloads before broader support claims |
 | D2D/DirectWrite/WIC/composition | Pinned declarations | Native escape hatch | Family-specific end-to-end qualification remains |
 | Audio/input | Pinned audio, Raw Input, DirectInput/HID, XInput and older GameInput | Selected sample-local behavior | Current GameInput, X3DAudio and reusable audio/input integrations remain |
-| DirectStorage | Missing separate metadata source | None | Explicitly unsupported/unqualified |
+| DirectStorage | Separately pinned 1.4 native subset | Owned file-source queue, synchronous and asynchronous uncompressed reads to CPU memory/default-heap buffers; app-local runtime required | Dedicated native ABI and runtime byte verification; async lifetime/cancellation tests added to the Preview 5 candidate; compression, wider destinations and full redistribution remain outside this slice |
+| CPU/GPU workloads | D3D12 compute and queue declarations | Deterministic CPU scheduling, multidimensional GPU dispatch, resource hazards and fence-backed GPU scheduling | WARP numerical/readback, slot reuse and dependency tests; multiqueue orchestration and hardware measurements remain |
+| Mathematics | Not applicable | Portable double-precision vectors, quaternion and matrix | Numerical/layout JIT and AOT fixtures |
 | Media Foundation | Pinned namespace projected and name/IID coverage checked | Optional Media Engine frame-server playback; WIC/CPU transfer and D3D12 texture rendering | Fixture playback, colors, clock/seek/loop and shutdown; audible A/V sync remains hardware qualification |
 | D3D12 video | Pinned declarations under Media.MediaFoundation | Native escape hatch; no owned decode/encode workflow | Direct video-command-queue workloads remain unqualified |
 | Advanced D3D12 features | Availability varies by pinned interface | Selected native recording paths | Query interface/features and qualify each claimed workflow |

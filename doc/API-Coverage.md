@@ -44,7 +44,7 @@ Run a normal build, then run the coverage gate.
 ./build/VerifyApiCoverage.ps1 -Configuration Debug
 ```
 
-The normal build.ps1 invokes this gate for both target assemblies and saves reports under artifacts/api-coverage/<configuration>/<framework>.json. The standalone tool accepts semicolon-separated metadata and assembly lists. Missing reference metadata fails the gate for required families; DirectStorage is explicitly reported as unsupported/unqualified until its separate source is added. Overlapping metadata type definitions are rejected. These checks verify names and interface identifiers, not full signatures, layouts or runtime behavior. The gate also exercises missing-reference, overlapping-input and modified-IID negative fixtures.
+The normal build.ps1 invokes this gate for both target assemblies and saves reports under artifacts/api-coverage/<configuration>/<framework>.json. The standalone tool accepts semicolon-separated metadata and assembly lists. Missing reference metadata fails the gate for required families; DirectStorage is not included in the WinMD inventory: its separately pinned 1.4 native header, managed ABI and runtime fixtures are exercised by VerifyDirectStorage.ps1 and the dedicated DirectStorage workflow. Overlapping metadata type definitions are rejected. These checks verify names and interface identifiers, not full signatures, layouts or runtime behavior. The gate also exercises missing-reference, overlapping-input and modified-IID negative fixtures.
 
 ## Ownership and native recording
 
@@ -62,7 +62,7 @@ The DepthStencil sample uses a native RGBA render target, writes a stencil mask,
 
 | Area | Remaining work |
 | --- | --- |
-| DirectStorage | Obtain a separately pinned header/metadata source, generate bindings, and qualify queue, file, compression, and status operations. The current WinMD contains no DirectStorage declarations. |
+| DirectStorage | Initial 1.4 native subset and managed file-to-memory/buffer transfers are implemented separately from WinMD. Complete additional destination union arms, newer interfaces, compression, native runtime redistribution, GPU fence handoffs and asset streaming qualification. |
 | Runtime qualification | Run the existing COM fixture under Windows JIT and NativeAOT, and run WARP and hardware graphics gates. Extend workload tests for newly public interfaces. |
 | API ergonomics | Add owned convenience operations where application workloads reveal gaps. Native declarations already expose the measured metadata operations. |
 | New SDK revisions | Compare new Windows, Agility, DXC, DirectML, and DirectStorage versions against the pinned baseline, regenerate, and rerun ABI and workload qualification. |
