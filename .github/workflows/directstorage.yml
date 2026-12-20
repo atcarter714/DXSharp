@@ -17,6 +17,11 @@ on:
       - 'tests/InteropQualification/DirectStorage*.cs'
       - 'build/VerifyDirectStorage.ps1'
       - '.github/workflows/directstorage.yml'
+  workflow_call:
+    inputs:
+      runtime:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       runtime:

@@ -15,6 +15,7 @@ on:
       - 'tests/X3DAudioQualification/**'
       - 'tests/InteropQualification/X3DAudioQualification.cs'
       - '.github/workflows/x3daudio.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

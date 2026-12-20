@@ -2,9 +2,11 @@
 
 The modern SDK exposes public native bindings through DXSharp.Native. Core builds its owned graphics API on the same declarations. Consumers can use the generated interfaces and NativeInterface<T> without generating another set of DirectX types.
 
-The baseline is Microsoft.Windows.SDK.Win32Metadata 71.0.45-preview, CsWin32 0.3.371, Agility 1.620.2 D3D12 metadata, .NET 10/11, and Windows x64. The Windows metadata package supplies the non-D3D12 families; its modular D3D12 provider selects the pinned Agility WinMD. Exactly one D3D12 provider is selected. Native API names live under Windows.Win32. Entry points and constants use Windows.Win32.PInvoke. NativeInterface<T> ownership helpers live under DXSharp.Interop.
+The baseline is Microsoft.Windows.SDK.Win32Metadata 71.0.45-preview, CsWin32 0.3.371, Agility 1.722.1-preview D3D12 metadata, .NET 10/11, and Windows x64. The Windows metadata package supplies the non-D3D12 families; its modular D3D12 provider selects the pinned Agility WinMD. Exactly one D3D12 provider is selected. Native API names live under Windows.Win32. Entry points and constants use Windows.Win32.PInvoke. NativeInterface<T> ownership helpers live under DXSharp.Interop.
 
-## Measured native surface
+## Preview 4 measured native surface
+
+The table below records the prior retail 1.620.2 inventory. Preview 5 pins 1.722.1-preview; its exact updated inventory is emitted by the qualification gate, not inferred from the previous table.
 
 ApiCoverage reads the pinned WinMD and built assembly with System.Reflection.Metadata. It compares top-level public type names, method names, field names, native entry-point names, and interface GUID attributes. Properties generated from native fields count under their property names. Callback Invoke declarations emitted as function-pointer wrappers are excluded from the member-name comparison. Shared Direct3D and raw input cover their root namespaces, with GameInput and XInput measured separately. Other rows include child namespaces.
 
@@ -65,6 +67,7 @@ The DepthStencil sample uses a native RGBA render target, writes a stencil mask,
 | DirectStorage | Initial 1.4 native subset and managed file-to-memory/buffer transfers are implemented separately from WinMD. Complete additional destination union arms, newer interfaces, compression, native runtime redistribution, GPU fence handoffs and asset streaming qualification. |
 | Runtime qualification | Run the existing COM fixture under Windows JIT and NativeAOT, and run WARP and hardware graphics gates. Extend workload tests for newly public interfaces. |
 | API ergonomics | Add owned convenience operations where application workloads reveal gaps. Native declarations already expose the measured metadata operations. |
+| X3DAudio | Separate header-based packed XAudio2.9 projection and managed mono calculator; native ABI and stereo calculation qualification. Multichannel convenience and voice/streaming integration remain. |
 | New SDK revisions | Compare new Windows, Agility, DXC, DirectML, and DirectStorage versions against the pinned baseline, regenerate, and rerun ABI and workload qualification. |
 | Vortice and Silk.NET comparison | Native coverage must be compared per API and version. This pass adds the metadata families above. It does not establish equivalent helpers, asset pipelines, windowing, or platform support. |
 

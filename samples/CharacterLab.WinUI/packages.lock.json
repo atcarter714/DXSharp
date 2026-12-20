@@ -53,7 +53,7 @@
       "dxsharp.core": {
         "type": "Project",
         "dependencies": {
-          "DXSharp.Native": "[0.4.0-preview.4, )",
+          "DXSharp.Native": "[0.4.0-preview.5, )",
           "Microsoft.Direct3D.D3D12": "[1.722.1-preview, )",
           "Microsoft.Direct3D.DXC": "[1.10.2611.19, )"
         }
@@ -61,14 +61,14 @@
       "dxsharp.framework": {
         "type": "Project",
         "dependencies": {
-          "DXSharp.Assets": "[0.4.0-preview.4, )",
-          "DXSharp.Core": "[0.4.0-preview.4, )"
+          "DXSharp.Assets": "[0.4.0-preview.5, )",
+          "DXSharp.Core": "[0.4.0-preview.5, )"
         }
       },
       "dxsharp.framework.winui": {
         "type": "Project",
         "dependencies": {
-          "DXSharp.Framework": "[0.4.0-preview.4, )",
+          "DXSharp.Framework": "[0.4.0-preview.5, )",
           "Microsoft.WindowsAppSDK.WinUI": "[2.7.0, 2.7.0]"
         }
       },
