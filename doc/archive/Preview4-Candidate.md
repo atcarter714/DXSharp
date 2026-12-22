@@ -1,3 +1,5 @@
+> Historical snapshot, archived after Preview 5. Use the [current documentation index](../README.md) for supported workflows. This file describes an earlier development state.
+
 # Preview 4 candidate cutoff
 
 The intended package version is `0.4.0-preview.4`. The feature cutoff combines the modern Framework/character workload, texture transfers, shader build tooling, native/WinForms/WPF/WinUI hosts and the first reusable Media Foundation playback path. CharacterLab variants remain shared host regression tests. DirectStorage, current GameInput, X3DAudio and the visual DXR scene continue in later bounded iterations.
@@ -18,4 +20,4 @@ The generated Media Foundation/D3D12 video inventory is distinct from runtime-qu
 
 ## Accepted code cutoff
 
-[PR #48](https://github.com/atcarter714/DXSharp/pull/48) passed [all six CI jobs](https://github.com/atcarter714/DXSharp/actions/runs/45662746089), and Aaron accepted functionality/stability on Roci on 2026-11-25. See the [hardware record](qualification/WinUI-RTX3080Ti-2026-11-25.md). WinUI fractional slider increments are deferred to [#49](https://github.com/atcarter714/DXSharp/issues/49). The versioned [Preview 4 notes](releases/0.4.0-preview.4.md) initiate fresh qualification and publication; acceptance is not a claim that the new public-feed packages have already been published or verified.
+[PR #48](https://github.com/atcarter714/DXSharp/pull/48) passed [all six CI jobs](https://github.com/atcarter714/DXSharp/actions/runs/45662746089), and Aaron accepted functionality/stability on Roci on 2026-11-25. See the [hardware record](../qualification/WinUI-RTX3080Ti-2026-11-25.md). WinUI fractional slider increments are deferred to [#49](https://github.com/atcarter714/DXSharp/issues/49). The versioned [Preview 4 notes](../releases/0.4.0-preview.4.md) initiate fresh qualification and publication; acceptance is not a claim that the new public-feed packages have already been published or verified.

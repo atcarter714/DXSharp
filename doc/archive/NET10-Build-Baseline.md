@@ -1,3 +1,5 @@
+> Historical snapshot, archived after Preview 5. Use the [current documentation index](../README.md) for supported workflows. This file describes an earlier development state.
+
 # .NET 10 build baseline
 
 This is the first migration step from the experimental .NET 7/8 implementation. It establishes a repeatable toolchain, dependency graph, build, small non-GPU test gate, and package-consumer build. It does not qualify the old COM ownership code, runtime shader compilation, sample rendering, NativeAOT, or DirectML for production.

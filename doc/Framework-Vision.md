@@ -8,9 +8,13 @@ Keep development in this repository while the SDK and framework evolve together.
 
 Every in-repo sample uses project references. The existing isolated consumer gate converts those same projects to references to freshly built packages and builds them outside the checkout on both supported runtimes. A standalone download uses a pinned, actually published package version; do not point a download at an unpublished development version. No second implementation of CharacterLab is maintained.
 
+## Preview 5 workload foundation
+
+Preview 5 adds CPU range scheduling, GPU compute scheduling, explicit CPU/GPU dependency bridges and a compiled render graph on top of the Preview 4 foundation. See [workload patterns](Workload-Patterns.md) for current contracts, including the limits on automatic resource and queue scheduling. Native bundles, indirect execution, Work Graphs and richer heterogeneous scheduling remain future managed API work.
+
 ## Preview 4: explicit Framework migration
 
-The old `DXSharp.Framework` was an experimental RCW-dependent collection of display helpers and incomplete application/thread/lifecycle scaffolding. This increment replaces that unshipped modern surface with a generated-COM-based framework foundation. This is a source/binary breaking change for callers of the previous experimental Framework types; it is not a transparent replacement. Existing published versions and repository history retain that code. The original DXSharp and DXSharp.Dxc compatibility projects remain independently buildable, and compatibility package verification references them explicitly rather than obtaining them transitively through Framework.
+The old `DXSharp.Framework` was an experimental RCW-dependent collection of display helpers and incomplete application/thread/lifecycle scaffolding. Preview 4 replaced that unshipped modern surface with a generated-COM-based framework foundation. This is a source/binary breaking change for callers of the previous experimental Framework types; it is not a transparent replacement. Existing published versions and repository history retain that code. The original DXSharp and DXSharp.Dxc compatibility projects remain independently buildable, and compatibility package verification references them explicitly rather than obtaining them transitively through Framework.
 
 Removed Framework APIs include AppManager, ThreadSystemBase, the miscellaneous lifecycle interfaces, Compressor/FolderEnumeration, DeviceCaps/DisplaySetup, the legacy display data/settings and extension helpers, IScreen and FrameworkErrorException. Consumers must retain their old version or migrate display/device work to Core and Desktop. No claim of a general scene system, full audio/input toolkit, application lifecycle replacement or content manager is made by this increment. Reintroduce useful facilities with complete contracts and real consumers.
 

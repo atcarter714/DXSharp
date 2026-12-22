@@ -1,4 +1,4 @@
-# DirectStorage file-to-resource workflow (Preview 5 candidate)
+# DirectStorage file-to-resource workflow (Preview 5)
 
 Use the optional Microsoft DirectStorage 1.4 x64 desktop redistributable in the application output directory. DXSharp does not load the Windows system stub or redistribute the vendor runtime automatically. The dedicated qualification script acquires the pinned Microsoft package and verifies the native header fixture.
 

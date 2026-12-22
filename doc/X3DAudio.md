@@ -1,4 +1,4 @@
-# X3DAudio spatial audio (Preview 5 candidate)
+# X3DAudio spatial audio (Preview 5)
 
 The Windows x64 X3DAudio 1.7 calculation ABI is provided by the Windows XAudio2.9 runtime (`xaudio2_9.dll`), not the legacy DirectX redistributable. The SDK exposes raw packed listener, emitter, curves, cones, DSP settings and handle types in `Windows.Win32.Media.Audio.X3DAudio`, and a narrow managed mono-source calculator in `DXSharp.Audio`.
 

@@ -1,6 +1,6 @@
 # Shader assets and window hosts
 
-This Preview 4 development increment adds a real DXC build task, precompiled shader containers, a shared frame renderer and a Win32 host. Preview 3 remains the published package version. DXSharp.Tools.Builds is a seventh package in the next candidate set; do not reference an unpublished preview from a standalone download.
+The published Preview 5 SDK includes the DXC build task, precompiled shader containers, shared frame renderer, native Win32 host and optional desktop/XAML adapters introduced in Preview 4. Use matching published SDK packages for standalone consumers.
 
 ## Shader compilation
 
@@ -8,11 +8,11 @@ DXSharp.Native exposes the main DXC metadata family; Core's ShaderCompiler uses 
 
 The build task uses the pinned Microsoft.Direct3D.DXC executable, independently of the application's runtime compiler. The old task returned success without compiling and processed only the first item. It and its obsolete task factory/inline definition have been replaced; the historical DxcTool.Build.targets/scripts are compatibility-era files, not the supported target below.
 
-For a package consumer of the next release:
+For a Preview 5 package consumer:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="DXSharp.Tools.Builds" Version="0.4.0-preview.4" PrivateAssets="all" />
+  <PackageReference Include="DXSharp.Tools.Builds" Version="0.4.0-preview.5" PrivateAssets="all" />
   <DXSharpShader Include="Shaders/Scene.hlsl" EntryPoint="VS" Profile="vs_6_0"
                  Defines="USE_LIGHTING=1" IncludeDirectories="Shaders/Include"
                  LogicalName="MyGame.Shaders.Scene.VS.dxil" />

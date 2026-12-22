@@ -1,5 +1,7 @@
 # Fleet Battler
 
+[Watch the latest Fleet Battler playtest on YouTube](../../README.md#see-it-in-motion) · [SDK Preview 5 release](https://github.com/atcarter714/DXSharp/releases/tag/v0.4.0-preview.5)
+
 The Frontier scenario opens at Earth with one science scout, two constructors, 50 ore, and 25 energy. The galaxy map charts neighboring stars after Deep Sky Astrometry. A chart reveals a system's bodies. Local traffic requires an arriving Sol expedition.
 
 | Control | Action |

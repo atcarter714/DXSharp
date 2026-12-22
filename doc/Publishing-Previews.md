@@ -1,11 +1,11 @@
 # Publishing DXSharp previews
 
-Preview 3 shipped five modern package IDs. Preview 4 development adds Framework, the DXC build tool, the optional WPF and WinUI hosts, and Media playback. Preview 5 adds the portable FP64 Mathematics package. The candidate set is defined in `build/release_packages.py`: `DXSharp.Native`, `DXSharp.Mathematics`, `DXSharp.Assets`, `DXSharp.Core`, `DXSharp.DirectML`, `DXSharp.Framework.Desktop`, `DXSharp.Framework`, `DXSharp.Framework.Wpf`, `DXSharp.Framework.WinUI`, `DXSharp.Media` and `DXSharp.Tools.Builds`. Library assets target .NET 10/11 for Windows x64 (Assets and Mathematics are portable; the build tool targets netstandard2.0). Legacy compatibility projects remain independently buildable CI artifacts. Published versions remain immutable.
+Preview 5 shipped eleven modern SDK package IDs, including the portable FP64 Mathematics package. The SDK release set is defined in `build/release_packages.py`: `DXSharp.Native`, `DXSharp.Mathematics`, `DXSharp.Assets`, `DXSharp.Core`, `DXSharp.DirectML`, `DXSharp.Framework.Desktop`, `DXSharp.Framework`, `DXSharp.Framework.Wpf`, `DXSharp.Framework.WinUI`, `DXSharp.Media` and `DXSharp.Tools.Builds`. Library assets target .NET 10/11 for Windows x64 (Assets and Mathematics are portable; the build tool targets netstandard2.0). Legacy compatibility projects remain independently buildable CI artifacts. Published versions remain immutable.
 
 ## One-time configuration
 
 1. In GitHub, create the `nuget` environment and restrict deployments to `main`. Enable a required reviewer if supported by the repository plan. Set the environment secret `NUGET_USER` to the nuget.org profile name of the publishing account.
-2. On nuget.org, create a [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) policy owned by the account or organization that will own the packages. Set repository owner `atcarter714`, repository `DXSharp`, workflow filename `release.yml`, and environment `nuget`. Enable creation and updates for the candidate package IDs above. The first publish requires creation scope. Disable it once all candidate IDs have owners and versions on the feed.
+2. On nuget.org, create a [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) policy owned by the account or organization that will own the packages. Set repository owner `atcarter714`, repository `DXSharp`, workflow filename `release.yml`, and environment `nuget`. Enable creation and updates for the candidate package IDs above. The first publish requires creation scope. Disable it once all candidate IDs have owners and versions on the feed. For the independent DXSharp.Templates package, define a separate trusted publishing policy scoped to that package, with workflow filename `templates-release.yml` and the same environment.
 3. In Azure DevOps, keep `devops/azure-pipelines.yml` configured as the build definition and use build validation on the integration branch. The Azure Release build retains an independently qualified candidate artifact. GitHub Actions holds the public publishing identity. [Azure build and retention](../devops/readme.md)
 
 ## Release
@@ -20,6 +20,10 @@ For a manual dry run before merging, dispatch the workflow with the exact commit
 If the NuGet identity or Trusted Publishing policy is missing, configure it and rerun only the failed NuGet job in the original run. The successful qualification and GitHub release jobs retain the candidate used by the retry. Starting a new full publishing run for an existing release tag is rejected.
 
 A NuGet package version is immutable. If publication fails partway through, keep the failed run's candidate and logs. Check package and symbol status with the owner, confirm the published package contents against that candidate, and upload only missing files from the same artifact. If content differs, choose a new version and requalify. If only the final release-note update failed after a successful NuGet upload, update the existing release to record that upload. The workflow rejects pre-existing package versions to surface partial publication for review.
+
+## Independent template release
+
+`DXSharp.Templates` is published separately. A change to `templates/DXSharp.Templates.csproj` on `main` triggers the template release workflow. Keep the template package version and the generated SDK reference intentional; see [the template guide](../templates/README.md). Do not edit released `doc/releases/*.md` files merely to refresh documentation: they are release triggers, not rolling status pages.
 
 ## Azure DevOps access
 

@@ -2,7 +2,9 @@
 
 The sample lineup must demonstrate observable SDK behavior as coverage grows. Console readback fixtures remain correctness tests; they do not replace interactive graphics, media or streaming examples. This plan adds no completed-coverage claims for APIs that are still on the backlog.
 
-## Immediate visual polish
+The four host adapters and VideoPlayer are now shipped sample paths; the following describes visual acceptance and ongoing coverage work, not a list of features missing from Preview 5.
+
+## Visual polish goals
 
 - PlanarShadows: lower the directional light, lengthen the silhouettes, enlarge the receiving plane and adjust the camera. Increase receiver/shadow contrast and light rotating pyramid normals in world space with the same direction used for projection. Keep the simple opaque planar projection explicit; this is not a shadow-map or soft-shadow implementation.
 - LitCube: move lighting into the pixel shader, normalize interpolated normals, add a warm key with specular response, a restrained cool fill and hemispherical ambient light. Convert linear output to sRGB explicitly for the existing UNORM target. This is an analytic lighting example, not a PBR material renderer.
@@ -12,18 +14,18 @@ The sample lineup must demonstrate observable SDK behavior as coverage grows. Co
 
 Keep Core and Framework independent of WPF and Windows App SDK dependencies. Each reusable control belongs in an optional assembly in this repository and the normal Libraries solution group. Sample applications are separate executable projects. No copy of the graphics bindings or second rendering backend is needed.
 
-| Host | Proposed assembly / existing location | Presentation contract |
+| Host | Assembly / existing location | Presentation contract |
 | --- | --- | --- |
 | Native Win32 | Existing DXSharp.Framework | NativeGame and HWND FrameRenderer; no Windows Forms dependency |
 | Windows Forms | Existing DXSharp.Framework.Desktop | Existing DesktopGame adapter |
 | WPF | DXSharp.Framework.Wpf | D3D12Viewport child HWND and shared CharacterLab.Wpf scene; dispatcher scheduling and fenced teardown; see [contract](Wpf-Hosting.md) |
 | WinUI 3 | DXSharp.Framework.WinUI | D3D12Viewport composition and shared CharacterLab.WinUI scene; XAML overlays, inverse scale and drained teardown; see [contract](WinUI-Hosting.md) |
 
-WPF's child HWND has airspace restrictions: WPF elements cannot freely overlap or transform it as ordinary composed content. D3DImage is a different path requiring a Direct3D9 surface bridge and synchronization; it is not a direct D3D12 swap-chain target. Start with an honest HwndHost sample and assess a composed surface bridge separately if editor overlays require it.
+WPF's child HWND has airspace restrictions: WPF elements cannot freely overlap or transform it as ordinary composed content. D3DImage is a different path requiring a Direct3D9 surface bridge and synchronization; it is not a direct D3D12 swap-chain target. The current path is HwndHost and assess a composed surface bridge separately if editor overlays require it.
 
 WinUI uses the composition presentation surface in Framework and reuses frame-slot retirement. For D3D12, CreateSwapChainForComposition receives the direct command queue. Use the WinUI 3 interop interface from microsoft.ui.xaml.media.dxinterop.h, not the similarly named UWP interface. Attach/detach on the UI thread and handle composition scale, pixel size, unloading and outstanding GPU work explicitly.
 
-Acceptance: share the CharacterLab scene/rendering code; exercise repeated resizing, DPI/scale changes, minimize/restore or unload/reload, input focus, close during GPU work and device-loss reporting. Confirm consumers only acquire their chosen UI framework. Pin and qualify the Windows App SDK version when implementing WinUI; the native and WPF hosts must not require its runtime. A WinUI sample can be unpackaged; an MSIX packaging project is a deployment choice, not a requirement imposed by DirectX hosting.
+Acceptance: share the CharacterLab scene/rendering code; exercise repeated resizing, DPI/scale changes, minimize/restore or unload/reload, input focus, close during GPU work and device-loss reporting. Confirm consumers only acquire their chosen UI framework. Keep the Windows App SDK version pinned and qualified; the native and WPF hosts must not require its runtime. A WinUI sample can be unpackaged; an MSIX packaging project is a deployment choice, not a requirement imposed by DirectX hosting.
 
 ## Coverage-driven showcase work
 

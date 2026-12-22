@@ -1,6 +1,6 @@
 # Media playback
 
-Preview 4 development adds the optional `DXSharp.Media` assembly and one `samples/VideoPlayer` application. The application reuses the existing WinUI composition host. CharacterLab remains the shared host-regression scene; media functionality is implemented in a reusable library.
+Preview 4 introduced the optional `DXSharp.Media` assembly and the `samples/VideoPlayer` application, both available in Preview 5. The application reuses the existing WinUI composition host. CharacterLab remains the shared host-regression scene; media functionality is implemented in a reusable library.
 
 ## Native declarations and ownership
 

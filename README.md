@@ -10,11 +10,11 @@ It is also a **game and engine laboratory**: a place to build interactive worlds
 
 > Preserve the freedom of creation. Unify the machinery of execution.
 
-[![NuGet preview](https://img.shields.io/badge/NuGet-0.4.0--preview.4-004880)](https://www.nuget.org/packages/DXSharp.Core/0.4.0-preview.4)
+[![NuGet preview](https://img.shields.io/badge/NuGet-0.4.0--preview.5-004880)](https://www.nuget.org/packages/DXSharp.Core/0.4.0-preview.5)
 [![SDK qualification](https://github.com/atcarter714/DXSharp/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/atcarter714/DXSharp/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.md)
 
-[Get started](#get-started) · [Samples](samples/README.md) · [Tutorials](doc/tutorials/README.md) · [Release notes](https://github.com/atcarter714/DXSharp/releases/tag/v0.4.0-preview.4) · [Support matrix](doc/Support-Matrix.md) · [Roadmap](doc/Competitive-Parity-Roadmap.md)
+[Get started](#get-started) · [Samples](samples/README.md) · [Documentation](doc/README.md) · [Tutorials](doc/tutorials/README.md) · [Release notes](https://github.com/atcarter714/DXSharp/releases/tag/v0.4.0-preview.5) · [Support matrix](doc/Support-Matrix.md) · [Roadmap](doc/Competitive-Parity-Roadmap.md)
 
 ## See it in motion
 
@@ -22,7 +22,7 @@ It is also a **game and engine laboratory**: a place to build interactive worlds
 
 **[Watch the Fleet Battler playtest →][fleet-playtest]**
 
-Fleet Battler is our evolving strategy-game laboratory: explore star systems, survey worlds, develop colonies, fit ships, and command fleets. It brings rendering, asset loading, simulation, compute, input, and audio together in a playable application. Tactical gameplay runs on the CPU; civilian traffic and asteroid workloads use GPU compute, with traffic instance buffers consumed directly by rendering.
+Fleet Battler is our evolving strategy-game laboratory: explore star systems, survey worlds, develop colonies, fit ships, and command fleets. It brings rendering, asset loading, simulation, compute, input, and audio together in a playable application. CPU authority covers policy, economy and deterministic fallback. GPU compute handles traffic, tactical evaluation and orbital geometry, with generated instance/body data consumed directly by rendering. Preview 5 adds physical orbital flight, logistics and rescue, 256× time warp, research and industry, and camera/sensor views.
 
 The video captures a work in progress. Follow the [sample and controls](samples/FleetBattler/README.md) and [development plan](doc/FleetBattler.md) as the playtests and implementation evolve.
 
@@ -30,23 +30,26 @@ The video captures a work in progress. Follow the [sample and controls](samples/
 
 - **Graphics and compute:** D3D12 devices, command queues and lists, resources, descriptors, pipelines, indexed/instanced meshes, depth/stencil, swap chains, compute dispatch, and initial DXR workflows.
 - **Explicit lifetimes:** generated COM interop, deterministic native ownership, recorded dependency retention, and fence-based retirement. Descriptor pools and upload/readback rings support reusable frame allocations.
+- **Workload orchestration:** CPU range jobs, GPU compute batches and sequences, fence-backed scheduling, explicit GPU-side queue handoffs, and a compiled render graph with resource dependencies and barriers.
+- **Large-world mathematics:** portable FP64 vectors, matrices and quaternions with explicit precision conversions and origin-relative transforms.
 - **Shaders:** runtime DXC compilation with diagnostics and include callbacks, owned bytecode, and incremental MSBuild compilation for embedded or deployed shader assets.
-- **Content and animation:** static glTF/GLB scenes, a defined skinned-GLB import contract, animation interpolation and fades, material maps, and persistent GPU skinning.
+- **Content and animation:** static glTF/GLB scenes, typed DDS mip/array/cube textures, a defined skinned-GLB import contract, animation interpolation and fades, material maps, and persistent GPU skinning.
 - **Application hosts:** lightweight native Win32 windows, WinForms, optional WPF viewports, and optional WinUI 3 composition with XAML overlays.
-- **Media and numerical workloads:** optional Media Foundation playback with D3D12 video-texture rendering, plus same-device DirectML Add/GEMM execution and numerical checks.
+- **Media and numerical workloads:** optional Media Foundation playback with D3D12 video-texture rendering, same-device DirectML Add/GEMM, and X3DAudio mono-emitter spatial calculations.
+- **Storage:** initial DirectStorage 1.4 synchronous/asynchronous uncompressed file-to-memory/default-buffer reads using the optional app-local runtime.
 
 The public native layer exposes broad declarations from pinned SDK metadata. The managed layers add ownership and reusable workflows. [API coverage](doc/API-Coverage.md) and the [support matrix](doc/Support-Matrix.md) distinguish those declarations from implemented and runtime-qualified features.
 
 ## Get started
 
-**Current release: `0.4.0-preview.4` · Windows x64 · .NET 10 and .NET 11.**
+**Current release: `0.4.0-preview.5` · Windows x64 · .NET 10 and .NET 11.**
 
 ### Use the NuGet packages
 
 In a Windows x64 application targeting `net10.0-windows10.0.26100.0` or `net11.0-windows10.0.26100.0`:
 
 ```powershell
-dotnet add package DXSharp.Core --version 0.4.0-preview.4
+dotnet add package DXSharp.Core --version 0.4.0-preview.5
 ```
 
 The smallest device-creation example:
@@ -59,6 +62,17 @@ Console.WriteLine( device.AdapterName );
 ```
 
 Select the framework, host, asset, media, or DirectML packages as needed. Core remains independently usable. Native dependencies are staged through NuGet build targets. See the [first application tutorial](doc/tutorials/01-get-started.md) for the complete project and [shader tooling](doc/Shader-Build-and-Hosting.md) for build-time DXC integration.
+
+### Start from a template
+
+```powershell
+dotnet new install DXSharp.Templates@0.4.0-preview.5
+dotnet new dxsharp-game -n MyGame --host native
+cd MyGame
+dotnet run -c Release
+```
+
+See [all 19 project, solution and item templates](templates/README.md), including selectable hosts and .NET 10/11 targets.
 
 ### Run the samples
 
@@ -87,8 +101,9 @@ dotnet run --project samples/ModernCompute -c Debug -- --warp --directml --gemm
 | --- | --- |
 | [`DXSharp.Native`](https://www.nuget.org/packages/DXSharp.Native) | Public generated graphics, imaging, media, audio, input, DXC, and DirectML declarations |
 | [`DXSharp.Core`](https://www.nuget.org/packages/DXSharp.Core) | Owned D3D12/DXGI resources, command recording, synchronization, allocation helpers, pipelines, and runtime DXC |
-| [`DXSharp.Assets`](https://www.nuget.org/packages/DXSharp.Assets) | Device-independent model, animation, material, and texture data |
-| [`DXSharp.Framework`](https://www.nuget.org/packages/DXSharp.Framework) | Game timing, animation, GPU skinning, shared frame rendering, and native Win32 hosting |
+| [`DXSharp.Mathematics`](https://www.nuget.org/packages/DXSharp.Mathematics) | Portable FP64 vectors, quaternion, matrices and explicit conversion helpers |
+| [`DXSharp.Assets`](https://www.nuget.org/packages/DXSharp.Assets) | Device-independent model, animation, material, glTF/GLB and DDS texture data |
+| [`DXSharp.Framework`](https://www.nuget.org/packages/DXSharp.Framework) | CPU/GPU workload scheduling, render graphs, timing, animation, GPU skinning, frame rendering and native Win32 hosting |
 | [`DXSharp.Framework.Desktop`](https://www.nuget.org/packages/DXSharp.Framework.Desktop) | WinForms application hosting |
 | [`DXSharp.Framework.Wpf`](https://www.nuget.org/packages/DXSharp.Framework.Wpf) | Optional WPF child-HWND viewport |
 | [`DXSharp.Framework.WinUI`](https://www.nuget.org/packages/DXSharp.Framework.WinUI) | Optional WinUI 3 composition viewport and XAML overlays |
@@ -96,22 +111,22 @@ dotnet run --project samples/ModernCompute -c Debug -- --warp --directml --gemm
 | [`DXSharp.DirectML`](https://www.nuget.org/packages/DXSharp.DirectML) | Optional DirectML device/operator ownership and tensor execution |
 | [`DXSharp.Tools.Builds`](https://www.nuget.org/packages/DXSharp.Tools.Builds) | Incremental DXC shader compilation and embedding/staging through MSBuild |
 
-The original `DXSharp` and `DXSharp.Dxc` projects preserve the RCW-based compatibility API. New development uses the modern packages above. Preview 4 replaces the old experimental Framework surface; existing Framework consumers should read the [migration notes](doc/Framework-Vision.md).
+The original `DXSharp` and `DXSharp.Dxc` projects preserve the RCW-based compatibility API. New development uses the modern packages above. Preview 4 replaced the old experimental Framework surface; existing Framework consumers should read the [migration notes](doc/Framework-Vision.md).
 
-See [SDK architecture](doc/SDK-Architecture.md) for dependency boundaries, native access, and ownership contracts. Optional UI and media dependencies stay in their own packages; the separately maintained Noesis integration has its own repository and licensing requirements.
+See [SDK architecture](doc/SDK-Architecture.md) for dependency boundaries, native access, and ownership contracts. Optional UI and media dependencies stay in their own packages. The independent integrations [DXSharp.Noesis](https://github.com/atcarter714/DXSharp.Noesis) and [DXSharp.Houdini](https://github.com/atcarter714/DXSharp.Houdini) consume the SDK and retain their own vendor dependencies, licensing and qualification.
 
 ## Project and item templates
 
 The [DXSharp.Templates](templates/README.md) collection provides .NET 10/11 project, solution and HLSL/C# item templates. Windowed projects support native Win32, WinForms, WPF and WinUI 3.
 
-For development, install the template sources from this checkout:
+The independently published [NuGet template package](https://www.nuget.org/packages/DXSharp.Templates/0.4.0-preview.5) provides 11 project/solution and eight item templates. For development from source, install the template content from this checkout:
 
 ```powershell
 dotnet new install ./templates/content
 dotnet new dxsharp-game -n MyGame --host native
 ```
 
-The separate NuGet template package is built with `dotnet pack templates/DXSharp.Templates.csproj -c Release`; install the generated .nupkg by path before publication. See the [template guide](templates/README.md) for qualification and distribution.
+To test local changes, build the template package with `dotnet pack templates/DXSharp.Templates.csproj -c Release` and install the resulting .nupkg by path. The template release is independent of the SDK release. See the [template guide](templates/README.md) for qualification and distribution.
 
 ## Samples as laboratories
 
@@ -133,7 +148,7 @@ DXSharp's direction is a composable GPU execution foundation with a capable .NET
 
 Author in Houdini, Blender, Maya, Cascadeur, or the tools that suit the project. Conventional assets and procedural workflows should meet through explicit interchange and content-processing contracts. The SDK should support different creative processes and engine architectures.
 
-Upcoming work includes broader SDK/workflow coverage, DirectStorage, current GameInput, spatial audio, a visual ray-tracing scene, richer materials and content processing, and reusable lifecycle/input/audio services. Templates, inspection tools, profiling, and an integrated game-development workflow form the longer-term framework direction. Windows PC is the current platform; Xbox remains a future target requiring separate platform qualification.
+Next priorities include independent Noesis and Houdini integrations against the released SDK, GPU-driven indirect execution, bundles, enhanced barriers, capability-gated Work Graphs and mesh shaders, richer heterogeneous execution and resource management, current GameInput, and expanded content processing (FBX as a stretch goal). Existing DirectStorage and X3DAudio slices will grow into streaming and audio workflows. Profiling, diagnostics and neural computing experiments remain longer-term objectives rather than current support claims. Windows PC is the current platform; Xbox remains a future target requiring separate platform qualification.
 
 Follow the [public roadmap](doc/Competitive-Parity-Roadmap.md), [framework direction](doc/Framework-Vision.md), and [showcase plan](doc/Sample-Showcase-Plan.md). The current release is a preview; these documents distinguish delivered work from planned capabilities.
 
@@ -146,9 +161,9 @@ From an x64 Visual Studio Developer PowerShell with the pinned .NET SDK, C++ bui
 ./build/VerifySamples.ps1
 ```
 
-Open `DXSharp.sln` for IDE development. See [build requirements](doc/NET10-Build-Baseline.md) and [release qualification](doc/SDK-Release-Qualification.md) for the complete environment and commands.
+Open `DXSharp.sln` for IDE development. See [build requirements](doc/Building.md) and [release qualification](doc/SDK-Release-Qualification.md) for the complete environment and commands.
 
-Release gates cover native COM ownership under JIT and NativeAOT, WARP graphics/numerical checks, shader builds, and isolated package consumption. Preview 4 also passed fresh NuGet.org-only verification on .NET 10 and 11 for all ten package IDs, the DXC build task, and all 17 sample consumers ([release evidence](https://github.com/atcarter714/DXSharp/actions/runs/45675637951)).
+Release gates cover native COM ownership under JIT and NativeAOT, WARP graphics/numerical checks, shader builds, and isolated package consumption. Preview 5 passed fresh NuGet.org-only verification on .NET 10 and 11 for all eleven SDK package IDs, the DXC build task, and all 17 sample consumers, including bounded WinUI/media runtime checks ([SDK release evidence](https://github.com/atcarter714/DXSharp/actions/runs/50578776180)). The independently published templates also passed qualification and public install checks ([template release evidence](https://github.com/atcarter714/DXSharp/actions/runs/50665541853)).
 
 The graphics runtime targets Windows x64. Linux CI exercises portable COM/CPU fixtures. Optional WPF, WinUI, and media workloads have their own runtime qualification; the interop NativeAOT checks do not imply NativeAOT support for every application host. See the [support matrix](doc/Support-Matrix.md) for exact boundaries and recorded hardware acceptance.
 
@@ -161,5 +176,5 @@ Issues, focused pull requests, sample improvements, and hardware reports are wel
 DXSharp is [MIT licensed](LICENSE.md). Third-party runtimes and sample assets retain their respective licenses.
 
 <!-- Update both video references when a new Fleet Battler playtest is published. -->
-[fleet-playtest]: https://www.youtube.com/watch?v=G3qKUh5N6QU
-[fleet-thumbnail]: https://img.youtube.com/vi/G3qKUh5N6QU/hqdefault.jpg
+[fleet-playtest]: https://www.youtube.com/watch?v=QFfzoleNRmc
+[fleet-thumbnail]: https://img.youtube.com/vi/QFfzoleNRmc/hqdefault.jpg
