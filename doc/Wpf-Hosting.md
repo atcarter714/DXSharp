@@ -1,6 +1,6 @@
 # WPF hosting
 
-`DXSharp.Framework.Wpf` is an optional Preview 4 assembly containing `D3D12Viewport`, a WPF `HwndHost` over the existing Framework `FrameRenderer`. It references Framework/Core/Assets and the WPF desktop framework. Core, Framework and the native Win32 host do not acquire WPF, Windows Forms or Windows App SDK dependencies through it. Windows x64 JIT on .NET 10 and 11 is the qualification target for this adapter; the SDK's separate NativeAOT fixture does not establish WPF/BAML NativeAOT support.
+`DXSharp.Framework.Wpf` is an optional assembly introduced in Preview 4 and published in Preview 5 containing `D3D12Viewport`, a WPF `HwndHost` over the existing Framework `FrameRenderer`. It references Framework/Core/Assets and the WPF desktop framework. Core, Framework and the native Win32 host do not acquire WPF, Windows Forms or Windows App SDK dependencies through it. Windows x64 JIT on .NET 10 and 11 is the qualification target for this adapter; the SDK's separate NativeAOT fixture does not establish WPF/BAML NativeAOT support.
 
 ## Using the control
 

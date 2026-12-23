@@ -25,13 +25,15 @@ flowchart TD
 | Layer | Current responsibilities |
 | --- | --- |
 | `DXSharp.Native` | Public generated DirectX, imaging, audio, and input declarations from pinned Win32 metadata |
+| `DXSharp.Assets` | Portable glTF/GLB model, animation, material and DDS texture data |
+| `DXSharp.Mathematics` | Portable FP64 vectors, quaternion and matrix; large-world precision helpers |
 | `DXSharp.Core` | Device and queue ownership, buffers and resource states, descriptors, pipelines, HWND swap chains, DXC, and a bounded DXR surface |
 | `DXSharp.DirectML` | Same-device tensor binding and synchronous compiled Add and GEMM execution with optional fused ReLU |
 | `DXSharp.Framework.Desktop` | A WinForms-owned STA loop, one or two fenced frame slots, resize, depth target, and presentation |
 | `DXSharp.Media` | Optional Media Foundation playback and reusable D3D12 video-texture rendering |
 | `DXSharp.Framework.WinUI` | Optional WinUI 3 SwapChainPanel composition over the shared frame renderer |
 | `DXSharp.Framework.Wpf` | Optional WPF dispatcher scheduling and a child-HWND viewport over the shared frame renderer |
-| `DXSharp.Framework` | Modern timing, animation, GPU skinning/materials and shared frame rendering; explicit Preview 4 migration below |
+| `DXSharp.Framework` | CPU/GPU workload scheduling, render graph, timing, animation, GPU skinning/materials and shared frame rendering; explicit Preview 4 migration below |
 | `DXSharp.Tools.Builds` | Incremental DXC MSBuild shader compilation and embedding/staging |
 | `DXSharp`, `DXSharp.Dxc` | Original compatibility types, RCWs and older wrappers; verified independently of modern Framework |
 
@@ -54,7 +56,7 @@ The compatibility audit reported at least 3,945 missing comments at the qualifie
 
 ### Assets and rendering toolkit
 
-Start with reusable upload batches, frame-local allocation, descriptors, and indexed mesh drawing. LitCube uses explicit vertex/index buffers and a typed input layout. The mesh upload path batches copies into a caller-owned direct command list, and submission retirement retains staging and draw dependencies. The Static Model Viewer loads a patrol scene through the portable `DXSharp.Assets` project. It shares uploaded geometry and base color textures across nodes. Meshes and sRGB textures can record into the same direct command list. The current texture API binds one view at a time. A shared descriptor allocator is the next dependency for multi-texture materials and large draw lists. Use [DirectXTK12's memory helpers](https://github.com/Microsoft/DirectXTK12/wiki/Memory-Management) as a reference for upload and retirement, and [MiniEngine's ModelViewer](https://github.com/microsoft/DirectX-Graphics-Samples/tree/master/MiniEngine/ModelViewer) as a reference workload for Sponza.
+Start with reusable upload batches, frame-local allocation, descriptors, and indexed mesh drawing. LitCube uses explicit vertex/index buffers and a typed input layout. The mesh upload path batches copies into a caller-owned direct command list, and submission retirement retains staging and draw dependencies. The Static Model Viewer loads a patrol scene through the portable `DXSharp.Assets` project. It shares uploaded geometry and base color textures across nodes. Meshes and sRGB textures can record into the same direct command list. The current texture API binds one view at a time. Bounded descriptor pools and upload/readback rings are now available; broader bindings and large draw-list workflows remain follow-up work. Use [DirectXTK12's memory helpers](https://github.com/Microsoft/DirectXTK12/wiki/Memory-Management) as a reference for upload and retirement, and [MiniEngine's ModelViewer](https://github.com/microsoft/DirectX-Graphics-Samples/tree/master/MiniEngine/ModelViewer) as a reference workload for Sponza.
 
 Make asset processing a build feature with an explicit item type, such as `DXSharpAsset`. Give assets stable logical IDs and declare kind, source, and build options. Process shaders, textures, and meshes offline into the project's intermediate directory, with dependencies and per-item inputs and outputs for incremental MSBuild. Publish cooked assets with a versioned manifest containing IDs, hashes, relative paths, and source/license information. Validate duplicate IDs, missing dependencies, and clean versus incremental output equivalence. Exercise the package from an external project. [MSBuild incremental targets](https://learn.microsoft.com/en-us/visualstudio/msbuild/how-to-build-incrementally)
 

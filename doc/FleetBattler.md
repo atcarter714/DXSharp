@@ -1,6 +1,6 @@
 # DXSharp Fleet Battler
 
-Fleet Battler is a Windows strategy game sample for DXSharp. Frontier currently starts at Earth with a science scout, two constructors, and a civilian dock. It has six map systems, local surveys and transfers, timed construction and research, colonization, orbital shipyard queues, corvette fitting, and piracy. Deep Sky Astrometry opens a chart of neighboring systems. A one-way expedition can travel from Sol to Proxima, reveal its local contacts, restore a receiver, and share it or face a challenge from Rival Command. The command simulation runs on the CPU and GPU compute updates decorative traffic and debris. See the [sample README](../samples/FleetBattler/README.md) for the playable build and controls.
+Fleet Battler is DXSharp's standalone Windows hard-science-fiction strategy sample. Preview 5 includes physical orbital flight, up to 256× time warp, reconnaissance, research, construction, industry, fleet and ship fitting, logistics/rescue and camera/sensor views. CPU policy and economy remain authoritative, while GPU workloads handle traffic, tactical evaluation and orbital geometry. See the [sample README](../samples/FleetBattler/README.md) for current controls and the [latest linked playtest](../README.md#see-it-in-motion). The milestones below describe design goals, not a completed feature inventory.
 
 ## When to stop developing the sample
 

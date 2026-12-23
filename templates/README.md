@@ -2,7 +2,14 @@
 
 Official project, solution and item templates for Windows x64 .NET 10/11.
 
-Install development sources: `dotnet new install ./templates/content`. Pack: `dotnet pack templates/DXSharp.Templates.csproj -c Release`. Install the resulting .nupkg by path. Once published, install from NuGet.org with `dotnet new install DXSharp.Templates@0.4.0-preview.5`.
+Install the [published NuGet package](https://www.nuget.org/packages/DXSharp.Templates/0.4.0-preview.5):
+
+```powershell
+dotnet new install DXSharp.Templates@0.4.0-preview.5
+dotnet new list dxsharp
+```
+
+For local development, use `dotnet new install ./templates/content` or pack with `dotnet pack templates/DXSharp.Templates.csproj -c Release` and install the resulting .nupkg by path.
 
 Projects: dxsharp-blank, dxsharp-game, dxsharp-native, dxsharp-desktop, dxsharp-wpf, dxsharp-winui, dxsharp-compute, dxsharp-ml, dxsharp-library.
 Solutions: dxsharp-engine, dxsharp-lab.
@@ -27,6 +34,6 @@ Shader mode is selected at MSBuild time via conditional Compile Remove items, no
 
 ### Template revision 0.4.0-preview.5
 
-The template package version is independent of the generated SDK reference, which now defaults to 0.4.0-preview.5. For a clean local upgrade, uninstall the existing DXSharp.Templates package and install the new .nupkg by path. Already generated projects are not modified by template updates.
+The template package version is independent of the generated SDK reference, which now defaults to 0.4.0-preview.5. For a clean upgrade, uninstall the existing DXSharp.Templates package (`dotnet new uninstall DXSharp.Templates`) and install the published version above, or use a locally built .nupkg for development. Already generated projects are not modified by template updates.
 
 WinUI projects include a design-time-only workaround for WindowsAppSDK #6666 (Rider runtime payload clutter), imported when no custom after-common targets have already been configured. Real builds and publish retain the self-contained Windows App SDK payload. IDE presentation still requires interactive verification.

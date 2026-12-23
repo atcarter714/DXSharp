@@ -1,6 +1,6 @@
 # WinUI 3 composition hosting
 
-`DXSharp.Framework.WinUI` is an optional Preview 4 adapter. Its `D3D12Viewport` is a WinUI `UserControl` containing a `SwapChainPanel`; it uses Framework's existing frame slots, depth targets, fences and resize handling. Core and Framework do not reference Windows App SDK. WPF and native Win32 consumers do not acquire it transitively.
+`DXSharp.Framework.WinUI` is an optional adapter introduced in Preview 4 and published in Preview 5. Its `D3D12Viewport` is a WinUI `UserControl` containing a `SwapChainPanel`; it uses Framework's existing frame slots, depth targets, fences and resize handling. Core and Framework do not reference Windows App SDK. WPF and native Win32 consumers do not acquire it transitively.
 
 The adapter pins the stable `Microsoft.WindowsAppSDK.WinUI` component to 2.7.0. It uses the WinUI 3 `ISwapChainPanelNative` IID from that package's `microsoft.ui.xaml.media.dxinterop.h`, distinct from the similarly named UWP interface. The composition factory receives the D3D12 direct command queue and uses flip-sequential/STRETCH presentation. Factory outputs are queried for the required swap-chain interface, with independent owning references for renderer and panel attachment.
 
