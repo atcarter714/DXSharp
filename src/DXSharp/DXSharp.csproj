@@ -3,14 +3,12 @@
     <TargetFramework>$(DotNetTargets)</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Description>A modern DirectX 12 binding for .NET. Experimental .NET 10 migration baseline.</Description>
-    <PackageIcon>DXSharp_Logo_00_512.png</PackageIcon>
   </PropertyGroup>
   <ItemGroup>
     <!-- The legacy COM wrappers depend on this generated projection. -->
     <PackageReference Include="Microsoft.Windows.SDK.Win32Metadata" VersionOverride="[56.0.13-preview]" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Windows.CsWin32" VersionOverride="[0.3.49-beta]" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Direct3D.D3D12" VersionOverride="[1.620.2]" GeneratePathProperty="true" PrivateAssets="all" />
-    <None Include="../../file/img/DXSharp_Logo_00_512.png" Pack="true" PackagePath="/" />
   </ItemGroup>
 	<!-- Internal Visibility :: -->
 	<ItemGroup>

@@ -9,6 +9,41 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $packageDirectory = Join-Path $repoRoot "artifacts/packages/$Configuration"
+function Assert-PackagePresentation($archive, [string] $name) {
+    $reader = [System.IO.StreamReader]::new($archive.GetEntry("$name.nuspec").Open())
+    try { [xml] $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
+
+    # Verify actual nupkg contents and nuspec metadata, not just MSBuild properties.
+    $assets = @{
+        'icon' = @{
+            Entry = 'DXSharp_Logo_00_512.png'
+            Source = 'file/img/DXSharp_Logo_00_512.png'
+        }
+        'readme' = @{
+            Entry = 'README.md'
+            Source = 'doc/nuget/README.md'
+        }
+    }
+    foreach ($kind in $assets.Keys) {
+        $asset = $assets[$kind]
+        $node = $metadata.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='$kind']")
+        if ($null -eq $node -or $node.InnerText -cne $asset.Entry) {
+            throw "Missing or incorrect package $kind metadata: $name."
+        }
+        $entries = @($archive.Entries | Where-Object FullName -CEQ $asset.Entry)
+        if ($entries.Count -ne 1) { throw "Expected exactly one $($asset.Entry) in $name." }
+        $stream = $entries[0].Open()
+        try {
+            $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+        } finally { $stream.Dispose() }
+        $expected = (Get-FileHash (Join-Path $repoRoot $asset.Source) -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "Incorrect packaged $kind content: $name." }
+        if ($kind -eq 'icon' -and ($entries[0].Length -le 0 -or $entries[0].Length -gt 1MB)) {
+            throw "Package icon exceeds the NuGet size contract: $name."
+        }
+    }
+}
+
 $consumerDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "dxsharp-package-consumer-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $consumerDirectory | Out-Null
 try {
@@ -22,6 +57,7 @@ try {
         if (-not (Test-Path $path)) { throw "Missing package: $path" }
         $archive = [System.IO.Compression.ZipFile]::OpenRead($path)
         try {
+            Assert-PackagePresentation $archive $name
             $reader = [System.IO.StreamReader]::new($archive.GetEntry("$name.nuspec").Open())
             try { [xml] $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
             $frameworkReferences = @($metadata.SelectNodes("//*[local-name()='frameworkReference']") | ForEach-Object { $_.GetAttribute('name') })
@@ -62,6 +98,7 @@ try {
     }
     $toolArchive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $packageDirectory "DXSharp.Tools.Builds.$version.nupkg"))
     try {
+        Assert-PackagePresentation $toolArchive 'DXSharp.Tools.Builds'
         foreach ($entry in 'tasks/netstandard2.0/DXSharp.Tools.Builds.dll', 'buildTransitive/DXSharp.Tools.Builds.targets') {
             if ($null -eq $toolArchive.GetEntry($entry)) { throw "Missing shader build asset: $entry" }
         }
