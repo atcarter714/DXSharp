@@ -35,6 +35,8 @@
     <PackageProjectUrl>https://github.com/atcarter714/DXSharp</PackageProjectUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- SDK packages share the existing DXSharp logo. Templates retain their own package branding. -->
+    <PackageIcon Condition="'$(MSBuildProjectName)' != 'DXSharp.Templates'">DXSharp_Logo_00_512.png</PackageIcon>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <IncludeSymbols>true</IncludeSymbols>
@@ -44,7 +46,8 @@
     <DefineConstants>$(DefineConstants);DEV_BUILD;CACHE_SIZE_NORMAL</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Debug'">$(DefineConstants);DEBUG_COM</DefineConstants>
   </PropertyGroup>
-  <ItemGroup>
-    <None Include="$(RepoRootPath)README.md" Pack="true" PackagePath="/" Visible="false" />
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'DXSharp.Templates'">
+    <None Include="$(RepoRootPath)doc/nuget/README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="$(RepoRootPath)file/img/DXSharp_Logo_00_512.png" Pack="true" PackagePath="/" Visible="false" />
   </ItemGroup>
 </Project>
